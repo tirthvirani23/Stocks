@@ -494,6 +494,11 @@
       </div>
       <div class="h2"><span>This week</span>${isToday ? '' : '<button class="btn sm" data-act="pick-date" data-k="' + todayKey() + '">Back to today</button>'}</div>
       <div class="week">${week}</div>
+      ${isToday && backupDue() ? `<div class="card" style="margin-top:12px;border-color:#4f8cff66;background:linear-gradient(135deg,#4f8cff22,var(--card) 70%)">
+        <div class="row"><div style="font-size:30px">☁️</div>
+          <div class="grow"><div class="bold">Time to back up</div><div class="muted small">${backupAge()}. Save a copy to iCloud Drive.</div></div></div>
+        <div class="grid2" style="margin:12px 0 0"><button class="btn primary" data-act="export">Back up now</button><button class="btn" data-act="backup-later">Later</button></div>
+      </div>` : ''}
       <div class="h2">Lifting</div>${liftCard}
       <div class="h2">Cardio</div>${cardioCard}
       <div class="h2">Protein</div>${proteinCard}
@@ -1044,7 +1049,7 @@
       <span class="muted">Data saved in the home-screen app is separate from Safari, so start logging from the app icon.</span></div>`}
       <div class="h2">Backup</div>
       <div class="card">
-        <div class="muted small" style="margin-bottom:10px">Your data lives only on this phone. Export a backup now and then (photos included).</div>
+        <div class="muted small" style="margin-bottom:10px">Your data lives only on this phone. You'll get a reminder every 7 days to save a backup to iCloud Drive.<br><b style="color:var(--text)">${backupAge()}</b></div>
         <div class="grid2" style="margin:0">
           <button class="btn" data-act="export">⬇ Export</button>
           <label class="btn">⬆ Import<input type="file" accept="application/json,.json" hidden id="import-file"></label>
@@ -1062,11 +1067,34 @@
       photos[k] = await new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(b); });
     }
     const blob = new Blob([JSON.stringify({ app: 'liftstreak', state: S, photos })], { type: 'application/json' });
-    const file = new File([blob], `liftstreak-backup-${todayKey()}.json`, { type: 'application/json' });
+    ui.backupFile = new File([blob], `liftstreak-backup-${todayKey()}.json`, { type: 'application/json' });
+    const mb = (blob.size / 1048576).toFixed(1);
+    showModal(`<h3>☁️ Backup ready</h3>
+      <p class="muted">Tap <b>Save backup</b>, then choose <b>Save to Files → iCloud Drive</b>. Photos are included (${mb} MB).</p>
+      <button class="btn primary block" data-act="backup-save">Save backup</button>
+      <button class="btn block" data-act="close-modal" style="margin-top:8px">Cancel</button>`);
+  }
+  async function saveBackup() {
+    const file = ui.backupFile;
+    if (!file) return;
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      try { await navigator.share({ files: [file], title: 'LiftStreak backup' }); return; } catch (e) { if (e.name === 'AbortError') return; }
+      try { await navigator.share({ files: [file], title: 'LiftStreak backup' }); }
+      catch (e) { if (e.name === 'AbortError') return; toast('⛔', 'Could not open the share sheet'); return; }
+    } else {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click();
     }
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; a.click();
+    S.lastBackup = Date.now(); save();
+    closeModal(); render();
+    toast('☁️', 'Backup saved');
+  }
+  function backupDue() {
+    if (!Object.keys(S.days).length || S.backupSnooze === todayKey()) return false;
+    return !S.lastBackup || Date.now() - S.lastBackup > 7 * 864e5;
+  }
+  function backupAge() {
+    if (!S.lastBackup) return 'Never backed up';
+    const d = Math.floor((Date.now() - S.lastBackup) / 864e5);
+    return `Last backup: ${d === 0 ? 'today' : d === 1 ? 'yesterday' : d + ' days ago'}`;
   }
   async function importData(file) {
     try {
@@ -1229,6 +1257,8 @@
         S.settings.requireProof = !S.settings.requireProof; save(); render(); celebrate(before); break;
       }
       case 'export': exportData(); break;
+      case 'backup-save': saveBackup(); break;
+      case 'backup-later': S.backupSnooze = todayKey(); save(); render(); break;
       case 'reset-plan': {
         if (!confirm('Replace your workouts and schedule with the original programme? Logs are kept.')) break;
         const d = defaultState(); S.workouts = d.workouts; S.order = d.order; S.schedule = d.schedule; save(); render(); break;

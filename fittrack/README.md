@@ -16,7 +16,7 @@ Photos must be taken on the day they prove. The app reads each photo's date and 
 - An animated demo for each exercise, editable weight and reps for each set, the numbers from last time, a hint to add weight, and a rest timer.
 - Streaks (perfect days, workouts, cardio, protein), XP levels, 23 badges and a calendar.
 - **Share**: makes a streak image (optionally with today's photo) to send to friends.
-- Export and import a backup (More tab).
+- A reminder every 7 days to back up to iCloud Drive (two taps), plus import to restore (More tab).
 
 ## Put it on your iPhone
 The app must be served over HTTPS. The free option is GitHub Pages:
