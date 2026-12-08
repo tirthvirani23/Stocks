@@ -1,5 +1,5 @@
 // Offline support: serve the app from cache, refresh the cache in the background.
-const CACHE = 'iris-bloom-v2';
+const CACHE = 'iris-bloom-v3';
 const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'ai.js', 'data.js', 'store.js', 'vendor/anthropic.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));

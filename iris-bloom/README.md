@@ -47,12 +47,12 @@ The home-screen app keeps its data separately from Safari, so always open it fro
 
 ## Adding the Anthropic API key (for food photos and MCQs)
 1. On a computer, go to **console.anthropic.com** and sign up or log in. This account is separate from a claude.ai subscription.
-2. Open **Settings → Billing** and add credit (for example $10).
+2. Open **Settings → Billing** and buy a small prepaid credit (for example $5). There's no subscription: credit is used only when she taps ✨ Make MCQs, ✨ Analyse or ✨ Read pages. Leave auto-reload off.
 3. Open **API Keys → Create Key**, name it "Iris & Bloom", and copy the key (it starts with `sk-ant-`). It is shown only once.
 4. Send the key to her phone privately (for example AirDrop it in a note, then delete the note).
 5. In the app: **Streaks → Settings → ✨ Claude AI**, paste it into **API key**, then tap **Test the key**. "✓ Key works!" means it's set.
 6. Optional: set a monthly spend limit under **Settings → Limits** in the console.
 
-Model choice in Settings: **Sonnet 5.5** is the default (very good, roughly ₹2 per meal photo and ₹10 per day's MCQs, about ₹500–600 a month with 4 photos a day; these are estimates). **Opus 5.5** is the most accurate at about twice the cost, and **Haiku 5.5** is the cheapest. Each food photo or daily MCQ set is one request.
+Model choice in Settings: **Sonnet 5.5** is the default (very good, roughly ₹2 per meal photo and ₹10 per day's MCQs, estimates). Days without AI use cost ₹0, and **Streaks → ✨ AI usage** shows what each use cost. **Opus 5.5** is the most accurate at about twice the cost, and **Haiku 5.5** is the cheapest. Each food photo or daily MCQ set is one request.
 
 The key is stored only on her phone and is sent only to Anthropic. Anyone holding the phone unlocked could see it in Settings, so keep a spend limit on it.

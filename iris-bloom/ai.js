@@ -9,7 +9,11 @@ function client(settings) {
 
 // One structured-output request. Opus and Sonnet get the server-side refusal fallback;
 // Haiku has none, so it is left out there.
-async function askJSON(settings, { system, content, schema, maxTokens = 16000, effort = 'medium' }) {
+// Called after every successful request with the tokens used, so the app can show the cost of each use.
+let usageHook = null;
+export function onUsage(fn) { usageHook = fn; }
+
+async function askJSON(settings, { kind = 'other', system, content, schema, maxTokens = 16000, effort = 'medium' }) {
   const model = settings.model || 'claude-sonnet-5-5';
   const req = {
     model,
@@ -34,6 +38,7 @@ async function askJSON(settings, { system, content, schema, maxTokens = 16000, e
     if (e instanceof Anthropic.APIError) throw new Error('Claude had a problem (' + (e.status || '') + '). Try again.');
     throw e;
   }
+  usageHook?.({ kind, model: msg.model || model, input: msg.usage?.input_tokens || 0, output: msg.usage?.output_tokens || 0 });
   if (msg.stop_reason === 'refusal') throw new Error('Claude could not help with this one. Try a different photo.');
   if (msg.stop_reason === 'max_tokens') throw new Error('The answer was cut off. Try again.');
   const text = msg.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
@@ -48,6 +53,7 @@ const imgBlock = (dataUrl) => {
 
 export async function testKey(settings) {
   const r = await askJSON(settings, {
+    kind: 'test',
     system: 'Reply with the requested JSON.',
     content: 'Say hello to Vandana in 5 words or fewer.',
     schema: { type: 'object', properties: { hello: { type: 'string' } }, required: ['hello'], additionalProperties: false },
@@ -105,7 +111,7 @@ If the photo is not food, return an empty items list, score 1, and say so in con
   if (hint) text += ` Vandana's note about it: "${hint}".`;
   if (dayTotals && targets) text += ` Before this meal today she had ${Math.round(dayTotals.cal)} kcal and ${Math.round(dayTotals.p)} g protein; her daily targets are ${targets.cal} kcal and ${targets.p} g protein.`;
   parts.push({ type: 'text', text });
-  return askJSON(settings, { system, content: parts, schema: FOOD_SCHEMA, maxTokens: 16000 });
+  return askJSON(settings, { kind: 'food', system, content: parts, schema: FOOD_SCHEMA, maxTokens: 16000 });
 }
 
 // ---------- reading a page photo ----------
@@ -122,6 +128,7 @@ const PAGE_SCHEMA = {
 };
 export async function readPage(settings, dataUrl) {
   return askJSON(settings, {
+    kind: 'page',
     system: 'You read photos of ophthalmology textbook pages. Return the printed page number (digits only, or an empty string if you cannot see it), a guess of the book if obvious (else empty), the headings on the page, and up to 6 key facts from it, each one short. Facts must come from the page itself.',
     content: [imgBlock(dataUrl), { type: 'text', text: 'Read this page.' }],
     schema: PAGE_SCHEMA, maxTokens: 8000, effort: 'low',
@@ -164,6 +171,7 @@ Rules: exactly 4 options each; one clearly best answer; vary the position of the
 explanation: 2-4 sentences on why the answer is right, teaching the concept. why_others_wrong: exactly 4 strings in option order; for the correct option write "Correct answer." and for the others one sentence on why it is wrong. memory_tip: a short mnemonic or memory hook with one emoji.
 Do not repeat any of the recent question stems listed.`;
   return askJSON(settings, {
+    kind: 'mcq',
     system,
     content: 'Here is what Vandana did today, as JSON:\n' + JSON.stringify(context, null, 1) + '\n\nWrite today\'s 10 MCQs.',
     schema: MCQ_SCHEMA, maxTokens: 32000,

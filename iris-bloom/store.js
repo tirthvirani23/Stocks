@@ -106,6 +106,7 @@ export function defaultState() {
     seenBadges: [],
     lastReportSeen: null,
     perfectDays: {},
+    aiUsage: [],       // {date, kind, model, input, output} per Claude request
   };
 }
 
