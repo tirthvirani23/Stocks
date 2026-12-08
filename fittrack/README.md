@@ -17,6 +17,7 @@ Photos must be taken on the day they prove. The app reads each photo's date and 
 
 ## Features
 - An exercise library of 120+ well-known lifts with 35 animations: search or browse by muscle when adding an exercise, and its sets, reps, type and animation are filled in for you.
+- Ready-made workouts: search "legs", "abs", "chest", "push", "full body" and so on to get 2–3 complete workouts. Add one as a new workout (then pick its day) or add all its exercises to an existing workout.
 - Workouts A, B and C from the programme: A Mon, B Tue, C Wed, then A Thu, B Fri, C Sat. Sunday is rest. Edit exercises, sets, reps, order and schedule any time in **Plan**.
 - An animated demo for each exercise, editable weight and reps for each set, the numbers from last time, a hint to add weight, and a rest timer.
 - A strength chart for every exercise and 🏆 personal-record alerts.

@@ -155,3 +155,53 @@
   function find(name) { const n = (name || '').trim().toLowerCase(); return list.find((e) => e.name.toLowerCase() === n) || null; }
   window.ExLib = { list, groups, search, find, byGroup: (g) => list.filter((e) => e.group === g) };
 })();
+
+/* Ready-made workouts. Each exercise name must exist in the library above.
+   [name, focus, search keys, [[exercise, sets?], ...]] */
+(function () {
+  const T = [
+    ['Leg Day: Quads', 'Squat-focused lower body', 'legs leg quads quad lower squat thighs', [['Barbell Back Squat', 4], ['Leg Press'], ['Bulgarian Split Squat'], ['Leg Extension'], ['Lying Leg Curl'], ['Standing Calf Raise']]],
+    ['Leg Day: Hamstrings & Glutes', 'Hinge-focused posterior chain', 'legs leg hamstrings hamstring glutes glute booty lower posterior', [['Romanian Deadlift', 4], ['Barbell Hip Thrust'], ['Walking Lunge'], ['Seated Leg Curl'], ['Hip Abduction Machine'], ['Seated Calf Raise']]],
+    ['Machine Leg Day', 'Beginner-friendly, all machines', 'legs leg beginner machine lower quads hamstrings easy', [['Leg Press', 4], ['Hack Squat'], ['Leg Extension'], ['Seated Leg Curl'], ['Hip Adduction Machine'], ['Standing Calf Raise']]],
+    ['Core Basics', 'Abs and core stability', 'abs ab core stomach six pack sixpack obliques', [['Crunch'], ['Lying Leg Raise'], ['Plank'], ['Russian Twist']]],
+    ['Ab Burner', 'Weighted and hanging abs', 'abs ab core stomach six pack sixpack hard advanced', [['Cable Crunch', 4], ['Hanging Leg Raise'], ['Ab Wheel Rollout'], ['Cable Woodchop']]],
+    ['Quick 10-Minute Abs', 'Short finisher after lifting', 'abs ab core stomach quick short finisher', [['Crunch', 2], ['Sit-Up', 2], ['Plank', 2]]],
+    ['Chest Day', 'Presses and flies', 'chest pecs pec push', [['Barbell Bench Press', 4], ['Incline Dumbbell Press'], ['Machine Chest Press'], ['Cable Chest Fly'], ['Chest Dip']]],
+    ['Upper Chest Focus', 'Incline-heavy chest', 'chest pecs upper incline', [['Incline Barbell Bench Press', 4], ['Incline Machine Press'], ['Low-to-High Cable Fly'], ['Pec Deck Fly'], ['Push-Up']]],
+    ['Back Day: Width', 'Lat-focused pulling', 'back lats lat width v-taper pull', [['Pull-Up', 4], ['Lat Pulldown'], ['Neutral-Grip Lat Pulldown'], ['Straight-Arm Cable Pulldown'], ['Face Pull']]],
+    ['Back Day: Thickness', 'Rows and deadlifts', 'back thickness rows row traps pull', [['Deadlift', 3], ['Barbell Row'], ['Chest-Supported Row'], ['Seated Cable Row'], ['Barbell Shrug']]],
+    ['Shoulder Day', 'Round 3D delts', 'shoulders shoulder delts delt', [['Overhead Press', 4], ['Seated Dumbbell Shoulder Press'], ['Dumbbell Lateral Raises'], ['Cable Lateral Raises'], ['Reverse Pec Deck'], ['Face Pull']]],
+    ['Side Delt Specialisation', 'Wider shoulders', 'shoulders shoulder delts delt lateral side wide', [['Machine Shoulder Press'], ['Dumbbell Lateral Raises', 4], ['Cable Lateral Raises', 4], ['Upright Row'], ['Rear Delt Dumbbell Fly']]],
+    ['Arm Day', 'Biceps and triceps supersets', 'arms arm biceps bicep triceps tricep guns', [['Close-Grip Bench Press'], ['Barbell Curl'], ['Skull Crusher'], ['Hammer Curl'], ['Rope Triceps Pushdown'], ['Incline Dumbbell Curl'], ['Overhead Cable Triceps Extension']]],
+    ['Biceps Blast', 'Every curl angle', 'biceps bicep arms arm curls', [['EZ-Bar Curl', 4], ['Incline Dumbbell Curl'], ['Preacher Curl'], ['Hammer Curl'], ['Bayesian Cable Curl']]],
+    ['Triceps Blast', 'All three heads', 'triceps tricep arms arm', [['Close-Grip Bench Press', 4], ['Skull Crusher'], ['Overhead Cable Triceps Extension'], ['Rope Triceps Pushdown'], ['Triceps Kickback']]],
+    ['Glute Builder', 'Glute-focused lower body', 'glutes glute booty hips legs', [['Barbell Hip Thrust', 4], ['Romanian Deadlift'], ['Bulgarian Split Squat'], ['Cable Glute Kickback'], ['Hip Abduction Machine']]],
+    ['Push Day', 'Chest, shoulders, triceps', 'push ppl chest shoulders triceps', [['Barbell Bench Press', 4], ['Overhead Press'], ['Incline Dumbbell Press'], ['Dumbbell Lateral Raises'], ['Rope Triceps Pushdown'], ['Overhead Cable Triceps Extension']]],
+    ['Pull Day', 'Back, rear delts, biceps', 'pull ppl back biceps', [['Pull-Up', 4], ['Barbell Row'], ['Lat Pulldown'], ['Face Pull'], ['Barbell Curl'], ['Hammer Curl']]],
+    ['Upper Body', 'Chest, back, shoulders, arms', 'upper body chest back shoulders arms', [['Barbell Bench Press'], ['Seated Cable Row'], ['Seated Dumbbell Shoulder Press'], ['Lat Pulldown'], ['Dumbbell Biceps Curls'], ['Rope Triceps Pushdown']]],
+    ['Lower Body', 'Squat, hinge, single-leg', 'lower body legs leg glutes', [['Barbell Back Squat', 4], ['Romanian Deadlift'], ['Leg Press'], ['Lying Leg Curl'], ['Standing Calf Raise'], ['Hanging Leg Raise']]],
+    ['Full Body A', 'Everything in ~50 min', 'full body fullbody total beginner whole', [['Barbell Back Squat'], ['Barbell Bench Press'], ['Barbell Row'], ['Overhead Press'], ['Romanian Deadlift'], ['Plank']]],
+    ['Full Body B', 'Dumbbells and machines', 'full body fullbody total beginner dumbbell whole', [['Goblet Squat'], ['Incline Dumbbell Press'], ['One-Arm Dumbbell Row'], ['Leg Press'], ['Dumbbell Lateral Raises'], ['Cable Crunch']]]
+  ];
+  const lib = window.ExLib;
+  const list = T.map(([name, focus, keys, ex], i) => ({
+    id: 't' + i, name, focus, keys: keys.split(' '),
+    ex: ex.map(([n, sets]) => { const x = lib.find(n); if (!x) throw new Error('Unknown exercise in template: ' + n); return Object.assign({}, x, { sets: sets || x.sets }); })
+  }));
+  // a template matches when every typed word is the start of one of its keys
+  function match(q, limit) {
+    const words = q.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter((w) => w.length >= 2);
+    if (!words.length) return [];
+    const fits = (k, w) => k.startsWith(w) || (w.startsWith(k) && k.length >= 3);
+    const hits = [];
+    for (const t of list) {
+      if (!words.every((w) => t.keys.some((k) => fits(k, w)))) continue;
+      // rank: how early the matching keys appear (key 0 = the routine's main muscle)
+      const score = words.reduce((a, w) => a + t.keys.findIndex((k) => fits(k, w)), 0);
+      hits.push([score, t]);
+    }
+    return hits.sort((a, b) => a[0] - b[0]).slice(0, limit || 3).map((x) => x[1]);
+  }
+  const GROUP_KEYS = { Chest: 'chest', Back: 'back', Shoulders: 'shoulders', Biceps: 'biceps', Triceps: 'triceps', Legs: 'legs', Hamstrings: 'hamstrings', Glutes: 'glutes', Calves: 'legs', Core: 'abs', 'Full body': 'full body' };
+  lib.templates = { list, match, forGroup: (g) => match(GROUP_KEYS[g] || g) };
+})();

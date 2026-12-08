@@ -1351,21 +1351,74 @@
       items = ExLib.search(q, 8);
       if (items.length === 1 && items[0].name.toLowerCase() === q.toLowerCase()) items = []; // already picked
     } else items = null;
+    const tpls = ui.edit.exId ? [] : group ? ExLib.templates.forGroup(group) : q ? ExLib.templates.match(q) : [];
+    const tplHtml = tpls.length ? tplCards(tpls, ui.edit.woId) : '';
     if (items === null) {
       box.innerHTML = ui.edit.exId ? '' : `<div class="muted tiny bold" style="margin:-2px 2px 6px">OR BROWSE BY MUSCLE</div>
         <div class="chips" style="margin:0 0 12px">${ExLib.groups.map((g) => `<button class="chip" data-act="lib-group" data-g="${g}">${g}</button>`).join('')}</div>`;
       return;
     }
+    if (!items.length && tplHtml) { box.innerHTML = tplHtml; mountAnims(box); return; }
     if (!items.length) {
       box.innerHTML = q && !ExLib.find(q) ? `<div class="muted small" style="margin:-4px 2px 12px">No match in the library. "${esc(q)}" will be added as your own exercise, so pick its animation below.</div>` : '';
       return;
     }
-    box.innerHTML = `${group ? `<div class="row" style="margin:-2px 2px 6px;justify-content:space-between"><span class="muted tiny bold">${esc(group.toUpperCase())} · ${items.length}</span><button class="btn sm" data-act="lib-group" data-g="">✕</button></div>` : ''}
+    box.innerHTML = tplHtml + `${tplHtml ? '<div class="muted tiny bold" style="margin:0 2px 6px">SINGLE EXERCISES</div>' : ''}${group ? `<div class="row" style="margin:-2px 2px 6px;justify-content:space-between"><span class="muted tiny bold">${esc(group.toUpperCase())} · ${items.length}</span><button class="btn sm" data-act="lib-group" data-g="">✕</button></div>` : ''}
       <div class="sug">${items.map((x) => `<button class="sug-item" data-act="lib-pick" data-name="${esc(x.name)}">
         <div class="sug-thumb" data-anim="${x.anim}" data-color="${color}"></div>
         <div class="grow"><div class="bold">${esc(x.name)}</div><div class="muted tiny">${x.group} · ${x.sets} × ${x.repMin}–${x.repMax} · ${x.type}</div></div>
         <span class="sug-add">＋</span></button>`).join('')}</div>`;
     mountAnims(box);
+  }
+  // ---- ready-made workouts ----
+  const tplMinutes = (t) => Math.max(10, Math.round(t.ex.reduce((a, x) => a + x.sets, 0) * 2.3 / 5) * 5);
+  function tplCards(tpls, mergeInto) {
+    const into = mergeInto && S.workouts[mergeInto];
+    return `<div class="muted tiny bold" style="margin:-2px 2px 6px">📋 READY-MADE WORKOUTS</div>
+      ${tpls.map((t) => `<div class="tpl">
+        <div class="bold" style="font-size:16px">${esc(t.name)}</div>
+        <div class="muted tiny">${esc(t.focus)} · ${t.ex.length} exercises · ~${tplMinutes(t)} min</div>
+        <div class="tpl-thumbs">${t.ex.slice(0, 6).map((x) => `<div class="tpl-thumb" data-anim="${x.anim}" data-color="#4f8cff"></div>`).join('')}</div>
+        <div class="tiny muted" style="line-height:1.5">${t.ex.map((x) => `${esc(x.name)} <b style="color:var(--text)">${x.sets}×${x.repMin}–${x.repMax}</b>`).join(' · ')}</div>
+        <div class="${into ? 'grid2' : ''}" style="margin:10px 0 0">
+          <button class="btn sm primary ${into ? '' : 'block'}" data-act="tpl-new" data-id="${t.id}">＋ Add as new workout</button>
+          ${into ? `<button class="btn sm" data-act="tpl-merge" data-id="${t.id}">＋ Add all to ${esc(into.name)}</button>` : ''}
+        </div>
+      </div>`).join('')}`;
+  }
+  const tplById = (id) => ExLib.templates.list.find((t) => t.id === id);
+  const tplExercises = (t) => t.ex.map((x) => ({ id: uid(), name: x.name, sets: x.sets, repMin: x.repMin, repMax: x.repMax, type: x.type, anim: x.anim, notes: '' }));
+  function newWorkoutModal() {
+    showModal(`<h3>New workout</h3>
+      <div class="field" style="margin-bottom:10px"><label>Search ready-made workouts</label>
+        <input class="input" id="tpl-q" placeholder="e.g. legs, abs, chest, push, full body" autocomplete="off"></div>
+      <div class="chips" style="margin:0 0 12px">${['Legs', 'Abs', 'Chest', 'Back', 'Shoulders', 'Arms', 'Glutes', 'Push', 'Pull', 'Upper', 'Lower', 'Full body'].map((g) => `<button class="chip" data-act="tpl-chip" data-g="${g}">${g}</button>`).join('')}</div>
+      <div id="tpl-res"></div>
+      <button class="btn block" data-act="wo-empty">Start an empty workout instead</button>
+      <button class="btn block" data-act="close-modal" style="margin-top:8px">Cancel</button>`);
+    $('#tpl-q').oninput = () => renderTplRes($('#tpl-q').value);
+    setTimeout(() => $('#tpl-q').focus(), 350);
+  }
+  function renderTplRes(q) {
+    const box = $('#tpl-res'); if (!box) return;
+    const res = q.trim() ? ExLib.templates.match(q) : [];
+    box.innerHTML = res.length ? tplCards(res, null) : q.trim() ? '<div class="muted small" style="margin:0 2px 12px">No ready-made workout for that. Try legs, abs, chest, back, shoulders, arms, glutes, push, pull or full body.</div>' : '';
+    mountAnims(box);
+  }
+  function addWorkout(name, subtitle, exercises) {
+    const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').filter((l) => !S.workouts[l]);
+    const id = letters[0] || uid();
+    S.workouts[id] = { id, name, subtitle, color: COLORS[S.order.length % COLORS.length], exercises };
+    S.order.push(id); ui.planWo = id; save();
+    return id;
+  }
+  function chooseDayModal(id) {
+    const w = S.workouts[id];
+    showModal(`<h3>✅ ${esc(w.name)} added</h3>
+      <p class="muted" style="margin-top:-6px">Which day do you want to do it? You can change this any time in Plan → Weekly schedule.</p>
+      <div class="days-pick">${[1, 2, 3, 4, 5, 6, 0].map((dw) => { const cur = S.schedule[dw]; return `<button class="day-btn" data-act="tpl-day" data-wo="${id}" data-d="${dw}">
+        <b>${DAYS[dw].slice(0, 3)}</b><span>${cur && S.workouts[cur] ? esc(S.workouts[cur].name) : 'Rest'}</span></button>`; }).join('')}</div>
+      <button class="btn block" data-act="close-modal" style="margin-top:12px">Not now</button>`);
   }
   function pickLib(name) {
     const x = ExLib.find(name); if (!x) return;
@@ -1594,11 +1647,29 @@
         break;
       case 'share-text': try { await navigator.clipboard.writeText(ui.shareText); toast('📋', 'Copied'); } catch (e) { toast('⛔', 'Could not copy'); } break;
       case 'plan-wo': ui.planWo = t.dataset.v; render(); break;
-      case 'add-wo': {
+      case 'add-wo': newWorkoutModal(); break;
+      case 'wo-empty': {
         const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').filter((l) => !S.workouts[l]);
-        const id = letters[0] || uid();
-        S.workouts[id] = { id, name: `Workout ${id}`, subtitle: 'Custom', color: COLORS[S.order.length % COLORS.length], exercises: [] };
-        S.order.push(id); ui.planWo = id; save(); render(); break;
+        addWorkout(`Workout ${letters[0] || ''}`.trim(), 'Custom', []);
+        closeModal(); render(); break;
+      }
+      case 'tpl-chip': $('#tpl-q').value = t.dataset.g; renderTplRes(t.dataset.g); break;
+      case 'tpl-new': {
+        const tp = tplById(t.dataset.id);
+        const id = addWorkout(tp.name, tp.focus, tplExercises(tp));
+        if (!sheet.classList.contains('hidden')) { sheet.classList.add('hidden'); stopTimer(); }
+        setTab('plan'); chooseDayModal(id); break;
+      }
+      case 'tpl-merge': {
+        const tp = tplById(t.dataset.id), w = S.workouts[ui.edit.woId];
+        const have = new Set(w.exercises.map((x) => exKey(x.name)));
+        const add = tplExercises(tp).filter((x) => !have.has(exKey(x.name)));
+        w.exercises.push(...add); save(); closeModal(); rerenderAll();
+        toast('📋', `${add.length} exercise${add.length === 1 ? '' : 's'} added to ${w.name}`); break;
+      }
+      case 'tpl-day': {
+        S.schedule[t.dataset.d] = t.dataset.wo; save(); closeModal(); render();
+        toast('📅', `${S.workouts[t.dataset.wo].name} is now on ${DAYS[t.dataset.d]}s`); break;
       }
       case 'del-wo': {
         const w = S.workouts[ui.planWo];
