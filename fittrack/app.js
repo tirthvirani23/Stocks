@@ -27,7 +27,7 @@
   }
   function defaultState() {
     return {
-      v: 1,
+      v: 2,
       created: todayKey(),
       profile: { name: '' },
       settings: { unit: 'kg', cardioCal: 200, cardioMin: 20, proteinGlasses: 1, restCompound: 90, restIsolation: 60, graceDays: 1, requireProof: true },
@@ -62,7 +62,7 @@
         ] }
       },
       order: ['A', 'B', 'C'],
-      schedule: { 0: null, 1: 'A', 2: null, 3: 'B', 4: null, 5: 'C', 6: null }, // 0 = Sunday
+      schedule: { 0: null, 1: 'A', 2: 'B', 3: 'C', 4: 'A', 5: 'B', 6: 'C' }, // 0 = Sunday
       days: {},
       hist: {},
       seenBadges: {}
@@ -80,6 +80,12 @@
         s.settings = Object.assign(d.settings, s.settings);
         s.profile = s.profile || d.profile;
         s.days = s.days || {}; s.hist = s.hist || {}; s.seenBadges = s.seenBadges || {};
+        // v2: new default schedule A-B-C, A-B-C (only if the old default was never changed)
+        if ((s.v || 1) < 2) {
+          const old = { 0: null, 1: 'A', 2: null, 3: 'B', 4: null, 5: 'C', 6: null };
+          if (Object.keys(old).every((k) => (s.schedule[k] || null) === old[k])) s.schedule = d.schedule;
+          s.v = 2;
+        }
         return s;
       }
     } catch (e) { console.error(e); }
@@ -142,7 +148,7 @@
     const total = w.exercises.length || 1;
     let n = 0;
     if (d) for (const e of w.exercises) if (exDone(d, e)) n++;
-    const finished = !!(d && d.finished);
+    const finished = n === total && w.exercises.length > 0;
     const photo = !!(d && d.proof.gym) || !S.settings.requireProof;
     const done = finished && photo;
     const frac = done ? 1 : Math.min(finished ? 0.85 : 0.85 * n / total, 0.85) + (photo ? 0.15 : 0);
@@ -419,7 +425,7 @@
         </div>
         <div class="bar"><i style="width:${l.frac * 100}%;background:${w.color}"></i></div>
         <div class="row small" style="margin-top:10px;justify-content:space-between">
-          <span class="${l.finished ? '' : 'muted'}">${l.finished ? '✅ Workout finished' : '⬜ Finish workout'}</span>
+          <span class="${l.finished ? '' : 'muted'}">${l.finished ? '✅ All exercises ticked' : `⬜ ${l.n}/${l.total} exercises ticked`}</span>
           <span class="${l.photo ? '' : 'muted'}">${S.settings.requireProof ? (l.photo ? '📸 Gym photo added' : '📸 Gym photo needed') : ''}</span>
         </div>
         ${woChips(k)}
@@ -563,10 +569,13 @@
       <div class="tip">Rest <b>${S.settings.restCompound}s</b> on compounds, <b>${S.settings.restIsolation}s</b> on isolation. Aim for <b>1–2 reps in reserve</b>. Hit the top of the rep range on every set → add weight next time.</div>
       <div id="ex-list">${w.exercises.map((e, i) => exCard(e, i, d, k, w)).join('')}</div>
     </div>
-    <div class="finish-bar">${l.finished
-      ? `<button class="btn block" data-act="unfinish" style="background:var(--good);color:#06210f;border:0">✓ Workout finished${l.photo ? '' : ' · add gym photo'}</button>`
-      : `<button class="btn primary block" data-act="finish">Finish workout</button>`}</div>`;
+    <div class="finish-bar">${finishBar(l)}</div>`;
     mountAnims(sheet); mountPhotos(sheet);
+  }
+  function finishBar(l) {
+    if (!l.finished) return `<button class="btn block" data-act="finish" style="opacity:.75">Tick every exercise to finish · ${l.n}/${l.total}</button>`;
+    if (S.settings.requireProof && !l.photo) return `<button class="btn primary block" data-act="finish">📸 Finish: take gym photo</button>`;
+    return `<button class="btn block" data-act="finish" style="background:var(--good);color:#06210f;border:0">✓ Workout complete</button>`;
   }
   function proofCard(k, kind) {
     const d = day(k) || { proof: {} };
@@ -638,9 +647,7 @@
     const l = liftProgress(k);
     const cnt = $('.sheet-top .muted', sheet); if (cnt) cnt.textContent = `${l.n}/${l.total} done`;
     const fb = $('.finish-bar', sheet);
-    if (fb) fb.innerHTML = l.finished
-      ? `<button class="btn block" data-act="unfinish" style="background:var(--good);color:#06210f;border:0">✓ Workout finished${l.photo ? '' : ' · add gym photo'}</button>`
-      : `<button class="btn primary block" data-act="finish">Finish workout</button>`;
+    if (fb) fb.innerHTML = finishBar(l);
   }
   function afterSetChange(e, wasDone) {
     const k = ui.date, w = S.workouts[plannedWo(k)], d = day(k, true);
@@ -649,11 +656,11 @@
     if (nowDone && !wasDone) {
       const next = w.exercises.find((x) => !exDone(d, x));
       ui.open = next ? next.id : null;
-      if (w.exercises.every((x) => exDone(d, x)) && !d.finished) {
+      if (w.exercises.every((x) => exDone(d, x))) {
         const before = snapshot();
-        d.finished = true; save();
+        save(); stopTimer();
         renderSheet();
-        if (!d.proof.gym && S.settings.requireProof) toast('📸', 'Workout finished! Add your gym photo to lock it in.');
+        if (!d.proof.gym && S.settings.requireProof) { toast('📸', 'All exercises done! Take your gym photo to finish.'); openProof('gym'); }
         else celebrate(before);
         return;
       }
@@ -1161,17 +1168,9 @@
         save(); refreshEx(t.dataset.ex); break;
       }
       case 'finish': {
-        const d = day(k, true), l = liftProgress(k);
-        if (l.n < l.total && !confirm(`Only ${l.n} of ${l.total} exercises are ticked. Finish anyway?`)) break;
-        d.finished = true; save(); stopTimer(); renderSheet();
-        if (S.settings.requireProof && !d.proof.gym) { toast('📸', 'Add your gym photo to lock in the workout'); openProof('gym'); }
-        else celebrate(before);
-        break;
-      }
-      case 'unfinish': {
-        const d = day(k, true);
-        if (S.settings.requireProof && !d.proof.gym) { openProof('gym'); break; }
-        if (confirm('Mark workout as not finished?')) { d.finished = false; save(); renderSheet(); }
+        const l = liftProgress(k);
+        if (!l.finished) { toast('🏋️', `Tick every exercise first (${l.n}/${l.total} done)`); break; }
+        if (S.settings.requireProof) openProof('gym');
         break;
       }
       case 'timer-add': if (ui.timer) { ui.timer.end += +t.dataset.v * 1000; } break;
