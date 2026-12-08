@@ -412,7 +412,8 @@
       if (u) img.src = u; else img.remove();
     });
   }
-  const animFor = (e) => (e.anim && e.anim !== 'auto' ? e.anim : ExAnim.guessPattern(e.name));
+  const autoAnim = (name) => { const l = ExLib.find(name); return l ? l.anim : ExAnim.guessPattern(name); };
+  const animFor = (e) => (e.anim && e.anim !== 'auto' ? e.anim : autoAnim(e.name));
 
   // ---------- TODAY ----------
   function ring(r, frac, color, w) {
@@ -1307,7 +1308,9 @@
     ui.edit = { woId, exId };
     showModal(`<h3>${exId ? 'Edit exercise' : 'New exercise'}</h3>
       <div class="ex-big" id="ed-prev" style="margin-bottom:12px"></div>
-      <div class="field" style="margin-bottom:10px"><label>Name</label><input class="input" id="ed-name" value="${esc(e.name)}" placeholder="e.g. Cable Crossover"></div>
+      <div class="field" style="margin-bottom:10px"><label>${exId ? 'Name' : 'Search exercises or type your own'}</label>
+        <input class="input" id="ed-name" value="${esc(e.name)}" placeholder="e.g. squat, curl, lat pulldown" autocomplete="off"></div>
+      <div id="ed-sug"></div>
       <div class="grid3">
         <div class="field"><label>Sets</label><input class="input" id="ed-sets" inputmode="numeric" value="${e.sets}"></div>
         <div class="field"><label>Reps min</label><input class="input" id="ed-min" inputmode="numeric" value="${e.repMin}"></div>
@@ -1328,11 +1331,49 @@
     const prev = () => {
       const box = $('#ed-prev'); box.innerHTML = '';
       const a = $('#ed-anim').value;
-      box.appendChild(ExAnim.create(a === 'auto' ? ExAnim.guessPattern($('#ed-name').value) : a, w.color));
+      box.appendChild(ExAnim.create(a === 'auto' ? autoAnim($('#ed-name').value) : a, w.color));
     };
+    ui.edit.prev = prev;
     prev();
     $('#ed-anim').onchange = prev;
-    $('#ed-name').oninput = () => { if ($('#ed-anim').value === 'auto') prev(); };
+    $('#ed-name').oninput = () => { if ($('#ed-anim').value === 'auto') prev(); renderSug(); };
+    renderSug();
+    if (!exId) setTimeout(() => $('#ed-name').focus(), 350);
+  }
+  // library suggestions under the name field
+  function renderSug(group) {
+    const box = $('#ed-sug'); if (!box) return;
+    const q = $('#ed-name').value.trim();
+    const color = S.workouts[ui.edit.woId].color;
+    let items;
+    if (group) items = ExLib.byGroup(group);
+    else if (q) {
+      items = ExLib.search(q, 8);
+      if (items.length === 1 && items[0].name.toLowerCase() === q.toLowerCase()) items = []; // already picked
+    } else items = null;
+    if (items === null) {
+      box.innerHTML = ui.edit.exId ? '' : `<div class="muted tiny bold" style="margin:-2px 2px 6px">OR BROWSE BY MUSCLE</div>
+        <div class="chips" style="margin:0 0 12px">${ExLib.groups.map((g) => `<button class="chip" data-act="lib-group" data-g="${g}">${g}</button>`).join('')}</div>`;
+      return;
+    }
+    if (!items.length) {
+      box.innerHTML = q && !ExLib.find(q) ? `<div class="muted small" style="margin:-4px 2px 12px">No match in the library. "${esc(q)}" will be added as your own exercise, so pick its animation below.</div>` : '';
+      return;
+    }
+    box.innerHTML = `${group ? `<div class="row" style="margin:-2px 2px 6px;justify-content:space-between"><span class="muted tiny bold">${esc(group.toUpperCase())} · ${items.length}</span><button class="btn sm" data-act="lib-group" data-g="">✕</button></div>` : ''}
+      <div class="sug">${items.map((x) => `<button class="sug-item" data-act="lib-pick" data-name="${esc(x.name)}">
+        <div class="sug-thumb" data-anim="${x.anim}" data-color="${color}"></div>
+        <div class="grow"><div class="bold">${esc(x.name)}</div><div class="muted tiny">${x.group} · ${x.sets} × ${x.repMin}–${x.repMax} · ${x.type}</div></div>
+        <span class="sug-add">＋</span></button>`).join('')}</div>`;
+    mountAnims(box);
+  }
+  function pickLib(name) {
+    const x = ExLib.find(name); if (!x) return;
+    $('#ed-name').value = x.name; $('#ed-sets').value = x.sets; $('#ed-min').value = x.repMin; $('#ed-max').value = x.repMax;
+    $('#ed-type').value = x.type; $('#ed-anim').value = x.anim;
+    ui.edit.prev(); renderSug();
+    $('#ed-sug').innerHTML = `<div class="pr-hint" style="margin:-4px 2px 12px">✓ ${esc(x.name)} added from the library. Adjust sets and reps if you like, then Save.</div>`;
+    $('#ed-name').blur();
   }
   function saveExercise() {
     const { woId, exId } = ui.edit, w = S.workouts[woId];
@@ -1575,6 +1616,8 @@
       case 'edit-ex': editExercise(t.dataset.wo, t.dataset.ex); break;
       case 'new-ex': editExercise(ui.planWo, null); break;
       case 'save-ex': saveExercise(); break;
+      case 'lib-group': renderSug(t.dataset.g || undefined); break;
+      case 'lib-pick': pickLib(t.dataset.name); break;
       case 'del-ex': {
         const { woId, exId } = ui.edit;
         if (!confirm('Delete this exercise from the plan?')) break;
