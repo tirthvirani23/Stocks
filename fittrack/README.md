@@ -4,7 +4,7 @@ A workout, cardio and protein tracker for your iPhone or Android home screen. **
 
 ## What a day needs
 - **Lifting:** tick off **every** exercise, then take a gym photo to finish. Both are needed. Sunday is the rest day.
-- **Cardio:** log walking or jogging until you reach **200 kcal**.
+- **Cardio:** log walking or jogging until you reach **200 kcal**, **and** add a cardio photo (treadmill screen, watch summary or you on your walk), taken that day. The cardio photo can be turned off separately under *More*.
 - **Protein:** log **1 glass** **and** add a photo of you drinking it, taken that day.
 
 When all three are done, the day is complete and your 🔥 streak grows. You may miss **1 day per week** (Mon–Sun) without losing the streak; it shows as 💤. You can change the number of free days under *Plan → Daily goals*.

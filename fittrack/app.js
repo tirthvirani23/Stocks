@@ -32,7 +32,7 @@
       v: 2,
       created: todayKey(),
       profile: { name: '' },
-      settings: { unit: 'kg', cardioCal: 200, cardioMin: 20, proteinGlasses: 1, restCompound: 90, restIsolation: 60, graceDays: 1, requireProof: true, punishCardioMin: 30, punishSetMult: 1.5, progressSessions: 2, bodyWeight: 0 },
+      settings: { unit: 'kg', cardioCal: 200, cardioMin: 20, proteinGlasses: 1, restCompound: 90, restIsolation: 60, graceDays: 1, requireProof: true, punishCardioMin: 30, punishSetMult: 1.5, progressSessions: 2, bodyWeight: 0, cardioProof: true, cardioProofFrom: todayKey() },
       workouts: {
         A: { id: 'A', name: 'Workout A', subtitle: 'Chest Emphasis', color: '#2f7cf6', exercises: [
           ex('Barbell Bench Press', 3, 8, 10, 'compound', 'bench'),
@@ -175,8 +175,13 @@
     const t = { cal: 0, min: 0, pun };
     if (d) for (const c of d.cardio) { t.cal += num(c.cal); t.min += num(c.min); }
     const pm = S.settings.punishCardioMin;
-    t.done = t.cal >= S.settings.cardioCal && (!pun || t.min >= pm);
-    t.frac = pun ? Math.min(1, (Math.min(1, t.cal / S.settings.cardioCal) + Math.min(1, t.min / pm)) / 2) : Math.min(1, t.cal / S.settings.cardioCal);
+    t.met = t.cal >= S.settings.cardioCal && (!pun || t.min >= pm);
+    // cardio photo counts only from the day the requirement was switched on, so older days keep their ticks
+    t.needPhoto = S.settings.requireProof && S.settings.cardioProof && k >= (S.settings.cardioProofFrom || '');
+    t.photo = !t.needPhoto || !!(d && d.proof && d.proof.cardio);
+    t.done = t.met && t.photo;
+    const f = pun ? Math.min(1, (Math.min(1, t.cal / S.settings.cardioCal) + Math.min(1, t.min / pm)) / 2) : Math.min(1, t.cal / S.settings.cardioCal);
+    t.frac = !t.needPhoto ? f : t.done ? 1 : Math.min(0.99, f * 0.85 + (t.photo ? 0.15 : 0));
     return t;
   }
   function proteinProgress(k) {
@@ -489,7 +494,7 @@
       <div class="task-head">
         <div class="task-icon" style="background:#ff6b3d33">🏃</div>
         <div class="grow"><div class="task-title">Cardio</div>
-          <div class="muted small">${Math.round(c.cal)} / ${S.settings.cardioCal} kcal · ${c.pun ? `<b style="color:var(--danger)">${Math.round(c.min)} / ${S.settings.punishCardioMin} min ⚔️</b>` : `${Math.round(c.min)} / ${S.settings.cardioMin} min`}</div></div>
+          <div class="muted small">${Math.round(c.cal)} / ${S.settings.cardioCal} kcal · ${c.pun ? `<b style="color:var(--danger)">${Math.round(c.min)} / ${S.settings.punishCardioMin} min ⚔️</b>` : `${Math.round(c.min)} / ${S.settings.cardioMin} min`}${c.needPhoto ? ' · ' + (c.photo ? '📸 photo added' : '📸 photo needed') : ''}</div></div>
         <div class="check ${c.done ? 'on' : ''}">${CHECK_SVG}</div>
       </div>
       <div class="bar"><i style="width:${c.frac * 100}%;background:var(--cardio)"></i></div>
@@ -507,6 +512,11 @@
       <div class="muted small" id="c-est" style="margin:-2px 2px 10px;line-height:1.5"></div>
       <button class="btn block" data-act="add-cardio">＋ Add cardio</button>`}
       <div class="cardio-list" style="margin-top:8px">${entries}</div>
+      ${c.needPhoto ? `<div class="row" style="margin-top:10px;gap:10px;align-items:center">
+        ${d.proof.cardio ? `<img data-photo="${k}:cardio" style="width:56px;height:56px;object-fit:cover;border-radius:12px;flex:none" alt="">` : ''}
+        <span class="muted tiny grow">${c.photo ? 'Cardio photo saved.' : 'Photo of the treadmill or machine screen, your watch summary, or you on your walk.'}</span>
+        <button class="btn sm ${c.photo ? '' : 'primary'}" data-act="proof" data-kind="cardio" style="flex:none">${c.photo ? '📸 View' : '📸 Add photo'}</button>
+      </div>` : ''}
     </div>`;
 
     // protein card
@@ -1039,6 +1049,10 @@
     }
     setTimeout(() => toast(msg[0], msg[1]), 1400);
   }
+  function cardioPhotoNudge(k) {
+    const c = cardioTotals(k);
+    if (c.met && !c.photo) setTimeout(() => toast('📸', 'Cardio goal reached! Add a cardio photo to tick it off'), 900);
+  }
   function updateEst() {
     const n = $('#c-est'); if (!n) return;
     const type = $('#c-type').value, min = num($('#c-min').value), km = fromDist(num($('#c-km').value));
@@ -1195,8 +1209,8 @@
   function openProof(kind) {
     const k = ui.date, d = day(k) || { proof: {} };
     const has = !!d.proof[kind];
-    const title = kind === 'gym' ? '📸 Gym check-in' : '🥤 Protein proof';
-    const what = kind === 'gym' ? 'a photo of you at the gym' : 'a photo of you drinking your protein shake';
+    const title = kind === 'gym' ? '📸 Gym check-in' : kind === 'cardio' ? '🏃 Cardio proof' : '🥤 Protein proof';
+    const what = kind === 'gym' ? 'a photo of you at the gym' : kind === 'cardio' ? 'a photo of the treadmill or machine screen, your watch summary, or you on your walk' : 'a photo of you drinking your protein shake';
     showModal(`<h3>${title}</h3>
       ${has ? `<img class="share-img" data-photo="${k}:${kind}" alt="">
         <div class="muted small" style="margin-bottom:12px">Saved ${new Date(d.proof[kind]).toLocaleString()}</div>` :
@@ -1310,7 +1324,7 @@
     let photoImg = null;
     if (withPhoto) {
       const k = todayKey();
-      const u = (await Photos.url(`${k}:gym`)) || (await Photos.url(`${k}:protein`));
+      const u = (await Photos.url(`${k}:gym`)) || (await Photos.url(`${k}:cardio`)) || (await Photos.url(`${k}:protein`));
       if (u) photoImg = await new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = u; });
     }
     if (photoImg) {
@@ -1678,8 +1692,10 @@
           ${['kg', 'lb'].map((u) => `<button class="chip ${S.settings.unit === u ? 'on' : ''}" data-act="unit" data-v="${u}">${u}</button>`).join('')}</div></div>
       </div>
       <div class="card">
-        <div class="row"><div class="grow"><div class="bold">Require photo proof</div><div class="muted small">Gym photo for lifting, shake photo for protein</div></div>
+        <div class="row"><div class="grow"><div class="bold">Require photo proof</div><div class="muted small">Gym photo for lifting, shake photo for protein${S.settings.cardioProof ? ', cardio photo for cardio' : ''}</div></div>
           <button class="check ${S.settings.requireProof ? 'on' : ''}" data-act="toggle-proof">${CHECK_SVG}</button></div>
+        ${S.settings.requireProof ? `<div class="row" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line)"><div class="grow"><div class="bold">Cardio photo</div><div class="muted small">Treadmill screen, watch summary or you on your walk</div></div>
+          <button class="check ${S.settings.cardioProof ? 'on' : ''}" data-act="toggle-cproof">${CHECK_SVG}</button></div>` : ''}
       </div>
       ${standalone ? '' : IS_IOS ? `<div class="h2">Add to iPhone home screen</div>
       <div class="card small" style="line-height:1.6">1. Open this page in <b>Safari</b><br>2. Tap the <b>Share</b> button (square with arrow)<br>3. Tap <b>Add to Home Screen</b> → <b>Add</b><br>
@@ -1789,7 +1805,7 @@
         if (!cal) { cal = kcalFor(type, min); est = true; }
         ui.cardioType = type;
         day(k, true).cardio.push({ id: uid(), type, min, cal, km: km ? Math.round(km * 1000) / 1000 : 0, est });
-        save(); render(); celebrate(before); break;
+        save(); render(); celebrate(before); cardioPhotoNudge(k); break;
       }
       case 'run-open': runModal(); break;
       case 'run-type': ui.runType = t.dataset.v; $$('[data-act="run-type"]').forEach((c) => c.classList.toggle('on', c === t)); break;
@@ -1819,7 +1835,7 @@
         const p = runPreset(), min = num($('#rs-min').value), km = fromDist(num($('#rs-km').value)), cal = num($('#rs-cal').value);
         day(r.k, true).cardio.push({ id: uid(), type: r.type, min, cal, km: km ? Math.round(km * 1000) / 1000 : 0, est: cal === kcalFor(r.type, min), preset: p && p.segs ? p.name : '', timed: true });
         if (p && p.plan && runElapsed() >= p.total * 0.9) wrProgress();
-        delete S.run; save(); closeModal(); keepAwake(false); render(); runTick(); celebrate(before); break;
+        delete S.run; save(); closeModal(); keepAwake(false); render(); runTick(); celebrate(before); cardioPhotoNudge(r.k); break;
       }
       case 'cstat': ui.cStat = t.dataset.v; render(); break;
       case 'del-cardio': { const d = day(k); d.cardio = d.cardio.filter((c) => c.id !== t.dataset.id); save(); render(); break; }
@@ -1957,6 +1973,12 @@
       case 'toggle-proof': {
         if (S.settings.requireProof && !confirm('Turn off photo proof? Ticks will count without photos.')) break;
         S.settings.requireProof = !S.settings.requireProof; save(); render(); celebrate(before); break;
+      }
+      case 'toggle-cproof': {
+        if (S.settings.cardioProof && !confirm('Turn off the cardio photo? Cardio will tick without a photo.')) break;
+        S.settings.cardioProof = !S.settings.cardioProof;
+        if (S.settings.cardioProof) S.settings.cardioProofFrom = todayKey(); // never break past days
+        save(); render(); celebrate(before); break;
       }
       case 'export': exportData(); break;
       case 'backup-save': saveBackup(); break;
