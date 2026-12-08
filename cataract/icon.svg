@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f766e"/>
+      <stop offset="1" stop-color="#0e4f6e"/>
+    </linearGradient>
+    <radialGradient id="iris" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#7dd3fc"/>
+      <stop offset="0.55" stop-color="#0ea5e9"/>
+      <stop offset="1" stop-color="#075985"/>
+    </radialGradient>
+    <radialGradient id="lens" cx="0.4" cy="0.35" r="0.7">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.95"/>
+      <stop offset="1" stop-color="#e0f2fe" stop-opacity="0.35"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <!-- eye outline -->
+  <path d="M56 256 C 130 140, 382 140, 456 256 C 382 372, 130 372, 56 256 Z" fill="#ffffff"/>
+  <!-- iris -->
+  <circle cx="256" cy="256" r="92" fill="url(#iris)"/>
+  <!-- pupil -->
+  <circle cx="256" cy="256" r="42" fill="#0b1f33"/>
+  <!-- intraocular lens (optic + haptics) -->
+  <g stroke="#fde68a" stroke-width="9" fill="none" stroke-linecap="round">
+    <path d="M226 210 C 196 180, 170 186, 150 206"/>
+    <path d="M286 302 C 316 332, 342 326, 362 306"/>
+  </g>
+  <circle cx="256" cy="256" r="54" fill="url(#lens)" stroke="#fde68a" stroke-width="7"/>
+  <!-- glint -->
+  <circle cx="236" cy="234" r="13" fill="#ffffff"/>
+  <!-- calendar tick badge -->
+  <circle cx="404" cy="404" r="62" fill="#f59e0b" stroke="#ffffff" stroke-width="10"/>
+  <path d="M374 404 l20 20 l38 -40" stroke="#ffffff" stroke-width="16" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
