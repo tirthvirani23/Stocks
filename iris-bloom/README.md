@@ -53,6 +53,6 @@ The home-screen app keeps its data separately from Safari, so always open it fro
 5. In the app: **Streaks → Settings → ✨ Claude AI**, paste it into **API key**, then tap **Test the key**. "✓ Key works!" means it's set.
 6. Optional: set a monthly spend limit under **Settings → Limits** in the console.
 
-Model choice in Settings: **Opus 5.5** is the most accurate (default), **Sonnet 5.5** is about half the price, and **Haiku 5.5** is the cheapest. Each food photo or daily MCQ set is one request.
+Model choice in Settings: **Sonnet 5.5** is the default (very good, roughly ₹2 per meal photo and ₹10 per day's MCQs, about ₹500–600 a month with 4 photos a day; these are estimates). **Opus 5.5** is the most accurate at about twice the cost, and **Haiku 5.5** is the cheapest. Each food photo or daily MCQ set is one request.
 
 The key is stored only on her phone and is sent only to Anthropic. Anyone holding the phone unlocked could see it in Settings, so keep a spend limit on it.

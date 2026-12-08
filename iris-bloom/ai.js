@@ -10,7 +10,7 @@ function client(settings) {
 // One structured-output request. Opus and Sonnet get the server-side refusal fallback;
 // Haiku has none, so it is left out there.
 async function askJSON(settings, { system, content, schema, maxTokens = 16000, effort = 'medium' }) {
-  const model = settings.model || 'claude-opus-5-5';
+  const model = settings.model || 'claude-sonnet-5-5';
   const req = {
     model,
     max_tokens: maxTokens,

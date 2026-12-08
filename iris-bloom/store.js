@@ -81,7 +81,7 @@ export function defaultState() {
       calorieTarget: '', proteinTarget: '',
       examName: '', examDate: '',
       periodTracker: false, cycleLength: 28,
-      apiKey: '', model: 'claude-opus-5-5',
+      apiKey: '', model: 'claude-sonnet-5-5',
     },
     sessions: [],      // study sessions
     books: [],         // her books

@@ -723,7 +723,7 @@ function settingsCard() {
   ${s.periodTracker ? field('Usual cycle length (days)', 'cycleLength') : ''}
   <h3>✨ Claude AI (food photos & MCQs)</h3>
   <label class="set"><span>API key</span><input type="password" data-set="apiKey" value="${esc(s.apiKey)}" placeholder="sk-ant-…" autocomplete="off"></label>
-  <label class="set"><span>Model</span><select data-set="model">${[['claude-opus-5-5', 'Opus 5.5 (best)'], ['claude-sonnet-5-5', 'Sonnet 5.5 (cheaper)'], ['claude-haiku-5-5', 'Haiku 5.5 (cheapest)']].map(([k, l]) => `<option value="${k}" ${s.model === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+  <label class="set"><span>Model</span><select data-set="model">${[['claude-sonnet-5-5', 'Sonnet 5.5 (recommended)'], ['claude-opus-5-5', 'Opus 5.5 (best, 2× cost)'], ['claude-haiku-5-5', 'Haiku 5.5 (cheapest)']].map(([k, l]) => `<option value="${k}" ${s.model === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
   <button class="btn ghost sm" data-act="testKey">Test the key</button>
   <p class="small muted">The key stays on this phone and is not included in backups.</p></div>`;
 }
