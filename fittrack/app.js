@@ -19,6 +19,8 @@
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const exKey = (name) => name.trim().toLowerCase();
   const num = (v) => { const n = parseFloat(String(v).replace(',', '.')); return isFinite(n) ? n : 0; };
+  const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const CLOUD = IS_IOS ? 'iCloud Drive' : 'Google Drive or Files';
   const CHECK_SVG = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 
   // ---------- default plan (from the programme sheet) ----------
@@ -537,7 +539,7 @@
       ${isToday ? recapCard() : ''}
       ${isToday && backupDue() ? `<div class="card" style="margin-top:12px;border-color:#4f8cff66;background:linear-gradient(135deg,#4f8cff22,var(--card) 70%)">
         <div class="row"><div style="font-size:30px">☁️</div>
-          <div class="grow"><div class="bold">Time to back up</div><div class="muted small">${backupAge()}. Save a copy to iCloud Drive.</div></div></div>
+          <div class="grow"><div class="bold">Time to back up</div><div class="muted small">${backupAge()}. Save a copy to ${CLOUD}.</div></div></div>
         <div class="grid2" style="margin:12px 0 0"><button class="btn primary" data-act="export">Back up now</button><button class="btn" data-act="backup-later">Later</button></div>
       </div>` : ''}
       <div class="h2">Lifting</div>${liftCard}
@@ -1361,12 +1363,14 @@
         <div class="row"><div class="grow"><div class="bold">Require photo proof</div><div class="muted small">Gym photo for lifting, shake photo for protein</div></div>
           <button class="check ${S.settings.requireProof ? 'on' : ''}" data-act="toggle-proof">${CHECK_SVG}</button></div>
       </div>
-      ${standalone ? '' : `<div class="h2">Add to iPhone home screen</div>
+      ${standalone ? '' : IS_IOS ? `<div class="h2">Add to iPhone home screen</div>
       <div class="card small" style="line-height:1.6">1. Open this page in <b>Safari</b><br>2. Tap the <b>Share</b> button (square with arrow)<br>3. Tap <b>Add to Home Screen</b> → <b>Add</b><br>
-      <span class="muted">Data saved in the home-screen app is separate from Safari, so start logging from the app icon.</span></div>`}
+      <span class="muted">Data saved in the home-screen app is separate from Safari, so start logging from the app icon.</span></div>` : `<div class="h2">Add to home screen</div>
+      <div class="card small" style="line-height:1.6">1. Open this page in <b>Chrome</b><br>2. Tap the <b>⋮</b> menu (top right)<br>3. Tap <b>Add to Home screen</b> or <b>Install app</b> → <b>Install</b><br>
+      <span class="muted">Then open LiftStreak from its icon.</span></div>`}
       <div class="h2">Backup</div>
       <div class="card">
-        <div class="muted small" style="margin-bottom:10px">Your data lives only on this phone. You'll get a reminder every 7 days to save a backup to iCloud Drive.<br><b style="color:var(--text)">${backupAge()}</b></div>
+        <div class="muted small" style="margin-bottom:10px">Your data lives only on this phone. You'll get a reminder every 7 days to save a backup to ${CLOUD}.<br><b style="color:var(--text)">${backupAge()}</b></div>
         <div class="grid2" style="margin:0">
           <button class="btn" data-act="export">⬇ Export</button>
           <label class="btn">⬆ Import<input type="file" accept="application/json,.json" hidden id="import-file"></label>
@@ -1387,7 +1391,7 @@
     ui.backupFile = new File([blob], `liftstreak-backup-${todayKey()}.json`, { type: 'application/json' });
     const mb = (blob.size / 1048576).toFixed(1);
     showModal(`<h3>☁️ Backup ready</h3>
-      <p class="muted">Tap <b>Save backup</b>, then choose <b>Save to Files → iCloud Drive</b>. Photos are included (${mb} MB).</p>
+      <p class="muted">Tap <b>Save backup</b>, then choose ${IS_IOS ? '<b>Save to Files → iCloud Drive</b>' : '<b>Drive</b> (or save to Files)'}. Photos are included (${mb} MB).</p>
       <button class="btn primary block" data-act="backup-save">Save backup</button>
       <button class="btn block" data-act="close-modal" style="margin-top:8px">Cancel</button>`);
   }

@@ -1,6 +1,6 @@
 # LiftStreak
 
-A workout, cardio and protein tracker for your iPhone home screen. It works offline, and all data stays on your phone.
+A workout, cardio and protein tracker for your iPhone or Android home screen. **Friends guide:** [LiftStreak-Guide.pdf](LiftStreak-Guide.pdf) It works offline, and all data stays on your phone.
 
 ## What a day needs
 - **Lifting:** tick off **every** exercise, then take a gym photo to finish. Both are needed. Sunday is the rest day.
