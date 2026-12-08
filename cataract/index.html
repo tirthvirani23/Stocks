@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cataract Logs</title>
+<meta name="description" content="Log cataract patients, surgeries and visits with a calendar.">
+<meta name="theme-color" content="#0f766e">
+<!-- iPhone home-screen app -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Cataract Logs">
+<meta name="format-detection" content="telephone=no">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="manifest" href="manifest.json">
+<style>
+  :root {
+    --brand: #0f766e; --brand-dark: #115e59; --brand-soft: #ccfbf1;
+    --bg: #f1f5f9; --card: #ffffff; --text: #0f172a; --muted: #64748b; --line: #e2e8f0;
+    --surgery: #dc2626; --surgery-soft: #fee2e2;
+    --pre: #d97706; --pre-soft: #fef3c7;
+    --post: #16a34a; --post-soft: #dcfce7;
+    --other: #6366f1; --other-soft: #e0e7ff;
+    --radius: 14px;
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif; }
+  body { padding-bottom: calc(72px + var(--safe-bottom)); }
+  header.top { position: sticky; top: 0; z-index: 20; background: var(--brand); color: #fff;
+    padding: calc(10px + var(--safe-top)) 16px 12px; display: flex; align-items: center; gap: 10px; }
+  header.top img { width: 30px; height: 30px; border-radius: 8px; }
+  header.top h1 { font-size: 19px; margin: 0; flex: 1; font-weight: 700; letter-spacing: .2px; }
+  header.top button { background: rgba(255,255,255,.16); color: #fff; border: 0; border-radius: 10px; padding: 7px 11px; font-size: 15px; }
+  main { max-width: 760px; margin: 0 auto; padding: 14px; }
+  nav.tabs { position: fixed; bottom: 0; left: 0; right: 0; z-index: 20; background: #fff; border-top: 1px solid var(--line);
+    display: grid; grid-template-columns: repeat(4, 1fr); padding-bottom: var(--safe-bottom); }
+  nav.tabs a { text-decoration: none; color: var(--muted); font-size: 11.5px; display: flex; flex-direction: column; align-items: center;
+    gap: 2px; padding: 8px 0 7px; font-weight: 600; }
+  nav.tabs a .ic { font-size: 22px; line-height: 1; filter: grayscale(1); opacity: .7; }
+  nav.tabs a.on { color: var(--brand); }
+  nav.tabs a.on .ic { filter: none; opacity: 1; }
+
+  .card { background: var(--card); border-radius: var(--radius); padding: 14px; margin-bottom: 12px; box-shadow: 0 1px 2px rgba(15,23,42,.06); }
+  .card h2 { font-size: 16px; margin: 0 0 10px; display: flex; align-items: center; gap: 8px; }
+  .card h2 .sp { flex: 1; }
+  .muted { color: var(--muted); }
+  .small { font-size: 13px; }
+  .row { display: flex; gap: 10px; }
+  .row > * { flex: 1; min-width: 0; }
+  label.f { display: block; margin-bottom: 10px; }
+  label.f > span { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
+  input, select, textarea { width: 100%; font: inherit; font-size: 16px; padding: 10px 11px; border: 1px solid #cbd5e1; border-radius: 10px;
+    background: #fff; color: var(--text); -webkit-appearance: none; appearance: none; }
+  input[type=date], input[type=time] { min-height: 44px; }
+  select { background-image: linear-gradient(45deg, transparent 50%, #64748b 50%), linear-gradient(135deg, #64748b 50%, transparent 50%);
+    background-position: calc(100% - 16px) 50%, calc(100% - 11px) 50%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 28px; }
+  textarea { min-height: 70px; resize: vertical; }
+  input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand); outline-offset: -1px; border-color: transparent; }
+  .filled { background: #fefce8 !important; border-color: #facc15 !important; }
+  .seg { display: flex; background: #e2e8f0; border-radius: 10px; padding: 3px; gap: 3px; }
+  .seg label { flex: 1; text-align: center; }
+  .seg input { display: none; }
+  .seg span { display: block; padding: 8px 4px; border-radius: 8px; font-weight: 600; font-size: 15px; color: #334155; }
+  .seg input:checked + span { background: #fff; color: var(--brand); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+  .seg.filled { outline: 2px solid #facc15; background: #fef9c3 !important; }
+
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 0; border-radius: 11px; padding: 11px 14px;
+    font: inherit; font-weight: 600; font-size: 15px; background: var(--brand); color: #fff; text-decoration: none; cursor: pointer; }
+  .btn.block { width: 100%; padding: 14px; font-size: 16px; }
+  .btn.ghost { background: var(--brand-soft); color: var(--brand-dark); }
+  .btn.light { background: #f1f5f9; color: #334155; }
+  .btn.danger { background: #fee2e2; color: #b91c1c; }
+  .btn.sm { padding: 7px 10px; font-size: 13.5px; border-radius: 9px; }
+  .btns { display: flex; gap: 8px; flex-wrap: wrap; }
+
+  /* calendar */
+  .calhead { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .calhead h2 { flex: 1; margin: 0; font-size: 18px; }
+  .calhead button { border: 0; background: #f1f5f9; border-radius: 10px; width: 38px; height: 36px; font-size: 18px; color: #334155; }
+  .calhead button.today { width: auto; padding: 0 12px; font-size: 14px; font-weight: 600; }
+  .grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
+  .grid .dow { text-align: center; font-size: 11.5px; color: var(--muted); font-weight: 700; padding-bottom: 4px; }
+  .day { min-height: 62px; border-radius: 9px; padding: 3px; background: #f8fafc; display: flex; flex-direction: column; gap: 2px; overflow: hidden; cursor: pointer; border: 2px solid transparent; }
+  .day.out { opacity: .38; }
+  .day .n { font-size: 12.5px; font-weight: 700; color: #334155; padding-left: 2px; }
+  .day.today .n { background: var(--brand); color: #fff; border-radius: 6px; width: 22px; text-align: center; padding: 0; }
+  .day.sel { border-color: var(--brand); background: #f0fdfa; }
+  .chip { font-size: 10px; line-height: 1.25; border-radius: 4px; padding: 1px 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+  .chip.surgery { background: var(--surgery-soft); color: var(--surgery); }
+  .chip.pre { background: var(--pre-soft); color: #b45309; }
+  .chip.post { background: var(--post-soft); color: #15803d; }
+  .chip.other { background: var(--other-soft); color: var(--other); }
+  .more { font-size: 10px; color: var(--muted); padding-left: 2px; font-weight: 600; }
+  .legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); margin-top: 10px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
+
+  /* lists */
+  .ev { display: flex; gap: 10px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+  .ev:first-child { border-top: 0; }
+  .ev .bar { width: 4px; align-self: stretch; border-radius: 4px; }
+  .ev .bar.surgery { background: var(--surgery); } .ev .bar.pre { background: var(--pre); } .ev .bar.post { background: var(--post); } .ev .bar.other { background: var(--other); }
+  .ev .main { flex: 1; min-width: 0; cursor: pointer; }
+  .ev .t1 { font-weight: 650; }
+  .ev .t2 { font-size: 13.5px; color: var(--muted); }
+  .ev .time { font-weight: 700; font-size: 13.5px; min-width: 62px; color: #334155; }
+  .call { width: 40px; height: 40px; border-radius: 50%; background: var(--brand-soft); color: var(--brand-dark); display: inline-flex; align-items: center; justify-content: center; text-decoration: none; font-size: 18px; flex: none; }
+  .badge { display: inline-block; font-size: 11.5px; font-weight: 700; padding: 2px 7px; border-radius: 20px; vertical-align: 1px; }
+  .badge.surgery { background: var(--surgery-soft); color: var(--surgery); }
+  .badge.pre { background: var(--pre-soft); color: #b45309; }
+  .badge.post { background: var(--post-soft); color: #15803d; }
+  .badge.other { background: var(--other-soft); color: var(--other); }
+  .badge.done { background: #dcfce7; color: #15803d; }
+  .badge.planned, .badge.scheduled { background: #e0f2fe; color: #0369a1; }
+  .badge.cancelled, .badge.missed { background: #f1f5f9; color: #64748b; }
+  .badge.postponed { background: #fef3c7; color: #b45309; }
+  .pt { display: flex; gap: 12px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line); cursor: pointer; }
+  .pt:first-child { border-top: 0; }
+  .avatar { width: 42px; height: 42px; border-radius: 50%; background: var(--brand-soft); color: var(--brand-dark); display: flex; align-items: center; justify-content: center; font-weight: 700; flex: none; }
+  .pt .main { flex: 1; min-width: 0; }
+  .pt .t1 { font-weight: 650; }
+  .pt .t2 { font-size: 13.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chev { color: #cbd5e1; font-size: 22px; }
+  .filters { display: flex; gap: 6px; overflow-x: auto; margin: 10px 0 2px; padding-bottom: 2px; }
+  .filters button { flex: none; border: 1px solid var(--line); background: #fff; border-radius: 20px; padding: 6px 12px; font: inherit; font-size: 13.5px; font-weight: 600; color: #334155; }
+  .filters button.on { background: var(--brand); color: #fff; border-color: var(--brand); }
+  .item { border: 1px solid var(--line); border-radius: 12px; padding: 11px; margin-bottom: 9px; }
+  .item .hd { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .item .hd b { flex: 1; }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font-size: 14px; margin: 6px 0 9px; }
+  .kv dt { color: var(--muted); }
+  .kv dd { margin: 0; }
+  .photos { display: flex; gap: 8px; overflow-x: auto; }
+  .photos img { width: 84px; height: 110px; object-fit: cover; border-radius: 9px; border: 1px solid var(--line); cursor: pointer; flex: none; }
+  .empty { text-align: center; color: var(--muted); padding: 22px 8px; }
+
+  /* scan */
+  .scan { border: 2px dashed #99f6e4; background: #f0fdfa; }
+  .scan .btns .btn { flex: 1; }
+  .progress { height: 8px; background: #e2e8f0; border-radius: 6px; overflow: hidden; margin-top: 10px; }
+  .progress div { height: 100%; width: 0; background: var(--brand); transition: width .2s; }
+  .scanimg { max-width: 100%; max-height: 220px; border-radius: 10px; display: block; margin: 10px auto 0; }
+  details summary { cursor: pointer; color: var(--brand-dark); font-weight: 600; font-size: 14px; margin-top: 8px; }
+  pre.ocr { white-space: pre-wrap; font-size: 12.5px; background: #f8fafc; padding: 10px; border-radius: 8px; max-height: 220px; overflow: auto; }
+
+  /* bottom sheet */
+  dialog.sheet { border: 0; padding: 0; width: 100%; max-width: 560px; border-radius: 18px 18px 0 0; margin: auto auto 0; max-height: 92vh; }
+  dialog.sheet::backdrop { background: rgba(15,23,42,.45); }
+  dialog.sheet form { padding: 16px 16px calc(16px + var(--safe-bottom)); }
+  dialog.sheet h3 { margin: 0 0 12px; font-size: 18px; }
+  dialog.viewer { border: 0; padding: 0; background: #000; max-width: 100vw; max-height: 100vh; width: 100vw; height: 100vh; }
+  dialog.viewer img { width: 100%; height: 100%; object-fit: contain; }
+  dialog.viewer .vb { position: fixed; top: calc(10px + var(--safe-top)); right: 10px; display: flex; gap: 8px; }
+  .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(86px + var(--safe-bottom)); background: #0f172a; color: #fff;
+    padding: 10px 16px; border-radius: 12px; font-size: 14.5px; z-index: 99; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; text-align: center; }
+  .toast.show { opacity: 1; }
+  .banner { background: #fef3c7; color: #92400e; border-radius: 12px; padding: 10px 12px; font-size: 14px; margin-bottom: 12px; }
+  .banner a { color: #92400e; font-weight: 700; }
+  @media (min-width: 600px) { .day { min-height: 84px; } .chip { font-size: 11px; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <img src="icon-180.png" alt="">
+  <h1 id="title">Cataract Logs</h1>
+  <button id="backBtn" hidden onclick="history.back()">‹ Back</button>
+</header>
+<main id="app"></main>
+<nav class="tabs">
+  <a href="#calendar" data-tab="calendar"><span class="ic">📅</span>Calendar</a>
+  <a href="#new" data-tab="new"><span class="ic">➕</span>New Patient</a>
+  <a href="#history" data-tab="history"><span class="ic">🗂️</span>History</a>
+  <a href="#backup" data-tab="backup"><span class="ic">💾</span>Backup</a>
+</nav>
+
+<dialog class="sheet" id="sheet"><form id="sheetForm" novalidate><h3 id="sheetTitle"></h3><div id="sheetBody"></div>
+  <div class="btns" style="margin-top:6px"><button type="button" class="btn light" style="flex:1" onclick="closeSheet()">Cancel</button><button class="btn" style="flex:2" id="sheetSave">Save</button></div>
+</form></dialog>
+<dialog class="viewer" id="viewer"><img id="viewerImg" alt=""><div class="vb"><button class="btn danger sm" id="viewerDel">Delete</button><button class="btn light sm" onclick="viewer.close()">Close</button></div></dialog>
+<div class="toast" id="toast"></div>
+
+<datalist id="dl-cataract">
+  <option>Immature senile cataract</option><option>Mature senile cataract</option><option>Hypermature / Morgagnian</option>
+  <option>Nuclear sclerosis (NS)</option><option>Cortical</option><option>Posterior subcapsular (PSC)</option>
+  <option>Mixed (NS + PSC)</option><option>Brunescent / Black</option><option>Traumatic</option><option>Complicated</option>
+  <option>Congenital / Developmental</option><option>Pseudoexfoliation (PXF)</option><option>Posterior polar</option><option>Steroid induced</option><option>Diabetic</option>
+</datalist>
+<datalist id="dl-surgery">
+  <option>Phacoemulsification</option><option>MSICS</option><option>SICS</option><option>ECCE</option><option>ICCE</option>
+  <option>FLACS (Femto laser)</option><option>Phaco + Trabeculectomy</option><option>Lensectomy</option><option>Secondary IOL</option>
+</datalist>
+<datalist id="dl-iol">
+  <option>Monofocal foldable (hydrophobic)</option><option>Monofocal foldable (hydrophilic)</option><option>Monofocal PMMA (rigid)</option>
+  <option>Toric</option><option>Multifocal</option><option>Trifocal</option><option>EDOF</option><option>Toric multifocal</option>
+  <option>ACIOL</option><option>SFIOL (scleral fixated)</option><option>Iris claw</option>
+</datalist>
+<datalist id="dl-purpose">
+  <option>Pre-op check-up</option><option>Biometry / IOL calculation</option><option>Fitness / physician clearance</option>
+  <option>Blood sugar / BP check</option><option>Lab reports review</option><option>Syringing</option>
+  <option>Post-op Day 1</option><option>Post-op Week 1</option><option>Post-op Month 1</option><option>Refraction / glasses</option>
+  <option>Second eye planning</option><option>Review</option>
+</datalist>
+
+<script src="app.js"></script>
+</body>
+</html>
