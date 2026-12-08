@@ -108,13 +108,13 @@ window.addEventListener('hashchange', render);
 function render() {
   const h = location.hash.slice(1) || 'calendar';
   const [view, id] = h.split('/');
-  document.querySelectorAll('nav.tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === view || (view === 'patient' && a.dataset.tab === 'history')));
+  document.querySelectorAll('nav.tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === view || (view === 'patient' && a.dataset.tab === 'history') || (view === 'backup' && a.dataset.tab === 'settings')));
   $('#backBtn').hidden = view !== 'patient';
-  $('#title').textContent = { calendar: 'Cataract Logs', new: 'New Patient', history: 'Patient History', backup: 'Backup', patient: 'Patient' }[view] || 'Cataract Logs';
+  $('#title').textContent = { calendar: 'Cataract Logs', new: 'New Patient', history: 'Patient History', backup: 'Settings', settings: 'Settings', patient: 'Patient' }[view] || 'Cataract Logs';
   const app = $('#app');
   if (view === 'new') app.innerHTML = newView();
   else if (view === 'history') app.innerHTML = historyView();
-  else if (view === 'backup') app.innerHTML = backupView();
+  else if (view === 'backup' || view === 'settings') app.innerHTML = backupView();
   else if (view === 'patient') { const p = getPatient(id); app.innerHTML = p ? patientView(p) : '<div class="card empty">Patient not found.</div>'; if (p) loadPhotos(p); }
   else app.innerHTML = calendarView();
   if (view === 'new') bindNewForm();
@@ -167,17 +167,21 @@ function patientFields(p = {}) {
   return `<label class="f"><span>Patient name *</span><input name="name" required autocomplete="off" value="${esc(p.name)}" placeholder="Full name"></label>
   <div class="row"><label class="f" style="flex:0 0 90px"><span>Age</span><input name="age" inputmode="numeric" value="${esc(p.age)}" placeholder="Yrs"></label>
     <label class="f"><span>Sex</span>${seg('sex', ['Male', 'Female', 'Other'], p.sex)}</label></div>
-  <label class="f"><span>Mobile number</span><input name="mobile" type="tel" inputmode="tel" value="${esc(p.mobile)}" placeholder="10-digit mobile"></label>`;
+  <label class="f"><span>Mobile number</span><input name="mobile" type="tel" inputmode="tel" value="${esc(p.mobile)}" placeholder="10-digit mobile"></label>
+  <div class="row"><label class="f"><span>First seen (OPD date)</span><input type="date" name="firstVisit" value="${esc(p.firstVisit)}"></label></div>
+  <label class="f"><span>Systemic illness / history</span><input name="history" list="dl-history" value="${esc(p.history)}" placeholder="e.g. K/C/O DM on Rx, HTN"></label>`;
 }
-function surgeryFields(s = {}) {
-  return `<label class="f"><span>Eye</span>${seg('eye', ['Right', 'Left'], s.eye)}</label>
-  <label class="f"><span>Type of cataract</span><input name="cataractType" list="dl-cataract" value="${esc(s.cataractType)}" placeholder="Choose or type"></label>
-  <label class="f"><span>Type of surgery</span><input name="surgeryType" list="dl-surgery" value="${esc(s.surgeryType)}" placeholder="Choose or type"></label>
-  <div class="row"><label class="f" style="flex:2"><span>IOL type (optional)</span><input name="iol" list="dl-iol" value="${esc(s.iol)}" placeholder="Optional"></label>
-    <label class="f"><span>IOL power</span><input name="iolPower" value="${esc(s.iolPower)}" placeholder="e.g. +21.5 D"></label></div>
-  <div class="row"><label class="f"><span>Expected surgery date</span><input type="date" name="date" value="${esc(s.date)}"></label>
-    <label class="f"><span>Time</span><input type="time" name="time" value="${esc(s.time)}"></label></div>
-  <label class="f"><span>Surgery status</span><select name="status">${opt(['Planned', 'Done', 'Postponed', 'Cancelled'], s.status || 'Planned')}</select></label>`;
+function surgeryFields(s = {}, pre = '') {
+  return `<label class="f"><span>Eye</span>${seg(pre + 'eye', ['Right', 'Left'], s.eye)}</label>
+  <label class="f"><span>Vision (this eye)</span><input name="${pre}vision" value="${esc(s.vision)}" placeholder="e.g. 6/36"></label>
+  <label class="f"><span>Type of cataract</span><input name="${pre}cataractType" list="dl-cataract" value="${esc(s.cataractType)}" placeholder="Choose or type"></label>
+  <label class="f"><span>Type of surgery</span><input name="${pre}surgeryType" list="dl-surgery" value="${esc(s.surgeryType)}" placeholder="Choose or type"></label>
+  <label class="f"><span>Anaesthesia</span><input name="${pre}anaesthesia" list="dl-anaes" value="${esc(s.anaesthesia)}" placeholder="e.g. LA"></label>
+  <div class="row"><label class="f" style="flex:2"><span>IOL type (optional)</span><input name="${pre}iol" list="dl-iol" value="${esc(s.iol)}" placeholder="Optional"></label>
+    <label class="f"><span>IOL power</span><input name="${pre}iolPower" value="${esc(s.iolPower)}" placeholder="+21.5 D"></label></div>
+  <div class="row"><label class="f"><span>Surgery date</span><input type="date" name="${pre}date" value="${esc(s.date)}"></label>
+    <label class="f"><span>Time</span><input type="time" name="${pre}time" value="${esc(s.time)}"></label></div>
+  <label class="f"><span>Surgery status</span><select name="${pre}status">${opt(['Planned', 'Done', 'Postponed', 'Cancelled'], s.status || 'Planned')}</select></label>`;
 }
 function visitFields(v = {}, prefix = '') {
   return `<div class="row"><label class="f"><span>Visit date</span><input type="date" name="${prefix}date" value="${esc(v.date)}"></label>
@@ -189,41 +193,62 @@ function visitFields(v = {}, prefix = '') {
 }
 const fd = form => { const o = {}; new FormData(form).forEach((v, k) => o[k] = String(v).trim()); return o; };
 const pick = (o, keys, pre = '') => Object.fromEntries(keys.map(k => [k, o[pre + k] || '']));
-const S_KEYS = ['eye', 'cataractType', 'surgeryType', 'iol', 'iolPower', 'date', 'time', 'status'];
+const S_KEYS = ['eye', 'vision', 'cataractType', 'surgeryType', 'anaesthesia', 'iol', 'iolPower', 'date', 'time', 'status'];
 const V_KEYS = ['date', 'time', 'phase', 'purpose', 'status', 'notes'];
 
 // ---------- new patient ----------
-let pendingPhoto = null; // dataURL of scanned page for the new patient
+let pendingPhoto = null;   // dataURL of scanned page for the new patient
+let scanQueue = [];        // other patients found on the same photo, waiting to be filled
+let eyeCount = 0, visitCount = 0;
+function eyeBlock(i, s = {}) {
+  return `<div class="card eyeblk" data-i="${i}"><h2>👁️ Cataract details${i ? ' — other eye' : ''}<span class="sp"></span>${i ? `<button type="button" class="btn light sm" onclick="this.closest('.eyeblk').remove()">Remove</button>` : ''}</h2>${surgeryFields(s, `e${i}_`)}</div>`;
+}
+function visitBlock(i, v = {}) {
+  return `<div class="card visblk" data-i="${i}"><h2>🗓️ ${i ? 'Another visit' : 'Next visit'} <span class="muted small">(optional)</span><span class="sp"></span>${i ? `<button type="button" class="btn light sm" onclick="this.closest('.visblk').remove()">Remove</button>` : ''}</h2>${visitFields(v, `v${i}_`)}</div>`;
+}
+function addEyeBlock(s) { const i = eyeCount++; $('#eyes').insertAdjacentHTML('beforeend', eyeBlock(i, s)); return i; }
+function addVisitBlock(v) { const i = visitCount++; $('#visits').insertAdjacentHTML('beforeend', visitBlock(i, v)); bindVisitPhase(i); return i; }
+function bindVisitPhase(i) {
+  const f = $('#newForm'), vd = f.elements[`v${i}_date`];
+  vd.addEventListener('change', () => {
+    const dates = [...f.querySelectorAll('input[type=date][name$="_date"]')].filter(x => /^e\d+_/.test(x.name) && x.value).map(x => x.value).sort();
+    if (dates[0] && vd.value) setRadio(f, `v${i}_phase`, vd.value < dates[0] ? 'Pre-op' : 'Post-op');
+  });
+}
 function newView() {
-  pendingPhoto = null;
+  pendingPhoto = null; eyeCount = 1; visitCount = 1;
   return `<form id="newForm" novalidate>
   <div class="card scan"><h2>📷 Fill from a photo</h2>
-    <div class="muted small" style="margin-bottom:10px">Take a photo of the OPD card / referral / notes page. The details found will be filled in below for you to check.</div>
+    <div class="muted small" style="margin-bottom:10px">Take a photo of the OPD register / card / notes page — handwriting is fine${aiKey() ? '' : ' once the AI reader is switched on in <a href="#settings">Settings</a>'}. Details found are filled in below for you to check.</div>
     <div class="btns"><label class="btn"><input type="file" accept="image/*" capture="environment" hidden onchange="scanFile(this)">📸 Take photo</label>
       <label class="btn ghost"><input type="file" accept="image/*" hidden onchange="scanFile(this)">🖼️ Upload photo</label></div>
-    <div id="scanOut"></div>
+    <div id="scanOut">${scanQueue.length ? queueHtml() : ''}</div>
   </div>
   <div class="card"><h2>👤 Patient details</h2>${patientFields()}</div>
-  <div class="card"><h2>👁️ Cataract details</h2>${surgeryFields()}</div>
-  <div class="card"><h2>🗓️ Next visit <span class="muted small">(optional)</span></h2>${visitFields({}, 'v_')}</div>
-  <div class="card"><label class="f" style="margin:0"><span>Notes</span><textarea name="notes" placeholder="History, comorbidities, anything else"></textarea></label></div>
+  <div id="eyes">${eyeBlock(0)}</div>
+  <button type="button" class="btn ghost block" style="margin-bottom:12px" onclick="addEyeBlock()">＋ Add other eye</button>
+  <div id="visits">${visitBlock(0)}</div>
+  <button type="button" class="btn ghost block" style="margin-bottom:12px" onclick="addVisitBlock()">＋ Add another visit</button>
+  <div class="card"><label class="f" style="margin:0"><span>Notes</span><textarea name="notes" placeholder="Findings, advice, anything else"></textarea></label></div>
   <button class="btn block">Save patient</button>
   </form>`;
 }
 function bindNewForm() {
   const f = $('#newForm');
-  f.v_date.addEventListener('change', () => {
-    const sd = f.date.value, vd = f.v_date.value;
-    if (sd && vd) setRadio(f, 'v_phase', vd < sd ? 'Pre-op' : 'Post-op');
-  });
+  bindVisitPhase(0);
   f.addEventListener('submit', async e => {
     e.preventDefault();
     const o = fd(f);
-    if (!o.name) { toast('Please enter the patient name'); f.name.focus(); return; }
-    const p = { id: uid(), name: o.name, age: o.age, sex: o.sex || '', mobile: o.mobile, notes: o.notes, surgeries: [], visits: [], photos: [], createdAt: new Date().toISOString() };
-    const s = pick(o, S_KEYS);
-    if (s.eye || s.cataractType || s.surgeryType || s.iol || s.date) p.surgeries.push({ id: uid(), ...s, status: s.status || 'Planned' });
-    if (o.v_date || o.v_purpose) p.visits.push({ id: uid(), date: o.v_date, time: o.v_time, phase: o.v_phase || 'Pre-op', purpose: o.v_purpose, status: 'Scheduled', notes: '' });
+    if (!o.name) { toast('Please enter the patient name'); f.elements.name.focus(); return; }
+    const p = { id: uid(), name: o.name, age: o.age, sex: o.sex || '', mobile: o.mobile, firstVisit: o.firstVisit, history: o.history, notes: o.notes, surgeries: [], visits: [], photos: [], createdAt: new Date().toISOString() };
+    f.querySelectorAll('.eyeblk').forEach(b => {
+      const s = pick(o, S_KEYS, `e${b.dataset.i}_`);
+      if (s.eye || s.cataractType || s.surgeryType || s.iol || s.date || s.vision) p.surgeries.push({ id: uid(), ...s, status: s.status || 'Planned' });
+    });
+    f.querySelectorAll('.visblk').forEach(b => {
+      const v = pick(o, ['date', 'time', 'phase', 'purpose'], `v${b.dataset.i}_`);
+      if (v.date || v.purpose) p.visits.push({ id: uid(), ...v, phase: v.phase || 'Pre-op', status: v.date && v.date < todayStr() ? 'Done' : 'Scheduled', notes: '' });
+    });
     if (pendingPhoto) { const pid = uid(); await photoStore.put(pid, pendingPhoto).catch(() => {}); p.photos.push(pid); }
     p.updatedAt = new Date().toISOString();
     db.patients.push(p); save(); toast('Patient saved');
@@ -272,12 +297,15 @@ function patientView(p) {
       <button class="btn light sm" onclick="editPatient('${p.id}')">✏️ Edit</button></div>
     <div style="margin-top:12px;font-size:17px;font-weight:600">${p.mobile ? esc(p.mobile) : '<span class="muted">No mobile number</span>'}</div>
     ${p.mobile ? `<div class="btns" style="margin-top:8px"><a class="btn" style="flex:1" href="${telLink(p.mobile)}">📞 Call</a><a class="btn ghost" style="flex:1" href="${waLink(p.mobile)}" target="_blank" rel="noopener">💬 WhatsApp</a></div>` : ''}
-    ${p.notes ? `<div style="margin-top:12px;white-space:pre-wrap" class="small"><b>Notes:</b> ${esc(p.notes)}</div>` : ''}
+    ${p.history ? `<div style="margin-top:12px" class="small"><b>Systemic:</b> ${esc(p.history)}</div>` : ''}
+    ${p.firstVisit ? `<div style="margin-top:4px" class="small"><b>First seen:</b> ${esc(fmtDate(p.firstVisit, false))}</div>` : ''}
+    ${p.notes ? `<div style="margin-top:4px;white-space:pre-wrap" class="small"><b>Notes:</b> ${esc(p.notes)}</div>` : ''}
   </div>
   <div class="card"><h2>👁️ Cataract & surgery <span class="sp"></span><button class="btn ghost sm" onclick="editSurgery('${p.id}')">＋ Add eye</button></h2>
     ${ss.length ? ss.map(s => `<div class="item"><div class="hd"><b>${esc(s.eye ? s.eye + ' eye' : 'Eye not set')}</b><span class="badge ${(s.status || 'planned').toLowerCase()}">${esc(s.status || 'Planned')}</span></div>
       <dl class="kv"><dt>Surgery date</dt><dd>${s.date ? `<b>${esc(fmtDate(s.date))}</b>${s.time ? ' · ' + fmtTime(s.time) : ''} <span class="muted small">(${esc(relDay(s.date))})</span>` : '<span class="muted">Not fixed</span>'}</dd>
-      <dt>Cataract</dt><dd>${esc(s.cataractType || '—')}</dd><dt>Surgery</dt><dd>${esc(s.surgeryType || '—')}</dd>
+      ${s.vision ? `<dt>Vision</dt><dd>${esc(s.vision)}</dd>` : ''}
+      <dt>Cataract</dt><dd>${esc(s.cataractType || '—')}</dd><dt>Surgery</dt><dd>${esc([s.surgeryType, s.anaesthesia && 'under ' + s.anaesthesia].filter(Boolean).join(' ') || '—')}</dd>
       <dt>IOL</dt><dd>${esc([s.iol, s.iolPower].filter(Boolean).join(' · ') || '—')}</dd></dl>
       <div class="btns"><button class="btn light sm" onclick="editSurgery('${p.id}','${s.id}')">✏️ Edit</button>
         ${s.status !== 'Done' ? `<button class="btn ghost sm" onclick="markSurgeryDone('${p.id}','${s.id}')">✓ Mark done</button>` : ''}
@@ -332,7 +360,7 @@ function editPatient(pid) {
   const p = getPatient(pid);
   openSheet('Edit patient', patientFields(p) + `<label class="f"><span>Notes</span><textarea name="notes">${esc(p.notes)}</textarea></label>`, o => {
     if (!o.name) { toast('Name is required'); return false; }
-    Object.assign(p, { name: o.name, age: o.age, sex: o.sex || '', mobile: o.mobile, notes: o.notes }); touch(p); toast('Saved');
+    Object.assign(p, { name: o.name, age: o.age, sex: o.sex || '', mobile: o.mobile, firstVisit: o.firstVisit, history: o.history, notes: o.notes }); touch(p); toast('Saved');
   });
 }
 function editSurgery(pid, sid) {
@@ -411,33 +439,151 @@ async function scanFile(input) {
   const msg = t => { const m = $('#scanMsg'); if (m) m.textContent = t; }, bar = v => { const b = $('#scanBar'); if (b) b.style.width = Math.round(v * 100) + '%'; };
   try {
     pendingPhoto = await compress(file, 1600, 0.72);
+    if (aiKey()) {
+      msg('Reading the page with AI — this takes 10–40 seconds…'); bar(0.15);
+      const tick = setInterval(() => { const b = $('#scanBar'); if (b) b.style.width = Math.min(92, parseFloat(b.style.width || 15) + 3) + '%'; }, 1000);
+      let res; try { res = await aiRead(await compress(file, 2000, 0.85)); } finally { clearInterval(tick); }
+      const pts = (res.patients || []).filter(p => p.name || p.mobile || (p.eyes || []).length);
+      if (!pts.length) { out.innerHTML = scanDone(0, 'No patient details were found on this photo. Please type them in.'); return; }
+      fillFromAi(pts[0]);
+      scanQueue = pts.slice(1).map(p => ({ p, photo: pendingPhoto }));
+      out.innerHTML = scanDone(1, '', pts[0].unclear) + (scanQueue.length ? queueHtml() : '');
+      return;
+    }
+    // No AI key: on-phone text reader (printed text only)
     const canvas = await ocrCanvas(file);
     msg('Loading text reader (first time may take a minute)…'); await loadTesseract();
     const worker = await Tesseract.createWorker('eng', 1, {
       logger: m => { if (m.status === 'recognizing text') { msg('Reading text…'); bar(m.progress); } else if (/load/.test(m.status)) msg('Loading text reader…'); }
     });
     const { data } = await worker.recognize(canvas); await worker.terminate();
-    const found = parseDetails(data.text || '');
-    const n = applyParsed(found);
-    out.innerHTML = `<div class="banner" style="margin:10px 0 0;${n ? 'background:#dcfce7;color:#166534' : ''}">${n ? `✓ Filled ${n} field${n === 1 ? '' : 's'} (highlighted in yellow). Please check them before saving.` : 'Could not find the details automatically — please type them. (Printed text works best; handwriting is often not readable.)'}</div>
-      <img class="scanimg" src="${pendingPhoto}" alt="Scanned page"><div class="muted small" style="text-align:center;margin-top:4px">This photo will be saved with the patient.</div>
-      <details><summary>Show text read from photo</summary><pre class="ocr">${esc(data.text || '(no text found)')}</pre></details>`;
+    const n = applyParsed(parseDetails(data.text || ''));
+    out.innerHTML = scanDone(n, n ? '' : 'Could not read the details. For handwritten notes, switch on the AI reader in Settings.') +
+      `<details><summary>Show text read from photo</summary><pre class="ocr">${esc(data.text || '(no text found)')}</pre></details>`;
   } catch (e) {
     out.innerHTML = `<div class="banner" style="margin-top:10px">⚠️ ${esc(e.message || e)}</div>${pendingPhoto ? `<img class="scanimg" src="${pendingPhoto}" alt=""><div class="muted small" style="text-align:center">The photo will still be saved with the patient.</div>` : ''}`;
   }
 }
+function scanDone(ok, failMsg, unclear) {
+  const n = document.querySelectorAll('#newForm .filled').length;
+  return `<div class="banner" style="margin:10px 0 0;${ok && n ? 'background:#dcfce7;color:#166534' : ''}">${ok && n ? `✓ Filled ${n} field${n === 1 ? '' : 's'} (highlighted in yellow). Please check them before saving.` : esc(failMsg)}</div>
+    ${unclear ? `<div class="banner" style="margin-top:8px">⚠️ Please check: ${esc(unclear)}</div>` : ''}
+    <img class="scanimg" src="${pendingPhoto}" alt="Scanned page"><div class="muted small" style="text-align:center;margin-top:4px">This photo will be saved with the patient.</div>`;
+}
+function queueHtml() {
+  return `<div class="banner" style="margin-top:10px;background:#e0f2fe;color:#075985">This photo also has: ${scanQueue.map((q, i) => `<button type="button" class="btn sm" style="margin:4px 4px 0 0" onclick="fillFromQueue(${i})">${esc(q.p.name || 'Patient ' + (i + 2))}</button>`).join('')}<br><span class="small">Save this patient first, then tap the next name.</span></div>`;
+}
+function fillFromQueue(i) {
+  const q = scanQueue.splice(i, 1)[0]; render(); // fresh form
+  pendingPhoto = q.photo; fillFromAi(q.p);
+  $('#scanOut').innerHTML = scanDone(1, '', q.p.unclear) + (scanQueue.length ? queueHtml() : '');
+}
+function setField(name, v) {
+  const f = $('#newForm'); if (!f || v == null || v === '') return;
+  const el = f.elements[name]; if (!el) return;
+  if (el instanceof RadioNodeList) { setRadio(f, name, v); const s = f.querySelector(`[data-seg="${name}"]`); if (s && f.querySelector(`input[name="${name}"]:checked`)) s.classList.add('filled'); }
+  else { el.value = v; el.classList.add('filled'); }
+}
+function fillFromAi(p) {
+  ['name', 'age', 'sex', 'mobile', 'firstVisit', 'history', 'notes'].forEach(k => setField(k, p[k]));
+  (p.eyes || []).forEach((e, n) => {
+    const i = n === 0 ? 0 : addEyeBlock();
+    const st = e.status === 'Done' ? 'Done' : 'Planned';
+    Object.entries({ eye: e.eye, vision: e.vision, cataractType: e.cataractType, surgeryType: e.surgeryType, anaesthesia: e.anaesthesia, iol: e.iol, iolPower: e.iolPower, date: e.surgeryDate, time: e.surgeryTime, status: e.status ? st : '' })
+      .forEach(([k, v]) => setField(`e${i}_${k}`, v));
+  });
+  (p.visits || []).forEach((v, n) => {
+    const i = n === 0 ? 0 : addVisitBlock();
+    Object.entries({ date: v.date, time: v.time, phase: v.phase, purpose: v.purpose }).forEach(([k, val]) => setField(`v${i}_${k}`, val));
+  });
+}
 function applyParsed(found) {
-  const f = $('#newForm'); if (!f) return 0; let n = 0;
-  for (const [k, v] of Object.entries(found)) {
-    if (!v) continue;
-    const el = f.elements[k];
-    if (!el) continue;
-    if (el instanceof RadioNodeList && !(el instanceof HTMLInputElement)) {
-      setRadio(f, k, v); const segEl = f.querySelector(`[data-seg="${k}"]`); if (segEl) segEl.classList.add('filled');
-    } else { el.value = v; el.classList.add('filled'); }
-    n++;
-  }
+  const map = { cataractType: 'e0_cataractType', surgeryType: 'e0_surgeryType', iol: 'e0_iol', iolPower: 'e0_iolPower', date: 'e0_date', time: 'e0_time', eye: 'e0_eye',
+    v_date: 'v0_date', v_time: 'v0_time', v_phase: 'v0_phase', v_purpose: 'v0_purpose' };
+  let n = 0;
+  for (const [k, v] of Object.entries(found)) if (v) { setField(map[k] || k, v); n++; }
   return n;
+}
+
+// ---------- AI reader (Claude vision) ----------
+const AI_KEY = 'cataractLogs.aiKey';
+const aiKey = () => localStorage.getItem(AI_KEY) || '';
+const AI_MODEL = 'claude-opus-5-5';
+const AI_SYSTEM = `You read photos of an Indian ophthalmologist's handwritten OPD register / case notes for cataract patients and extract structured data.
+
+The page may be rotated, sideways or upside down — read it in whatever orientation makes the text upright. One page can hold several numbered patients ("1)", "2)" …): return each one.
+
+A diagonal line drawn across an entry means the case is finished/closed. It does NOT mean cancelled — read everything under the line normally.
+
+Ophthalmic shorthand used:
+- RE / OD = right eye; LE / OS = left eye; BE / OU = both eyes (make one entry per eye).
+- Vn or V = vision (e.g. Vn RE 6/36, LE 6/15 — the upper value belongs to RE, the lower to LE when written as a bracket).
+- NS = nuclear sclerosis; "NS+2", "NS+2+3", "NS gr 2-3" = nuclear sclerosis grade 2 / grade 2-3. CC = cortical cataract. PSC = posterior subcapsular cataract. ISC/IMSC = immature senile cataract, MSC = mature senile, HMSC = hypermature, PXF = pseudoexfoliation.
+  Write cataract type in readable clinical form, e.g. "NS grade 2-3 + early PSC", "NS grade 2 + cortical".
+- Adv / Adv: = advised. CESx / CE / C.E. = cataract extraction surgery; c̄ (c with bar) = with; s̄ = without; ↓ or u or "u/" = under; LA = local anaesthesia, GA = general, TA = topical.
+  e.g. "(RE) CESx c̄ IOL ↓ LA" -> eye Right, surgeryType "Cataract extraction with IOL", anaesthesia "LA".
+- Phaco = phacoemulsification; SICS / MSICS = (manual) small incision cataract surgery; ECCE; PCIOL / foldable / hydrophobic / toric / multifocal = IOL details; power like "+21.5D" = iolPower.
+- SI = systemic illness; K/C/O = known case of; DM = diabetes mellitus; HTN = hypertension; on Rx = on treatment. Put this in "history" in the doctor's own short form (e.g. "K/C/O DM on Rx").
+- "M-", "Mob", "Ph" before a number = mobile number. Return digits only.
+- "67y/F" = age 67, Female.
+- ✓ done <date> next to an advised surgery = that surgery was done on that date -> status "Done", surgeryDate = that date. An advised surgery with no done mark -> status "Planned".
+- A date at the left margin / top of the entry = the date the patient was first seen (firstVisit).
+- Review / F/U / follow-up / "call on" with a date (and optional time) = a visit. phase: "Pre-op" if before that eye's surgery, "Post-op" if after, else "Other".
+
+Dates are written day/month/year (Indian style). Two-digit years are 20xx. Output dates as YYYY-MM-DD and times as HH:MM (24h). Use "" for anything not written. Do not invent values.
+"notes": a short summary of any other findings worth keeping (e.g. "Vn RE 6/36, LE 6/15"). "unclear": list any words/numbers you were unsure of, else "".`;
+const S = { type: 'string' };
+const AI_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['patients'],
+  properties: { patients: { type: 'array', items: {
+    type: 'object', additionalProperties: false,
+    required: ['name', 'age', 'sex', 'mobile', 'firstVisit', 'history', 'notes', 'unclear', 'eyes', 'visits'],
+    properties: {
+      name: S, age: S, sex: { type: 'string', enum: ['Male', 'Female', 'Other', ''] }, mobile: S, firstVisit: S, history: S, notes: S, unclear: S,
+      eyes: { type: 'array', items: { type: 'object', additionalProperties: false,
+        required: ['eye', 'vision', 'cataractType', 'surgeryType', 'anaesthesia', 'iol', 'iolPower', 'surgeryDate', 'surgeryTime', 'status'],
+        properties: { eye: { type: 'string', enum: ['Right', 'Left', ''] }, vision: S, cataractType: S, surgeryType: S, anaesthesia: S, iol: S, iolPower: S,
+          surgeryDate: S, surgeryTime: S, status: { type: 'string', enum: ['Planned', 'Done', ''] } } } },
+      visits: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['date', 'time', 'phase', 'purpose'],
+        properties: { date: S, time: S, phase: { type: 'string', enum: ['Pre-op', 'Post-op', 'Other'] }, purpose: S } } },
+    } } } },
+};
+let sdkMod = null;
+async function loadSdk() {
+  if (sdkMod) return sdkMod;
+  for (const url of ['https://esm.sh/@anthropic-ai/sdk@1.18.0', 'https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.18.0/+esm']) {
+    try { sdkMod = await import(url); return sdkMod; } catch (e) {}
+  }
+  throw new Error('Could not load the AI reader. Check the internet connection.');
+}
+async function aiRead(dataUrl) {
+  const { default: Anthropic } = await loadSdk();
+  // The key is the doctor's own, stored only on this phone; requests go straight from the phone to Anthropic.
+  const client = new Anthropic({ apiKey: aiKey(), dangerouslyAllowBrowser: true });
+  const params = {
+    model: AI_MODEL, max_tokens: 16000,
+    output_config: { effort: 'medium', format: { type: 'json_schema', schema: AI_SCHEMA } },
+    system: AI_SYSTEM,
+    messages: [{ role: 'user', content: [
+      { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: dataUrl.split(',')[1] } },
+      { type: 'text', text: `Today is ${todayStr()}. Extract every patient on this page.` },
+    ] }],
+  };
+  let msg;
+  try {
+    msg = await client.beta.messages.create({ ...params, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' });
+  } catch (e) {
+    if (e instanceof Anthropic.AuthenticationError) throw new Error('The AI key was not accepted. Please check it in Settings.');
+    if (e instanceof Anthropic.PermissionDeniedError) throw new Error('This AI key is not allowed to use the model. Check the account in the Anthropic Console.');
+    if (e instanceof Anthropic.RateLimitError) throw new Error('Too many requests or no credit left on the AI account. Try again shortly or add credit.');
+    if (e instanceof Anthropic.BadRequestError && /fallback/i.test(e.message)) msg = await client.messages.create(params);
+    else if (e instanceof Anthropic.APIConnectionError) throw new Error('No internet connection — could not reach the AI reader.');
+    else throw new Error('AI reader error: ' + (e.message || e));
+  }
+  if (msg.stop_reason === 'refusal') throw new Error('The AI reader could not process this photo. Please type the details.');
+  if (msg.stop_reason === 'max_tokens') throw new Error('The page had too much to read at once. Try a photo of fewer entries.');
+  const text = msg.content.filter(b => b.type === 'text').map(b => b.text).join('');
+  try { return JSON.parse(text); } catch (e) { throw new Error('The AI reader gave an unreadable answer. Please try again.'); }
 }
 
 // Pull patient details out of free text (printed OPD cards, referral slips, notes).
@@ -553,16 +699,32 @@ function parseDetails(raw) {
   return out;
 }
 
+function setAiKey(v) {
+  v = (v || '').trim();
+  if (v && !/^sk-ant-/.test(v)) { toast('That does not look like an Anthropic key (starts with sk-ant-)'); return; }
+  if (v) localStorage.setItem(AI_KEY, v); else if (confirm('Remove the AI key from this phone?')) localStorage.removeItem(AI_KEY); else return;
+  toast(v ? 'AI reader switched on' : 'AI key removed'); render();
+}
+
 // ---------- backup ----------
 function backupBanner() {
   if (!db.patients.length) return '';
   const last = db.lastBackup ? Math.round((Date.now() - new Date(db.lastBackup)) / 864e5) : null;
   if (last !== null && last < 7) return '';
-  return `<div class="banner">💾 ${last === null ? 'You have not made a backup yet.' : `Last backup was ${last} days ago.`} <a href="#backup">Back up now</a></div>`;
+  return `<div class="banner">💾 ${last === null ? 'You have not made a backup yet.' : `Last backup was ${last} days ago.`} <a href="#settings">Back up now</a></div>`;
 }
 function backupView() {
   const nS = db.patients.reduce((a, p) => a + (p.surgeries || []).length, 0), nV = db.patients.reduce((a, p) => a + (p.visits || []).length, 0);
-  return `<div class="card"><h2>📊 Summary</h2><div>${db.patients.length} patients · ${nS} surgeries · ${nV} visits</div>
+  const k = aiKey();
+  return `<div class="card"><h2>🤖 AI reader for handwritten notes</h2>
+    <p class="small muted" style="margin-top:0">To read handwritten pages, the app sends the photo to Claude (Anthropic's AI) using your own API key. Only the photo you scan is sent, straight from this phone; your saved records stay on the phone. Each photo costs roughly ₹2–5 of API credit.</p>
+    ${k ? `<div class="banner" style="background:#dcfce7;color:#166534">✓ AI reader is on (key ending …${esc(k.slice(-4))})</div>
+      <button class="btn danger block" onclick="setAiKey('')">Turn off & remove key</button>`
+    : `<ol class="small" style="padding-left:18px;margin:0 0 10px"><li>Go to <b>console.anthropic.com</b>, sign up and add a little credit (Billing).</li><li>Open <b>API Keys</b> → <b>Create Key</b> and copy it.</li><li>Paste it below.</li></ol>
+      <label class="f"><span>API key</span><input id="aiKeyIn" type="password" autocomplete="off" placeholder="sk-ant-…"></label>
+      <button class="btn block" onclick="setAiKey($('#aiKeyIn').value)">Save key</button>`}
+  </div>
+  <div class="card"><h2>📊 Summary</h2><div>${db.patients.length} patients · ${nS} surgeries · ${nV} visits</div>
     <div class="muted small" style="margin-top:6px">Last backup: ${db.lastBackup ? esc(fmtDate(db.lastBackup.slice(0, 10))) : 'never'}</div></div>
   <div class="card"><h2>💾 Save a backup</h2>
     <p class="small muted" style="margin-top:0">All records are stored only on this phone. Save a backup file regularly (e.g. weekly) to Files / iCloud Drive / Google Drive or email it to yourself, so nothing is lost if the phone is changed or reset.</p>

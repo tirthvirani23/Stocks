@@ -175,7 +175,7 @@
   <a href="#calendar" data-tab="calendar"><span class="ic">📅</span>Calendar</a>
   <a href="#new" data-tab="new"><span class="ic">➕</span>New Patient</a>
   <a href="#history" data-tab="history"><span class="ic">🗂️</span>History</a>
-  <a href="#backup" data-tab="backup"><span class="ic">💾</span>Backup</a>
+  <a href="#settings" data-tab="settings"><span class="ic">⚙️</span>Settings</a>
 </nav>
 
 <dialog class="sheet" id="sheet"><form id="sheetForm" novalidate><h3 id="sheetTitle"></h3><div id="sheetBody"></div>
@@ -187,11 +187,11 @@
 <datalist id="dl-cataract">
   <option>Immature senile cataract</option><option>Mature senile cataract</option><option>Hypermature / Morgagnian</option>
   <option>Nuclear sclerosis (NS)</option><option>Cortical</option><option>Posterior subcapsular (PSC)</option>
-  <option>Mixed (NS + PSC)</option><option>Brunescent / Black</option><option>Traumatic</option><option>Complicated</option>
+  <option>Mixed (NS + PSC)</option><option>NS grade 2-3 + early PSC</option><option>NS grade 2 + cortical</option><option>Brunescent / Black</option><option>Traumatic</option><option>Complicated</option>
   <option>Congenital / Developmental</option><option>Pseudoexfoliation (PXF)</option><option>Posterior polar</option><option>Steroid induced</option><option>Diabetic</option>
 </datalist>
 <datalist id="dl-surgery">
-  <option>Phacoemulsification</option><option>MSICS</option><option>SICS</option><option>ECCE</option><option>ICCE</option>
+  <option>Cataract extraction with IOL</option><option>Phacoemulsification</option><option>MSICS</option><option>SICS</option><option>ECCE</option><option>ICCE</option>
   <option>FLACS (Femto laser)</option><option>Phaco + Trabeculectomy</option><option>Lensectomy</option><option>Secondary IOL</option>
 </datalist>
 <datalist id="dl-iol">
@@ -199,6 +199,8 @@
   <option>Toric</option><option>Multifocal</option><option>Trifocal</option><option>EDOF</option><option>Toric multifocal</option>
   <option>ACIOL</option><option>SFIOL (scleral fixated)</option><option>Iris claw</option>
 </datalist>
+<datalist id="dl-anaes"><option>LA</option><option>Topical</option><option>Peribulbar block</option><option>GA</option></datalist>
+<datalist id="dl-history"><option>No systemic illness</option><option>K/C/O DM on Rx</option><option>K/C/O HTN on Rx</option><option>K/C/O DM + HTN on Rx</option><option>K/C/O Asthma</option><option>K/C/O IHD</option><option>K/C/O Hypothyroidism</option></datalist>
 <datalist id="dl-purpose">
   <option>Pre-op check-up</option><option>Biometry / IOL calculation</option><option>Fitness / physician clearance</option>
   <option>Blood sugar / BP check</option><option>Lab reports review</option><option>Syringing</option>
