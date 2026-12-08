@@ -186,40 +186,35 @@
     return f;
   }
   // fn(k) -> 'done' | 'skip' (neutral) | 'miss'
-  function streak(fn) {
+  // One pass from the first day to today.
+  // A missed day is forgiven by the weekly allowance first, then by a banked rest day.
+  // With bank on, every perfect week (Mon-Sun all done) banks one extra rest day (max 3).
+  const BANK_MAX = 3;
+  function streak(fn, bankOn) {
     const grace = S.settings.graceDays;
     const today = todayKey(), first = firstKey();
-    // current
-    let cur = 0, k = today, used = {}, graceDays = [], oldestDone = null;
-    if (fn(today) !== 'done') k = addDays(today, -1); // today is still in progress
-    if (fn(today) === 'done') { cur = 1; oldestDone = today; k = addDays(today, -1); }
-    while (k >= first) {
-      const st = fn(k);
-      if (st === 'done') { cur++; oldestDone = k; }
-      else if (st === 'miss') {
-        const w = weekStart(k);
-        if ((used[w] || 0) < grace) { used[w] = (used[w] || 0) + 1; graceDays.push(k); }
-        else break;
-      }
-      k = addDays(k, -1);
-    }
-    // a streak can't begin with forgiven days: drop grace days older than the oldest done day
-    graceDays = graceDays.filter((g) => oldestDone && g > oldestDone);
-    // best
-    let best = 0, run = 0, u = {};
+    let run = 0, best = 0, used = {}, forgiven = [], bank = 0, perfectWeeks = 0, weekDone = 0;
     for (let x = first; x <= today; x = addDays(x, 1)) {
-      const st = x === today && fn(x) !== 'done' ? 'skip' : fn(x);
-      if (st === 'done') { run++; best = Math.max(best, run); }
+      const st0 = fn(x);
+      const st = x === today && st0 !== 'done' ? 'skip' : st0; // today is still in progress
+      if (st === 'done') { run++; best = Math.max(best, run); weekDone++; }
       else if (st === 'miss') {
         const w = weekStart(x);
-        if (run > 0 && (u[w] || 0) < grace) u[w] = (u[w] || 0) + 1;
-        else { run = 0; u = {}; }
+        if (run > 0 && (used[w] || 0) < grace) { used[w] = (used[w] || 0) + 1; forgiven.push([x, 'week']); }
+        else if (run > 0 && bankOn && bank > 0) { bank--; forgiven.push([x, 'bank']); }
+        else { run = 0; used = {}; forgiven = []; }
+      }
+      if (dateOf(x).getDay() === 0) { // Sunday closes the week
+        if (bankOn && weekDone === 7) { perfectWeeks++; bank = Math.min(BANK_MAX, bank + 1); }
+        weekDone = 0;
       }
     }
-    best = Math.max(best, cur);
     const wk = weekStart(today);
-    const usedThisWeek = graceDays.filter((g) => weekStart(g) === wk).length;
-    return { cur, best, graceDays: cur ? graceDays : [], usedThisWeek };
+    return {
+      cur: run, best, bank, perfectWeeks,
+      graceDays: forgiven.map((f) => f[0]), bankDays: forgiven.filter((f) => f[1] === 'bank').map((f) => f[0]),
+      usedThisWeek: forgiven.filter((f) => f[1] === 'week' && weekStart(f[0]) === wk).length
+    };
   }
   const STREAK_FNS = {
     perfect: (k) => dayStatus(k).full ? 'done' : 'miss',
@@ -229,13 +224,13 @@
   };
   function allStreaks() {
     const o = {};
-    for (const n in STREAK_FNS) o[n] = streak(STREAK_FNS[n]);
+    for (const n in STREAK_FNS) o[n] = streak(STREAK_FNS[n], n === 'perfect');
     return o;
   }
 
   // ---------- totals, XP, badges ----------
   function totals() {
-    const t = { workouts: 0, perfect: 0, cal: 0, min: 0, volume: 0, glasses: 0, xp: 0 };
+    const t = { workouts: 0, perfect: 0, cal: 0, min: 0, volume: 0, glasses: 0, xp: 0, prs: 0 };
     const toKg = S.settings.unit === 'lb' ? 0.4536 : 1;
     for (const k in S.days) {
       const s = dayStatus(k), d = S.days[k];
@@ -244,6 +239,7 @@
       if (s.p.done) t.xp += 20;
       if (s.full) { t.perfect++; t.xp += 40; }
       t.cal += s.c.cal; t.min += s.c.min; t.glasses += d.protein || 0;
+      t.prs += Object.keys(d.prs || {}).length;
       for (const id in d.log) for (const st of d.log[id].sets) if (st.done) t.volume += num(st.w) * num(st.r) * toKg;
     }
     return t;
@@ -279,6 +275,10 @@
     { id: 'w100', ico: '🏅', nm: '100 Workouts', ds: 'Total workouts', v: (t) => t.workouts, need: 100 },
     { id: 'v10', ico: '🐘', nm: '10-Tonne Club', ds: '10,000 kg lifted', v: (t) => t.volume, need: 10000 },
     { id: 'v100', ico: '🦍', nm: '100-Tonne Club', ds: '100,000 kg lifted', v: (t) => t.volume, need: 100000 },
+    { id: 'pr1', ico: '🏆', nm: 'First PR', ds: 'Beat a personal record', v: (t) => t.prs, need: 1 },
+    { id: 'pr10', ico: '🚀', nm: 'PR Machine', ds: '10 personal records', v: (t) => t.prs, need: 10 },
+    { id: 'pw1', ico: '🌟', nm: 'Perfect Week', ds: 'All 7 days done', v: (t, s) => s.perfect.perfectWeeks, need: 1 },
+    { id: 'pw4', ico: '💎', nm: 'Flawless Month', ds: '4 perfect weeks', v: (t, s) => s.perfect.perfectWeeks, need: 4 },
     { id: 'k5', ico: '☄️', nm: '5K Burner', ds: '5,000 cardio kcal', v: (t) => t.cal, need: 5000 }
   ];
   function badgeState() {
@@ -289,7 +289,7 @@
   // ---------- celebrations ----------
   function snapshot() {
     const k = todayKey(), st = dayStatus(k);
-    return { full: st.full, l: st.l.done && !st.l.rest, c: st.c.done, p: st.p.done };
+    return { full: st.full, l: st.l.done && !st.l.rest, c: st.c.done, p: st.p.done, pw: allStreaks().perfect.perfectWeeks };
   }
   function celebrate(before) {
     const k = todayKey(), st = dayStatus(k);
@@ -305,6 +305,9 @@
       if (after.p && !before.p) { msgs.push(['🥤', 'Protein done']); confetti(); }
     }
     const bs = badgeState();
+    if (bs.s.perfect.perfectWeeks > (before.pw || 0)) {
+      msgs.push(['🎁', bs.s.perfect.bank >= BANK_MAX ? 'Perfect week! Rest-day bank is full (3)' : 'Perfect week! +1 rest day banked']);
+    }
     for (const b of bs.list) if (b.got && !S.seenBadges[b.id]) {
       S.seenBadges[b.id] = todayKey();
       msgs.push([b.ico, `Badge unlocked: ${b.nm}`]);
@@ -390,7 +393,7 @@
 
     // week strip
     const ws = weekStart(k);
-    const graceSet = new Set(perfect.graceDays);
+    const graceSet = new Set(perfect.graceDays), bankSet = new Set(perfect.bankDays);
     let week = '';
     for (let i = 0; i < 7; i++) {
       const dk = addDays(ws, i), s2 = dayStatus(dk), wo = plannedWo(dk);
@@ -399,7 +402,7 @@
         .map((c) => `<i style="${c ? 'background:' + c : ''}"></i>`).join('');
       week += `<button class="d ${dk === todayKey() ? 'today' : ''} ${dk === k ? 'sel' : ''} ${s2.full ? 'full' : ''}" data-act="pick-date" data-k="${dk}" ${future ? 'disabled style="opacity:.45"' : ''}>
         <div class="n">${'MTWTFSS'[i]}</div>
-        <div class="w" style="color:${wo ? S.workouts[wo].color : 'var(--muted)'}">${s2.full ? '🔥' : graceSet.has(dk) ? '💤' : wo ? esc(wo) : '–'}</div>
+        <div class="w" style="color:${wo ? S.workouts[wo].color : 'var(--muted)'}">${s2.full ? '🔥' : bankSet.has(dk) ? '🛡️' : graceSet.has(dk) ? '💤' : wo ? esc(wo) : '–'}</div>
         <div class="dots">${dots}</div></button>`;
     }
 
@@ -494,6 +497,7 @@
       </div>
       <div class="h2"><span>This week</span>${isToday ? '' : '<button class="btn sm" data-act="pick-date" data-k="' + todayKey() + '">Back to today</button>'}</div>
       <div class="week">${week}</div>
+      ${isToday ? recapCard() : ''}
       ${isToday && backupDue() ? `<div class="card" style="margin-top:12px;border-color:#4f8cff66;background:linear-gradient(135deg,#4f8cff22,var(--card) 70%)">
         <div class="row"><div style="font-size:30px">☁️</div>
           <div class="grow"><div class="bold">Time to back up</div><div class="muted small">${backupAge()}. Save a copy to iCloud Drive.</div></div></div>
@@ -503,6 +507,48 @@
       <div class="h2">Cardio</div>${cardioCard}
       <div class="h2">Protein</div>${proteinCard}
     `;
+  }
+  function weekStats(ws) {
+    const o = { workouts: 0, perfect: 0, cal: 0, vol: 0, prs: 0, any: false };
+    const toKg = S.settings.unit === 'lb' ? 0.4536 : 1;
+    for (let i = 0; i < 7; i++) {
+      const k = addDays(ws, i), d = S.days[k];
+      if (!d) continue;
+      o.any = true;
+      const st = dayStatus(k);
+      if (st.l.done && !st.l.rest) o.workouts++;
+      if (st.full) o.perfect++;
+      o.cal += st.c.cal;
+      o.prs += Object.keys(d.prs || {}).length;
+      for (const id in d.log) for (const x of d.log[id].sets) if (x.done) o.vol += num(x.w) * num(x.r) * toKg;
+    }
+    return o;
+  }
+  function recapCard() {
+    const thisWk = weekStart(todayKey());
+    if (S.recapSeen === thisWk) return '';
+    const last = addDays(thisWk, -7), a = weekStats(last), b = weekStats(addDays(last, -7));
+    if (!a.any) return '';
+    const row = (ico, label, v, pv, fmt) => {
+      const dlt = v - pv, f = fmt || ((x) => Math.round(x).toLocaleString());
+      return `<div class="recap-row"><span>${ico} ${label}</span><b>${f(v)}</b>
+        <span class="${dlt > 0 ? 'up' : dlt < 0 ? 'down' : 'muted'}">${b.any ? (dlt > 0 ? '▲ ' + f(dlt) : dlt < 0 ? '▼ ' + f(-dlt) : '=') : ''}</span></div>`;
+    };
+    const verdict = a.perfect === 7 ? '🌟 A perfect week. Incredible.' : a.perfect >= 5 ? '💪 Strong week. Keep it rolling.' : a.workouts >= 4 ? '👍 Solid training. Close more full days this week.' : '🔄 New week, fresh start. You got this.';
+    const ld = dateOf(last), le = dateOf(addDays(last, 6));
+    return `<div class="card recap">
+      <div class="row"><div class="grow"><div class="muted tiny bold">WEEKLY RECAP · ${ld.getDate()} ${MONTHS[ld.getMonth()]} – ${le.getDate()} ${MONTHS[le.getMonth()]}</div>
+        <div class="bold" style="font-size:17px;margin-top:4px">${verdict}</div></div></div>
+      <div style="margin-top:10px">
+        ${row('🏋️', 'Workouts', a.workouts, b.workouts)}
+        ${row('🔥', 'Perfect days', a.perfect, b.perfect, (x) => x + '/7')}
+        ${row('🏃', 'Cardio kcal', a.cal, b.cal)}
+        ${row('⚖️', `Lifted (kg)`, a.vol, b.vol)}
+        ${row('🏆', 'PRs', a.prs, b.prs)}
+      </div>
+      ${b.any ? '<div class="muted tiny" style="margin-top:6px">▲▼ compared with the week before</div>' : ''}
+      <button class="btn block sm" data-act="recap-ok" style="margin-top:10px">Got it</button>
+    </div>`;
   }
   function woChips(k) {
     const cur = plannedWo(k) || 'rest';
@@ -554,6 +600,59 @@
     if (sets.length) h.push({ d: k, sets });
     h.sort((a, b) => (a.d < b.d ? -1 : 1));
     S.hist[key] = h.slice(-40);
+  }
+  // ---- personal records ----
+  const beats = (a, b) => a.w > b.w || (a.w === b.w && a.r > b.r);
+  function topSet(sets) {
+    let t = null;
+    for (const x of sets) { const c = { w: num(x.w), r: num(x.r) }; if (!t || beats(c, t)) t = c; }
+    return t;
+  }
+  function prevBest(name, k) {
+    let b = null;
+    for (const h of S.hist[exKey(name)] || []) if (h.d < k) { const t = topSet(h.sets); if (t && (!b || beats(t, b))) b = t; }
+    return b;
+  }
+  // returns true when a new (or bigger) record was set just now
+  function updatePR(e, k) {
+    const d = S.days[k]; d.prs = d.prs || {};
+    const pb = prevBest(e.name, k);
+    const t = topSet((d.log[e.id] || { sets: [] }).sets.filter((x) => x.done));
+    const old = d.prs[e.id];
+    if (pb && t && t.w > 0 && beats(t, pb)) {
+      d.prs[e.id] = { n: e.name, w: t.w, r: t.r };
+      return !old || beats(t, old);
+    }
+    delete d.prs[e.id];
+    return false;
+  }
+  function allPRs() {
+    const out = [];
+    for (const k of Object.keys(S.days).sort()) for (const id in S.days[k].prs || {}) { const p = S.days[k].prs[id]; out.push([k, p.n, p.w, p.r]); }
+    return out;
+  }
+  function chartSvg(name, color) {
+    const h = (S.hist[exKey(name)] || []).slice(-12).map((x) => ({ d: x.d, t: topSet(x.sets) })).filter((x) => x.t && x.t.w > 0);
+    if (h.length < 2) return `<div class="tip">📈 Your strength chart appears after 2 sessions of this exercise.</div>`;
+    const W = 300, H = 96, px = 14, py = 16;
+    const ws = h.map((x) => x.t.w), lo = Math.min(...ws), hi = Math.max(...ws), span = hi - lo || 1;
+    const X = (i) => px + (W - 2 * px) * i / (h.length - 1), Y = (w) => H - py - (H - 2 * py) * (w - lo) / span;
+    let runMax = -1;
+    const pts = h.map((x, i) => { const rec = x.t.w > runMax; runMax = Math.max(runMax, x.t.w); return { x: X(i), y: Y(x.t.w), rec: rec && i > 0 }; });
+    const line = pts.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+    const area = `${line} L${pts[pts.length - 1].x} ${H} L${pts[0].x} ${H} Z`;
+    const u = S.settings.unit, last = h[h.length - 1].t, first = h[0].t;
+    const diff = last.w - first.w;
+    const fd = (k) => { const d = dateOf(k); return `${d.getDate()} ${MONTHS[d.getMonth()]}`; };
+    return `<div class="chart">
+      <div class="row small" style="justify-content:space-between"><span class="bold">📈 Top set</span>
+        <span class="${diff > 0 ? 'up' : 'muted'}">${diff > 0 ? '▲ +' + diff : diff < 0 ? '▼ ' + diff : '±0'} ${u} over ${h.length} sessions</span></div>
+      <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="chart-svg">
+        <path d="${area}" fill="${color}22"/><path d="${line}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+        ${pts.map((p) => `<circle cx="${p.x}" cy="${p.y}" r="${p.rec ? 4.5 : 3}" fill="${p.rec ? '#ffd23f' : color}"/>`).join('')}
+      </svg>
+      <div class="row tiny muted" style="justify-content:space-between"><span>${fd(h[0].d)} · ${first.w} ${u}</span><span>max ${hi} ${u}</span><span>${fd(h[h.length - 1].d)} · ${last.w} ${u}</span></div>
+    </div>`;
   }
   function renderSheet() {
     const k = ui.date, id = plannedWo(k);
@@ -619,7 +718,7 @@
       <div class="ex-head" data-act="toggle-ex" data-ex="${e.id}">
         <div class="ex-thumb" data-anim="${anim}" data-color="${w.color}"></div>
         <div class="grow">
-          <div class="ex-name">${esc(e.name)}</div>
+          <div class="ex-name">${esc(e.name)}${d.prs && d.prs[e.id] ? ' 🏆' : ''}</div>
           <div class="muted small">${log.sets.length || e.sets} × ${e.repMin}–${e.repMax} · ${e.type}</div>
           <div class="muted tiny" style="margin-top:3px">${nDone}/${log.sets.length} sets</div>
         </div>
@@ -630,6 +729,8 @@
         ${e.notes ? `<div class="tip">${esc(e.notes)}</div>` : ''}
         <table class="sets"><thead><tr><th>Set</th><th>Last</th><th>${u}</th><th>Reps</th><th>Done</th></tr></thead><tbody>${rows}</tbody></table>
         ${hint}
+        ${d.prs && d.prs[e.id] ? `<div class="pr-hint" style="color:var(--yellow)">🏆 PR today: ${d.prs[e.id].w} ${u} × ${d.prs[e.id].r}</div>` : ''}
+        ${open ? chartSvg(e.name, w.color) : ''}
         <div class="ex-actions">
           <button class="btn sm" data-act="add-set" data-ex="${e.id}">+ Set</button>
           <button class="btn sm" data-act="rm-set" data-ex="${e.id}" ${log.sets.length > 1 ? '' : 'disabled'}>− Set</button>
@@ -657,6 +758,11 @@
   function afterSetChange(e, wasDone) {
     const k = ui.date, w = S.workouts[plannedWo(k)], d = day(k, true);
     recordHist(e, k);
+    if (updatePR(e, k)) {
+      const p = d.prs[e.id];
+      toast('🏆', `New PR: ${e.name} ${p.w} ${S.settings.unit} × ${p.r}`);
+      confetti(true);
+    }
     const nowDone = exDone(d, e);
     if (nowDone && !wasDone) {
       const next = w.exercises.find((x) => !exDone(d, x));
@@ -816,14 +922,14 @@
     const now = dateOf(todayKey());
     const y = ui.calY ?? now.getFullYear(), m = ui.calM ?? now.getMonth();
     const first = new Date(y, m, 1), lead = (first.getDay() + 6) % 7, nd = new Date(y, m + 1, 0).getDate();
-    const graceSet = new Set(s.perfect.graceDays);
+    const graceSet = new Set(s.perfect.graceDays), bankSet = new Set(s.perfect.bankDays);
     let cal = '';
     for (let i = 0; i < lead; i++) cal += '<div class="c empty"></div>';
     for (let dd = 1; dd <= nd; dd++) {
       const k = keyOf(new Date(y, m, dd)), st = dayStatus(k);
       const future = k > todayKey();
       const cls = future ? '' : st.full ? 'full' : st.count >= 2 ? 'p2' : st.count ? 'p1' : '';
-      cal += `<button class="c ${cls} ${k === todayKey() ? 'today' : ''}" data-act="cal-day" data-k="${k}" ${future ? 'disabled' : ''}>${graceSet.has(k) ? '💤' : dd}</button>`;
+      cal += `<button class="c ${cls} ${k === todayKey() ? 'today' : ''}" data-act="cal-day" data-k="${k}" ${future ? 'disabled' : ''}>${bankSet.has(k) ? '🛡️' : graceSet.has(k) ? '💤' : dd}</button>`;
     }
 
     return `
@@ -839,14 +945,16 @@
       <div class="streak-grid">
         <div class="streak main"><div class="lbl"><span class="flame">🔥</span> Perfect-day streak</div>
           <div class="big">${s.perfect.cur}<small>day${s.perfect.cur === 1 ? '' : 's'}</small></div>
-          <div class="muted small" style="margin-top:6px">Best ${s.perfect.best} · Rest days used this week: ${s.perfect.usedThisWeek}/${g}</div></div>
+          <div class="muted small" style="margin-top:6px">Best ${s.perfect.best} · Rest days used this week: ${s.perfect.usedThisWeek}/${g}</div>
+          <div class="bank">🎁 Banked rest days: <b>${s.perfect.bank}</b>/${BANK_MAX}<span class="muted"> · earn 1 for every perfect week</span></div></div>
         ${sc('lift', '🏋️', 'Workouts', 'in a row')}
         ${sc('cardio', '🏃', 'Cardio', s.cardio.cur === 1 ? 'day' : 'days')}
         ${sc('protein', '🥤', 'Protein', s.protein.cur === 1 ? 'day' : 'days')}
         <div class="streak"><div class="lbl">📊 Totals</div>
           <div class="small" style="margin-top:8px;line-height:1.6">${t.workouts} workouts<br>${Math.round(t.cal).toLocaleString()} kcal<br>${Math.round(t.volume).toLocaleString()} kg lifted</div></div>
       </div>
-      <div class="muted tiny" style="margin:8px 4px">💤 = a missed day covered by your ${g} free rest day${g === 1 ? '' : 's'} per week (Mon–Sun). Streak keeps going.</div>
+      <div class="muted tiny" style="margin:8px 4px;line-height:1.5">💤 = missed day covered by your ${g} free rest day${g === 1 ? '' : 's'} per week (Mon–Sun). 🛡️ = covered by a banked rest day. A perfect week (all 7 days) banks 1 extra, up to ${BANK_MAX}.</div>
+      ${(() => { const p = allPRs().slice(-5).reverse(); return p.length ? `<div class="h2">Recent PRs</div><div class="card">${p.map(([k, n, w, r2]) => `<div class="cardio-list"><div class="entry"><span>🏆 ${esc(n)}</span><span><b>${w} ${S.settings.unit} × ${r2}</b> <span class="muted tiny">${dateOf(k).getDate()} ${MONTHS[dateOf(k).getMonth()]}</span></span></div></div>`).join('')}</div>` : ''; })()}
       <div class="h2"><span>${MONTHS[m]} ${y}</span><span class="row" style="gap:6px">
         <button class="btn sm" data-act="cal-nav" data-v="-1">‹</button><button class="btn sm" data-act="cal-nav" data-v="1">›</button></span></div>
       <div class="card">
@@ -960,8 +1068,8 @@
       const ex = Object.keys(d.log).filter((id) => exName[id]).map((id) => {
         const done = d.log[id].sets.filter((x) => x.done);
         if (!done.length) return null;
-        const top = done.reduce((a, x) => (num(x.w) > num(a.w) ? x : a), done[0]);
-        return [exName[id], num(top.w), num(top.r), done.length];
+        const top = topSet(done);
+        return [exName[id] + (d.prs && d.prs[id] ? ' 🏆' : ''), top.w, top.r, done.length];
       }).filter(Boolean);
       return [k, w ? w.name : 'Workout', w ? w.color : '#4f8cff', ex, liftProgress(k).done ? 1 : 0];
     });
@@ -970,7 +1078,8 @@
       lv: [lv.lv, lv.title, t.xp],
       st: ['perfect', 'lift', 'cardio', 'protein'].map((x) => [s[x].cur, s[x].best]), wk: s.perfect.usedThisWeek,
       t: [t.workouts, Math.round(t.cal), Math.round(t.volume), t.perfect],
-      b: bs.list.filter((x) => x.got).map((x) => x.id), cal, rec: recent, today: todayKey()
+      b: bs.list.filter((x) => x.got).map((x) => x.id), cal, rec: recent, today: todayKey(),
+      bk: s.perfect.bank, pr: allPRs().slice(-8).reverse()
     };
   }
   const b64url = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
@@ -1017,7 +1126,7 @@
       <div class="streak-grid">
         <div class="streak main"><div class="lbl"><span class="flame">🔥</span> Perfect-day streak</div>
           <div class="big">${p.st[0][0]}<small>day${p.st[0][0] === 1 ? '' : 's'}</small></div>
-          <div class="muted small" style="margin-top:6px">Best ${p.st[0][1]} · Rest days used this week: ${p.wk}/${p.g}</div></div>
+          <div class="muted small" style="margin-top:6px">Best ${p.st[0][1]} · Rest days used this week: ${p.wk}/${p.g}${p.bk !== undefined ? ` · 🎁 Banked: ${p.bk}` : ''}</div></div>
         ${names.slice(1).map(([ico, l], i) => `<div class="streak"><div class="lbl">${ico} ${l}</div><div class="big">${p.st[i + 1][0]}</div><div class="muted tiny" style="margin-top:6px">Best ${p.st[i + 1][1]}</div></div>`).join('')}
         <div class="streak"><div class="lbl">🏅 Level ${p.lv[0]}</div><div class="small" style="margin-top:8px;line-height:1.6">${esc(p.lv[1])}<br>${p.lv[2]} XP<br>${p.t[0]} workouts</div></div>
       </div>
@@ -1028,6 +1137,7 @@
       <div class="h2">Last 5 weeks</div>
       <div class="card"><div class="cal-head">${'MTWTFSS'.split('').map((x) => `<div>${x}</div>`).join('')}</div><div class="cal" style="margin-top:6px">${cal}</div>
         <div class="muted tiny" style="margin-top:10px">🔥 = lifting, cardio and protein all done</div></div>
+      ${p.pr && p.pr.length ? `<div class="h2">🏆 Recent PRs</div><div class="card">${p.pr.map(([k, n, w, r2]) => `<div class="cardio-list"><div class="entry"><span>${esc(n)}</span><span><b>${w} ${esc(p.u)} × ${r2}</b> <span class="muted tiny">${dateOf(k).getDate()} ${MONTHS[dateOf(k).getMonth()]}</span></span></div></div>`).join('')}</div>` : ''}
       ${recent ? `<div class="h2">Recent workouts</div>${recent}` : ''}
       <div class="h2"><span>Badges</span><span>${got.size}/${BADGES.length}</span></div>
       <div class="badges">${BADGES.map((b) => `<div class="badge ${got.has(b.id) ? 'got' : 'locked'}"><div class="ico">${b.ico}</div><div class="nm">${b.nm}</div><div class="ds">${b.ds}</div></div>`).join('')}</div>
@@ -1363,6 +1473,7 @@
       }
       case 'export': exportData(); break;
       case 'backup-save': saveBackup(); break;
+      case 'recap-ok': S.recapSeen = weekStart(todayKey()); save(); render(); break;
       case 'backup-later': S.backupSnooze = todayKey(); save(); render(); break;
       case 'reset-plan': {
         if (!confirm('Replace your workouts and schedule with the original programme? Logs are kept.')) break;
@@ -1382,7 +1493,7 @@
       const d = day(ui.date, true), l = d.log[t.dataset.ex];
       l.sets[+t.dataset.i][t.dataset.set] = t.value;
       const e = S.workouts[plannedWo(ui.date)].exercises.find((x) => x.id === t.dataset.ex);
-      if (l.sets[+t.dataset.i].done) recordHist(e, ui.date);
+      if (l.sets[+t.dataset.i].done) { recordHist(e, ui.date); updatePR(e, ui.date); }
       save();
     } else if (t.dataset.wfield) {
       S.workouts[ui.planWo][t.dataset.wfield] = t.value; save();
