@@ -32,7 +32,7 @@
       v: 2,
       created: todayKey(),
       profile: { name: '' },
-      settings: { unit: 'kg', cardioCal: 200, cardioMin: 20, proteinGlasses: 1, restCompound: 90, restIsolation: 60, graceDays: 1, requireProof: true, punishCardioMin: 30, punishSetMult: 1.5, progressSessions: 2 },
+      settings: { unit: 'kg', cardioCal: 200, cardioMin: 20, proteinGlasses: 1, restCompound: 90, restIsolation: 60, graceDays: 1, requireProof: true, punishCardioMin: 30, punishSetMult: 1.5, progressSessions: 2, bodyWeight: 0 },
       workouts: {
         A: { id: 'A', name: 'Workout A', subtitle: 'Chest Emphasis', color: '#2f7cf6', exercises: [
           ex('Barbell Bench Press', 3, 8, 10, 'compound', 'bench'),
@@ -280,6 +280,8 @@
       t.prs += Object.keys(d.prs || {}).length;
       for (const id in d.log) for (const st of d.log[id].sets) if (st.done) t.volume += num(st.w) * num(st.r) * toKg;
     }
+    const cs = cardioStats();
+    t.km = cs.km; t.longest = cs.longest ? cs.longest[1] : 0; t.bestWeekCal = cs.bestWeek ? cs.bestWeek[1] : 0;
     return t;
   }
   const LEVEL_TITLES = ['Rookie', 'Beginner', 'Regular', 'Committed', 'Grinder', 'Athlete', 'Iron Adept', 'Beast', 'Titan', 'Machine', 'Legend'];
@@ -317,7 +319,12 @@
     { id: 'pr10', ico: '🚀', nm: 'PR Machine', ds: '10 personal records', v: (t) => t.prs, need: 10 },
     { id: 'pw1', ico: '🌟', nm: 'Perfect Week', ds: 'All 7 days done', v: (t, s) => s.perfect.perfectWeeks, need: 1 },
     { id: 'pw4', ico: '💎', nm: 'Flawless Month', ds: '4 perfect weeks', v: (t, s) => s.perfect.perfectWeeks, need: 4 },
-    { id: 'k5', ico: '☄️', nm: '5K Burner', ds: '5,000 cardio kcal', v: (t) => t.cal, need: 5000 }
+    { id: 'k5', ico: '☄️', nm: '5K Burner', ds: '5,000 cardio kcal', v: (t) => t.cal, need: 5000 },
+    { id: 'cw', ico: '🌋', nm: 'Furnace Week', ds: '1,500 cardio kcal in a week', v: (t) => t.bestWeekCal, need: 1500 },
+    { id: 'long60', ico: '⏱️', nm: 'Hour of Power', ds: '60-minute cardio session', v: (t) => t.longest, need: 60 },
+    { id: 'km42', ico: '🎽', nm: 'Marathon Total', ds: '42 km of cardio', v: (t) => t.km, need: 42 },
+    { id: 'km100', ico: '🛣️', nm: '100 km Club', ds: '100 km of cardio', v: (t) => t.km, need: 100 },
+    { id: 'wr', ico: '🎓', nm: 'Walk-to-Run Grad', ds: 'Finish the walk-to-run plan', v: () => (S.wr && S.wr.grad ? 1 : 0), need: 1 }
   ];
   function badgeState() {
     const t = totals(), s = allStreaks();
@@ -399,6 +406,7 @@
     view.classList.remove('view-enter'); void view.offsetWidth; view.classList.add('view-enter');
     mountAnims(view);
     mountPhotos(view);
+    if (S.run) startRunTick();
   }
   function mountAnims(root) {
     $$('[data-anim]', root).forEach((h) => {
@@ -476,7 +484,7 @@
 
     // cardio card
     const c = st.c;
-    const entries = (d.cardio || []).map((e) => `<div class="entry"><span>${esc(e.type)} · ${num(e.min)} min</span><span class="row" style="gap:10px"><b>${num(e.cal)} kcal</b><button class="x" data-act="del-cardio" data-id="${e.id}">✕</button></span></div>`).join('');
+    const entries = (d.cardio || []).map((e) => { const km = num(e.km); return `<div class="entry"><span>${cType(e.type)[1]} ${esc(e.type)} · ${num(e.min)} min${km ? ` · ${fmtDist(km)} · <span class="muted">${fmtPace(num(e.min), km)}</span>` : ''}${e.preset ? `<div class="muted tiny">${esc(e.preset)}</div>` : ''}</span><span class="row" style="gap:10px;flex:none"><b>${e.est ? '≈' : ''}${num(e.cal)} kcal</b><button class="x" data-act="del-cardio" data-id="${e.id}">✕</button></span></div>`; }).join('');
     const cardioCard = `<div class="card">
       <div class="task-head">
         <div class="task-icon" style="background:#ff6b3d33">🏃</div>
@@ -485,12 +493,19 @@
         <div class="check ${c.done ? 'on' : ''}">${CHECK_SVG}</div>
       </div>
       <div class="bar"><i style="width:${c.frac * 100}%;background:var(--cardio)"></i></div>
-      <div class="chips">${['Walk', 'Jog', 'Walk + Jog', 'Other'].map((x) => `<button class="chip ${ui.cardioType === x ? 'on' : ''}" data-act="cardio-type" data-v="${x}">${x}</button>`).join('')}</div>
-      <div class="row" style="margin-top:10px;align-items:flex-end">
+      ${S.run && S.run.k === k ? runCard() : `
+      ${isToday && !S.run ? `<button class="btn primary block" data-act="run-open" style="margin-top:12px">▶ Start cardio timer</button>
+        <div class="muted tiny bold" style="margin:14px 2px 0">OR LOG IT YOURSELF</div>` : ''}
+      <div class="grid2" style="margin-top:8px">
+        <div class="field"><label>Type</label><select class="input" id="c-type">${CARDIO_TYPES.map(([n, i]) => `<option value="${n}" ${n === ui.cardioType ? 'selected' : ''}>${i} ${n}</option>`).join('')}</select></div>
         <div class="field"><label>Minutes</label><input class="input" id="c-min" inputmode="decimal" placeholder="${S.settings.cardioMin}"></div>
-        <div class="field"><label>Calories</label><input class="input" id="c-cal" inputmode="decimal" placeholder="${S.settings.cardioCal}"></div>
-        <button class="btn primary" data-act="add-cardio" style="height:46px">Add</button>
       </div>
+      <div class="grid2">
+        <div class="field"><label>Distance (${distU()})</label><input class="input" id="c-km" inputmode="decimal" placeholder="optional"></div>
+        <div class="field"><label>Calories</label><input class="input" id="c-cal" inputmode="decimal" placeholder="auto"></div>
+      </div>
+      <div class="muted small" id="c-est" style="margin:-2px 2px 10px;line-height:1.5"></div>
+      <button class="btn block" data-act="add-cardio">＋ Add cardio</button>`}
       <div class="cardio-list" style="margin-top:8px">${entries}</div>
     </div>`;
 
@@ -886,6 +901,214 @@
     refreshEx(e.id);
   }
 
+  // ---------- CARDIO: types, estimates, timer, intervals, progress ----------
+  // [name, icon, MET]; kcal = MET × bodyweight (kg) × hours
+  const CARDIO_TYPES = [
+    ['Walk', '🚶', 3.5], ['Brisk walk', '🚶', 4.3], ['Incline walk', '⛰️', 6], ['Walk + Jog', '🏃', 5.5], ['Jog', '🏃', 7], ['Run', '💨', 9.8],
+    ['Bike', '🚴', 6.8], ['Stairs', '🪜', 8.8], ['Elliptical', '〰️', 5], ['Rowing', '🚣', 7], ['Swim', '🏊', 6], ['Other', '❤️', 5]
+  ];
+  const cType = (n) => CARDIO_TYPES.find((x) => x[0] === n) || CARDIO_TYPES[CARDIO_TYPES.length - 1];
+  const bwKg = () => S.settings.bodyWeight || 75;
+  const kcalFor = (type, min) => Math.round(cType(type)[2] * bwKg() * min / 60);
+  const isMi = () => S.settings.unit === 'lb';
+  const distU = () => (isMi() ? 'mi' : 'km');
+  const toDist = (km) => (isMi() ? km / 1.609344 : km);
+  const fromDist = (v) => (isMi() ? v * 1.609344 : v);
+  const fmtDist = (km) => `${Math.round(toDist(km) * 100) / 100} ${distU()}`;
+  const fmtClock = (sec) => { sec = Math.max(0, Math.floor(sec)); const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60; return h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`; };
+  const fmtPace = (min, km) => { if (!min || !km) return ''; const p = min / toDist(km); let m = Math.floor(p), s = Math.round((p - m) * 60); if (s === 60) { m++; s = 0; } return `${m}:${pad(s)} /${distU()}`; };
+
+  // walk-to-run plan: [jog seconds, walk seconds, rounds]; 3 sessions per level
+  const WR_PLAN = [[60, 120, 7], [90, 120, 6], [120, 120, 5], [180, 90, 5], [300, 120, 3], [480, 120, 2], [600, 60, 2], [1200, 0, 1]];
+  function cardioPresets() {
+    const w = S.wr || { lv: 0, done: 0 }, [j, wk, n] = WR_PLAN[w.lv];
+    const wr = [['Warm-up walk', 180]];
+    for (let i = 0; i < n; i++) { wr.push(['Jog', j]); if (wk) wr.push(['Walk', wk]); }
+    wr.push(['Cool-down walk', 120]);
+    const list = [
+      { id: 'steady', name: 'Steady', ds: 'Just a timer, counting up to your goal', segs: null },
+      { id: 'wj12', name: 'Walk/Jog 1:2', ds: 'Jog 1 min, walk 2 min, repeat', type: 'Walk + Jog', segs: [['Jog', 60], ['Walk', 120]], loop: true },
+      { id: 'wj21', name: 'Walk/Jog 2:1', ds: 'Jog 2 min, walk 1 min, repeat', type: 'Walk + Jog', segs: [['Jog', 120], ['Walk', 60]], loop: true },
+      { id: 'rw', name: 'Run 30 s / Walk 90 s', ds: 'Short fast bursts, repeat', type: 'Walk + Jog', segs: [['Run', 30], ['Walk', 90]], loop: true },
+      { id: 'hiit', name: 'HIIT 30/30', ds: '30 s hard, 30 s easy, repeat (any machine)', type: 'Bike', segs: [['Hard', 30], ['Easy', 30]], loop: true },
+      { id: 'incline', name: 'Incline walk 12-3-30', ds: 'Treadmill at 12% incline, 3 mph (4.8 km/h), 30 min', type: 'Incline walk', segs: [['Incline walk', 1800]] },
+      { id: 'wr', name: `Walk-to-Run · level ${w.lv + 1}/${WR_PLAN.length}`, ds: w.grad ? 'Plan complete! Keep it up: 20 min non-stop' : `Warm-up, then ${wk ? `jog ${fmtClock(j)} / walk ${fmtClock(wk)} × ${n}` : `jog ${fmtClock(j)} non-stop`}, cool-down · ${w.done}/3 done at this level`, type: 'Walk + Jog', segs: wr, plan: true }
+    ];
+    list.forEach((p) => { p.total = p.segs ? p.segs.reduce((a, s) => a + s[1], 0) : 0; });
+    return list;
+  }
+  function phaseAt(p, sec) {
+    if (!p || !p.segs) return null;
+    if (!p.loop && sec >= p.total) return { idx: -1, done: true };
+    let t = p.loop ? sec % p.total : sec;
+    const round = p.loop ? Math.floor(sec / p.total) : 0;
+    for (let i = 0; i < p.segs.length; i++) {
+      if (t < p.segs[i][1]) {
+        const nx = p.segs[i + 1] || (p.loop ? p.segs[0] : null);
+        return { idx: i + round * p.segs.length, label: p.segs[i][0], left: p.segs[i][1] - t, next: nx ? `${nx[0]} ${fmtClock(nx[1])}` : 'finish' };
+      }
+      t -= p.segs[i][1];
+    }
+    return { idx: -1, done: true };
+  }
+  const runElapsed = () => { const r = S.run; return r ? ((r.pausedAt || Date.now()) - r.start - r.paused) / 1000 : 0; };
+  const runPreset = () => (S.run && cardioPresets().find((p) => p.id === S.run.preset)) || null;
+
+  let wakeLock = null;
+  async function keepAwake(on) {
+    try {
+      if (on && 'wakeLock' in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); }
+      if (!on && wakeLock) { const w = wakeLock; wakeLock = null; await w.release(); }
+    } catch (e) { wakeLock = null; }
+  }
+  let runIv = null;
+  function startRunTick() { if (!runIv) runIv = setInterval(runTick, 500); runTick(); }
+  function runTick() {
+    const r = S.run;
+    if (!r) { clearInterval(runIv); runIv = null; const pl = $('#runpill'); if (pl) pl.remove(); return; }
+    const sec = runElapsed(), p = runPreset(), ph = phaseAt(p, sec), goal = ui.runGoalMin || S.settings.cardioMin;
+    if (!r.pausedAt) {
+      if (ph && ui.runIdx !== undefined && ph.idx !== ui.runIdx) { beep(); if (ph.done) toast('🏁', 'Session complete! Tap Finish to save it'); }
+      if (ui.runGoal === false && sec >= goal * 60) { beep(); toast('🎯', `${goal} minutes done!`); }
+    }
+    if (ph) ui.runIdx = ph.idx;
+    ui.runGoal = sec >= goal * 60;
+    const clock = $('#run-clock');
+    if (clock) {
+      clock.textContent = fmtClock(sec);
+      const live = kcalFor(r.type, sec / 60), dayCal = cardioTotals(r.k, false).cal;
+      $('#run-phase').innerHTML = ph ? (ph.done ? '🏁 <b>Session complete.</b> Tap Finish to save it.'
+        : `<span class="ph ${/walk|easy/i.test(ph.label) ? 'easy' : 'hard'}">${esc(ph.label)}</span> <b>${fmtClock(ph.left)}</b> left · next ${esc(ph.next)}`)
+        : sec < goal * 60 ? `🎯 <b>${fmtClock(goal * 60 - sec)}</b> to your ${goal}-minute goal` : `🎯 <b>${goal}-minute goal reached!</b> Keep going or tap Finish.`;
+      const frac = p && p.segs && !p.loop ? sec / p.total : sec / (goal * 60);
+      $('#run-bar').style.width = Math.min(100, frac * 100) + '%';
+      $('#run-info').innerHTML = `≈ <b>${live} kcal</b> this session · ${Math.round(dayCal + live)} / ${S.settings.cardioCal} kcal today${r.pausedAt ? ' · <b>paused</b>' : ''}`;
+    }
+    let pill = $('#runpill');
+    if (clock) { if (pill) pill.remove(); return; }
+    if (!pill) { pill = document.createElement('button'); pill.id = 'runpill'; pill.className = 'runpill'; pill.dataset.act = 'run-goto'; document.body.appendChild(pill); }
+    pill.innerHTML = `${cType(r.type)[1]} ${ph && !ph.done ? `${esc(ph.label)} ${fmtClock(ph.left)} · ` : ''}<b>${fmtClock(sec)}</b>${r.pausedAt ? ' ⏸' : ''}`;
+  }
+  function runCard() {
+    const r = S.run, p = runPreset();
+    ui.runGoalMin = dayStatus(r.k).c.pun ? S.settings.punishCardioMin : S.settings.cardioMin;
+    return `<div class="run ${r.pausedAt ? 'paused' : ''}">
+      <div class="muted tiny bold">${cType(r.type)[1]} ${esc(r.type.toUpperCase())}${p && p.segs ? ' · ' + esc(p.name.toUpperCase()) : ''}</div>
+      <div class="run-clock" id="run-clock">${fmtClock(runElapsed())}</div>
+      <div class="run-phase" id="run-phase"></div>
+      <div class="bar" style="margin:10px 0 6px"><i id="run-bar" style="width:0;background:var(--cardio)"></i></div>
+      <div class="muted small" id="run-info"></div>
+      <div class="row" style="margin-top:12px;gap:8px">
+        ${r.pausedAt ? '<button class="btn primary grow" data-act="run-resume">▶ Resume</button>' : '<button class="btn grow" data-act="run-pause">⏸ Pause</button>'}
+        <button class="btn primary grow" data-act="run-finish">■ Finish</button>
+        <button class="btn" data-act="run-cancel" aria-label="Discard">✕</button>
+      </div></div>`;
+  }
+  function runModal() {
+    ui.runType = ui.runType || ui.cardioType || 'Walk + Jog';
+    ui.runPreset = ui.runPreset || 'steady';
+    showModal(`<h3>▶ Start cardio</h3>
+      <div class="muted tiny bold" style="margin:0 2px 6px">TYPE</div>
+      <div class="chips" style="margin:0 0 14px">${CARDIO_TYPES.map(([n, i]) => `<button class="chip ${n === ui.runType ? 'on' : ''}" data-act="run-type" data-v="${n}">${i} ${n}</button>`).join('')}</div>
+      <div class="muted tiny bold" style="margin:0 2px 6px">SESSION</div>
+      <div class="presets">${cardioPresets().map((p) => `<button class="preset ${p.id === ui.runPreset ? 'on' : ''}" data-act="run-preset" data-id="${p.id}"><b>${esc(p.name)}</b><span>${esc(p.ds)}</span></button>`).join('')}</div>
+      <p class="muted tiny" style="line-height:1.5">The timer keeps counting if you lock your phone or switch apps. Interval beeps play while LiftStreak is on screen, and the screen is kept awake while the timer runs.</p>
+      <button class="btn primary block" data-act="run-start">Start</button>
+      <button class="btn block" data-act="close-modal" style="margin-top:8px">Cancel</button>`);
+  }
+  function runSaveModal() {
+    const r = S.run, sec = runElapsed(), min = Math.round(sec / 6) / 10;
+    showModal(`<h3>🏁 Save cardio</h3>
+      <p class="muted" style="margin-top:-6px">${cType(r.type)[1]} ${esc(r.type)} · ${fmtClock(sec)}</p>
+      <div class="grid2"><div class="field"><label>Minutes</label><input class="input" id="rs-min" inputmode="decimal" value="${min}"></div>
+        <div class="field"><label>Distance (${distU()})</label><input class="input" id="rs-km" inputmode="decimal" placeholder="optional"></div></div>
+      <div class="field"><label>Calories</label><input class="input" id="rs-cal" inputmode="decimal" value="${kcalFor(r.type, min)}"></div>
+      <p class="muted tiny" style="margin-top:-4px">Estimated from the type, time and your bodyweight. If your watch or the machine shows calories, type that number instead.</p>
+      <button class="btn primary block" data-act="run-save">Save</button>
+      <button class="btn block" data-act="run-resume" style="margin-top:8px">Keep going</button>`);
+    $('#rs-min').oninput = () => { $('#rs-cal').value = kcalFor(r.type, num($('#rs-min').value)); };
+  }
+  function wrProgress() {
+    const w = (S.wr = S.wr || { lv: 0, done: 0 });
+    if (w.grad) return;
+    w.done++;
+    let msg = ['🏁', `Walk-to-Run: ${w.done}/3 sessions at level ${w.lv + 1}`];
+    if (w.done >= 3) {
+      if (w.lv < WR_PLAN.length - 1) { w.lv++; w.done = 0; msg = ['🏁', `Walk-to-Run: level ${w.lv + 1} unlocked!`]; }
+      else { w.grad = true; msg = ['🎓', 'Walk-to-Run complete: 20 minutes non-stop!']; }
+    }
+    setTimeout(() => toast(msg[0], msg[1]), 1400);
+  }
+  function updateEst() {
+    const n = $('#c-est'); if (!n) return;
+    const type = $('#c-type').value, min = num($('#c-min').value), km = fromDist(num($('#c-km').value));
+    const parts = [];
+    if (min) parts.push(`≈ <b>${kcalFor(type, min)} kcal</b> estimated${S.settings.bodyWeight ? '' : ' (add your bodyweight in Plan → Daily goals for a better estimate)'}`);
+    if (min && km) parts.push(`pace <b>${fmtPace(min, km)}</b>`);
+    n.innerHTML = parts.join(' · ');
+    $('#c-cal').placeholder = min ? kcalFor(type, min) : 'auto';
+  }
+  function cardioStats() {
+    const r = { n: 0, min: 0, cal: 0, km: 0, longest: null, farthest: null, fastest: null, bestDay: null, bestWeek: null, weeks: {} };
+    for (const k in S.days) {
+      const d = S.days[k];
+      if (!d.cardio || !d.cardio.length) continue;
+      let dayCal = 0;
+      const w = (r.weeks[weekStart(k)] = r.weeks[weekStart(k)] || { cal: 0, min: 0, km: 0 });
+      for (const c of d.cardio) {
+        const min = num(c.min), cal = num(c.cal), km = num(c.km);
+        r.n++; r.min += min; r.cal += cal; r.km += km; dayCal += cal;
+        w.cal += cal; w.min += min; w.km += km;
+        if (!r.longest || min > r.longest[1]) r.longest = [k, min];
+        if (km && (!r.farthest || km > r.farthest[1])) r.farthest = [k, km];
+        if (km >= 1 && min && (!r.fastest || min / km < r.fastest[1])) r.fastest = [k, min / km, min, km];
+      }
+      if (!r.bestDay || dayCal > r.bestDay[1]) r.bestDay = [k, dayCal];
+    }
+    for (const wk in r.weeks) if (!r.bestWeek || r.weeks[wk].cal > r.bestWeek[1]) r.bestWeek = [wk, r.weeks[wk].cal];
+    return r;
+  }
+  function cardioProgress() {
+    const cs = cardioStats();
+    if (!cs.n) return '';
+    const stat = ui.cStat || 'cal';
+    const wk0 = weekStart(todayKey()), weeks = [];
+    for (let i = 7; i >= 0; i--) { const w = addDays(wk0, -7 * i), v = cs.weeks[w] || {}; weeks.push([w, stat === 'km' ? toDist(v.km || 0) : v[stat] || 0]); }
+    const goal = stat === 'cal' ? S.settings.cardioCal * 7 : stat === 'min' ? S.settings.cardioMin * 7 : 0;
+    const max = Math.max(goal, ...weeks.map((w) => w[1]), 1) * 1.15;
+    const W = 320, H = 140, bw = 26, gap = (W - 8 * bw) / 8, base = H - 18, sc = (v) => (v / max) * (base - 14);
+    const fmtV = (v) => (stat === 'km' ? Math.round(v * 10) / 10 : Math.round(v));
+    const bars = weeks.map(([w, v], i) => {
+      const h = sc(v), x = gap / 2 + i * (bw + gap), d = dateOf(w);
+      return `<rect x="${x}" y="${base - h}" width="${bw}" height="${v ? Math.max(h, 2) : 0}" rx="5" style="fill:${i === 7 ? 'var(--cardio)' : '#ff6b3d77'}"/>` +
+        (v ? `<text x="${x + bw / 2}" y="${base - h - 4}" text-anchor="middle" class="cv">${fmtV(v)}</text>` : '') +
+        `<text x="${x + bw / 2}" y="${H - 3}" text-anchor="middle" class="cl">${d.getDate()} ${MONTHS[d.getMonth()]}</text>`;
+    }).join('');
+    const gl = goal ? `<line x1="0" x2="${W}" y1="${base - sc(goal)}" y2="${base - sc(goal)}" class="cg"/>` : '';
+    const when = (k) => { const d = dateOf(k); return `<span class="muted tiny">${d.getDate()} ${MONTHS[d.getMonth()]}</span>`; };
+    const row = (ico, nm, val, k) => `<div class="entry"><span>${ico} ${nm}</span><span><b>${val}</b> ${k ? when(k) : ''}</span></div>`;
+    const w = S.wr;
+    return `<div class="h2">🏃 Cardio progress</div>
+      <div class="card">
+        <div class="chips" style="margin:0 0 10px">${[['cal', 'kcal'], ['min', 'minutes'], ['km', distU()]].map(([v, l]) => `<button class="chip ${stat === v ? 'on' : ''}" data-act="cstat" data-v="${v}">${l}</button>`).join('')}<span class="muted tiny" style="align-self:center">per week${goal ? ` · <span style="color:#ffd23f">- - goal ${goal}</span>` : ''}</span></div>
+        <svg class="cchart" viewBox="0 0 ${W} ${H}">${gl}${bars}</svg>
+        <div class="cstats">
+          <div><b>${cs.n}</b><span>sessions</span></div>
+          <div><b>${Math.floor(cs.min / 60)}h ${Math.round(cs.min % 60)}m</b><span>total time</span></div>
+          <div><b>${Math.round(toDist(cs.km) * 10) / 10}</b><span>total ${distU()}</span></div>
+        </div>
+        <div class="muted tiny bold" style="margin:14px 2px 2px">PERSONAL BESTS</div>
+        <div class="cardio-list">
+          ${cs.longest ? row('⏱️', 'Longest session', `${Math.round(cs.longest[1])} min`, cs.longest[0]) : ''}
+          ${cs.farthest ? row('📏', 'Farthest', fmtDist(cs.farthest[1]), cs.farthest[0]) : ''}
+          ${cs.fastest ? row('⚡', `Fastest pace (1+ ${distU()})`, fmtPace(cs.fastest[2], cs.fastest[3]), cs.fastest[0]) : ''}
+          ${cs.bestDay ? row('🔥', 'Most kcal in a day', `${Math.round(cs.bestDay[1])} kcal`, cs.bestDay[0]) : ''}
+          ${cs.bestWeek ? row('📅', 'Best week', `${Math.round(cs.bestWeek[1]).toLocaleString()} kcal`, cs.bestWeek[0]) : ''}
+          ${w ? row('🏁', 'Walk-to-Run plan', w.grad ? 'Complete 🎓' : `Level ${w.lv + 1}/${WR_PLAN.length} · ${w.done}/3`) : ''}
+        </div>
+      </div>`;
+  }
+
   // rest timer
   let audioCtx;
   function beep() {
@@ -1056,6 +1279,7 @@
           <div class="small" style="margin-top:8px;line-height:1.6">${t.workouts} workouts<br>${Math.round(t.cal).toLocaleString()} kcal<br>${Math.round(t.volume).toLocaleString()} kg lifted</div></div>
       </div>
       <div class="muted tiny" style="margin:8px 4px;line-height:1.5">💤 = missed day covered by your ${g} free rest day${g === 1 ? '' : 's'} per week (Mon–Sun). 🛡️ = covered by a banked rest day. A perfect week (all 7 days) banks 1 extra, up to ${BANK_MAX}. ⚔️ = punishment day (after a day that would break the streak: ${S.settings.punishCardioMin} min cardio, ×${S.settings.punishSetMult} sets). 🩹 = missed day saved by a punishment day.</div>
+      ${cardioProgress()}
       ${(() => { const p = allPRs().slice(-5).reverse(); return p.length ? `<div class="h2">Recent PRs</div><div class="card">${p.map(([k, n, w, r2]) => `<div class="cardio-list"><div class="entry"><span>🏆 ${esc(n)}</span><span><b>${w} ${S.settings.unit} × ${r2}</b> <span class="muted tiny">${dateOf(k).getDate()} ${MONTHS[dateOf(k).getMonth()]}</span></span></div></div>`).join('')}</div>` : ''; })()}
       <div class="h2"><span>${MONTHS[m]} ${y}</span><span class="row" style="gap:6px">
         <button class="btn sm" data-act="cal-nav" data-v="-1">‹</button><button class="btn sm" data-act="cal-nav" data-v="1">›</button></span></div>
@@ -1294,7 +1518,7 @@
         </div>
         <div class="grid2">
           <div class="field"><label>Sessions at top reps before adding weight</label><input class="input" inputmode="numeric" data-setting="progressSessions" value="${S.settings.progressSessions}"></div>
-          <div></div>
+          <div class="field"><label>Bodyweight (${S.settings.unit}) for cardio kcal</label><input class="input" inputmode="decimal" data-setting="bodyWeight" placeholder="e.g. ${isMi() ? 165 : 75}" value="${S.settings.bodyWeight ? Math.round(S.settings.bodyWeight * (isMi() ? 2.20462 : 1)) : ''}"></div>
         </div>
         <div class="grid2" style="margin:0">
           <div class="field"><label>Rest: compound (s)</label><input class="input" inputmode="numeric" data-setting="restCompound" value="${S.settings.restCompound}"></div>
@@ -1559,11 +1783,45 @@
       }
       case 'cardio-type': ui.cardioType = t.dataset.v; $$('[data-act="cardio-type"]').forEach((c) => c.classList.toggle('on', c === t)); break;
       case 'add-cardio': {
-        const min = num($('#c-min').value), cal = num($('#c-cal').value);
-        if (!min && !cal) { toast('🏃', 'Enter minutes and calories'); break; }
-        day(k, true).cardio.push({ id: uid(), type: ui.cardioType, min, cal });
+        const type = $('#c-type').value, min = num($('#c-min').value), km = fromDist(num($('#c-km').value));
+        let cal = num($('#c-cal').value), est = false;
+        if (!min && !cal) { toast('🏃', 'Enter the minutes. Calories are estimated if you leave them blank'); break; }
+        if (!cal) { cal = kcalFor(type, min); est = true; }
+        ui.cardioType = type;
+        day(k, true).cardio.push({ id: uid(), type, min, cal, km: km ? Math.round(km * 1000) / 1000 : 0, est });
         save(); render(); celebrate(before); break;
       }
+      case 'run-open': runModal(); break;
+      case 'run-type': ui.runType = t.dataset.v; $$('[data-act="run-type"]').forEach((c) => c.classList.toggle('on', c === t)); break;
+      case 'run-preset': {
+        ui.runPreset = t.dataset.id; $$('[data-act="run-preset"]').forEach((c) => c.classList.toggle('on', c === t));
+        const pr = cardioPresets().find((x) => x.id === ui.runPreset);
+        if (pr.type) { ui.runType = pr.type; $$('[data-act="run-type"]').forEach((c) => c.classList.toggle('on', c.dataset.v === pr.type)); }
+        break;
+      }
+      case 'run-start': {
+        try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); } catch (e) {}
+        S.run = { k: todayKey(), type: ui.runType, preset: ui.runPreset, start: Date.now(), paused: 0, pausedAt: null };
+        ui.runIdx = undefined; ui.runGoal = undefined; ui.date = S.run.k;
+        save(); closeModal(); keepAwake(true); render(); break;
+      }
+      case 'run-pause': if (S.run && !S.run.pausedAt) { S.run.pausedAt = Date.now(); save(); keepAwake(false); render(); } break;
+      case 'run-resume': {
+        if (S.run && S.run.pausedAt) { S.run.paused += Date.now() - S.run.pausedAt; S.run.pausedAt = null; save(); }
+        try { audioCtx && audioCtx.resume(); } catch (e) {}
+        closeModal(); keepAwake(true); render(); break;
+      }
+      case 'run-finish': if (S.run) { if (!S.run.pausedAt) { S.run.pausedAt = Date.now(); save(); } keepAwake(false); render(); runSaveModal(); } break;
+      case 'run-cancel': if (S.run && confirm('Discard this cardio session?')) { delete S.run; save(); keepAwake(false); render(); runTick(); } break;
+      case 'run-goto': if (S.run) { ui.date = S.run.k; setTab('today'); } break;
+      case 'run-save': {
+        const r = S.run; if (!r) { closeModal(); break; }
+        const p = runPreset(), min = num($('#rs-min').value), km = fromDist(num($('#rs-km').value)), cal = num($('#rs-cal').value);
+        day(r.k, true).cardio.push({ id: uid(), type: r.type, min, cal, km: km ? Math.round(km * 1000) / 1000 : 0, est: cal === kcalFor(r.type, min), preset: p && p.segs ? p.name : '', timed: true });
+        if (p && p.plan && runElapsed() >= p.total * 0.9) wrProgress();
+        delete S.run; save(); closeModal(); keepAwake(false); render(); runTick(); celebrate(before); break;
+      }
+      case 'cstat': ui.cStat = t.dataset.v; render(); break;
       case 'del-cardio': { const d = day(k); d.cardio = d.cardio.filter((c) => c.id !== t.dataset.id); save(); render(); break; }
       case 'protein-add': {
         const d = day(k, true); d.protein = (d.protein || 0) + 1; save(); render();
@@ -1739,14 +1997,21 @@
       S.workouts[ui.planWo][t.dataset.wfield] = t.value; save();
       const tab = $(`[data-act="plan-wo"][data-v="${ui.planWo}"]`); if (tab && t.dataset.wfield === 'name') tab.textContent = t.value;
     } else if (t.dataset.profile) { S.profile[t.dataset.profile] = t.value; save(); }
+    else if (t.id === 'c-min' || t.id === 'c-km') updateEst();
   });
   document.addEventListener('change', (ev) => {
     const t = ev.target;
     if (t.dataset.proof) handleProofFile(t);
     else if (t.id === 'import-file' && t.files[0]) importData(t.files[0]);
+    else if (t.id === 'c-type') { ui.cardioType = t.value; updateEst(); }
     else if (t.dataset.sched !== undefined) { S.schedule[t.dataset.sched] = t.value || null; save(); }
     else if (t.dataset.setting) {
       const nm = t.dataset.setting;
+      if (nm === 'bodyWeight') {
+        const v = num(t.value);
+        S.settings.bodyWeight = v > 0 ? Math.round((v / (isMi() ? 2.20462 : 1)) * 10) / 10 : 0;
+        t.value = S.settings.bodyWeight ? Math.round(S.settings.bodyWeight * (isMi() ? 2.20462 : 1)) : ''; save(); return;
+      }
       if (nm === 'punishSetMult') S.settings[nm] = Math.min(3, Math.max(1, Math.round(num(t.value) * 4) / 4 || 1.5));
       else {
         const v = Math.max(nm === 'graceDays' ? 0 : 1, Math.round(num(t.value)));
@@ -1760,6 +2025,7 @@
   let lastToday = todayKey();
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
+    if (S.run && !S.run.pausedAt) keepAwake(true);
     const now = todayKey();
     if (now !== lastToday) { if (ui.date === lastToday) ui.date = now; lastToday = now; render(); }
   });
