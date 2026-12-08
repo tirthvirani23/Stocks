@@ -11,12 +11,15 @@ When all three are done, the day is complete and your 🔥 streak grows. You may
 
 Every **perfect week** (all 7 days complete) banks one extra rest day, up to 3. A banked day is used automatically when you miss a day beyond the weekly allowance, and shows as 🛡️.
 
+**Punishment days:** if a missed day would still break the streak, the next day becomes a ⚔️ punishment day: your workout with 1.5× the sets (3 sets → 5), **30 min** of cardio plus the usual 200 kcal, and your protein. Complete it and the missed day is forgiven (🩹), so the streak continues. Miss it and the streak resets. On a rest day, the punishment is cardio and protein only. You can change the minutes and the set multiplier in *Plan*.
+
 Photos must be taken on the day they prove. The app reads each photo's date and refuses photos from other days.
 
 ## Features
 - Workouts A, B and C from the programme: A Mon, B Tue, C Wed, then A Thu, B Fri, C Sat. Sunday is rest. Edit exercises, sets, reps, order and schedule any time in **Plan**.
 - An animated demo for each exercise, editable weight and reps for each set, the numbers from last time, a hint to add weight, and a rest timer.
 - A strength chart for every exercise and 🏆 personal-record alerts.
+- Recommended weight and reps for each exercise, using double progression: add reps until every set hits the top of the range for 2 sessions, then add weight (+2.5 kg compound, +2 kg isolation) and start again at the bottom of the range. Tap *Apply* to fill in your sets.
 - A weekly recap every Monday comparing last week with the week before.
 - Streaks (perfect days, workouts, cardio, protein), XP levels, 27 badges and a calendar.
 - **Share**: makes a streak image (optionally with today's photo), or a **progress link** that opens a read-only page with your streaks, calendar, badges and recent workouts as of that moment.

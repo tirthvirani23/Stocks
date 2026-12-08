@@ -257,3 +257,11 @@ svg { display: block; }
 .recap-row span:last-child { text-align: right; font-size: 13px; }
 .bank { margin-top: 10px; font-size: 14px; padding: 8px 12px; border-radius: 12px; background: #00000033; display: inline-block; }
 .bank b { color: var(--yellow); }
+
+/* punishment day + recommendations */
+.punish { border-color: #ff4d6a88; background: linear-gradient(135deg, #ff4d6a2a, var(--card) 70%); margin-top: 12px; }
+.punish.ok { border-color: #39d98a77; background: linear-gradient(135deg, #39d98a22, var(--card) 70%); }
+.pun-item { display: flex; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.pun-item.ok { color: var(--muted); }
+.pun-tag { display: inline-block; margin-top: 8px; padding: 4px 10px; border-radius: 99px; background: #000a; color: #ff8095; font-weight: 900; font-size: 12px; letter-spacing: .04em; }
+.rec { margin-top: 10px; padding: 12px; border-radius: 14px; background: linear-gradient(135deg, #4f8cff26, #0f0f18 70%); border: 1px solid #4f8cff55; }
