@@ -921,6 +921,7 @@
     const blob = await makeShareCard(!!withPhoto);
     const url = URL.createObjectURL(blob);
     ui.shareBlob = blob;
+    ui.progressUrl = await progressLink();
     const s = allStreaks();
     ui.shareText = `🔥 ${s.perfect.cur}-day streak on LiftStreak! 🏋️ ${s.lift.cur} workouts in a row · 🏃 ${s.cardio.cur} cardio days · 🥤 ${s.protein.cur} protein days`;
     showModal(`<h3>Share your streak</h3>
@@ -931,7 +932,106 @@
         <button class="btn" data-act="share-text">Copy text</button>
         <a class="btn" href="${url}" download="liftstreak.png">Save image</a>
       </div>
+      <div class="h2" style="margin-top:18px">Progress link</div>
+      <div class="muted small" style="margin-bottom:10px">A link that opens a read-only page with your streaks, calendar, badges and recent workouts as of now. Photos aren't included.${S.profile.name ? '' : ' Tip: set your name under More so the page shows it.'}</div>
+      <div class="grid2" style="margin:0">
+        <button class="btn" data-act="link-send">🔗 Send link</button>
+        <button class="btn" data-act="link-copy">📋 Copy link</button>
+      </div>
       <button class="btn block" data-act="close-modal" style="margin-top:8px">Close</button>`);
+  }
+
+  // ---------- PROGRESS LINK (read-only snapshot in the URL) ----------
+  // The snapshot lives after the # so it never reaches any server.
+  const B32 = '0123456789abcdefghijklmnopqrstuv';
+  function snapshotData() {
+    const bs = badgeState(), s = bs.s, t = bs.t, lv = levelOf(t.xp);
+    let cal = '';
+    for (let i = 34; i >= 0; i--) {
+      const k = addDays(todayKey(), -i), st = dayStatus(k);
+      cal += B32[(st.l.done && !st.l.rest ? 1 : 0) | (st.c.done ? 2 : 0) | (st.p.done ? 4 : 0) | (st.l.rest ? 8 : 0) | (st.full ? 16 : 0)];
+    }
+    const exName = {};
+    for (const id in S.workouts) for (const e of S.workouts[id].exercises) exName[e.id] = e.name;
+    const recent = Object.keys(S.days).sort().reverse().filter((k) => {
+      const d = S.days[k]; return Object.values(d.log).some((l) => l.sets.some((x) => x.done));
+    }).slice(0, 6).map((k) => {
+      const d = S.days[k], wid = plannedWo(k), w = wid && S.workouts[wid];
+      const ex = Object.keys(d.log).filter((id) => exName[id]).map((id) => {
+        const done = d.log[id].sets.filter((x) => x.done);
+        if (!done.length) return null;
+        const top = done.reduce((a, x) => (num(x.w) > num(a.w) ? x : a), done[0]);
+        return [exName[id], num(top.w), num(top.r), done.length];
+      }).filter(Boolean);
+      return [k, w ? w.name : 'Workout', w ? w.color : '#4f8cff', ex, liftProgress(k).done ? 1 : 0];
+    });
+    return {
+      n: S.profile.name || '', at: Date.now(), u: S.settings.unit, g: S.settings.graceDays,
+      lv: [lv.lv, lv.title, t.xp],
+      st: ['perfect', 'lift', 'cardio', 'protein'].map((x) => [s[x].cur, s[x].best]), wk: s.perfect.usedThisWeek,
+      t: [t.workouts, Math.round(t.cal), Math.round(t.volume), t.perfect],
+      b: bs.list.filter((x) => x.got).map((x) => x.id), cal, rec: recent, today: todayKey()
+    };
+  }
+  const b64url = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+  const unb64url = (str) => { const s = atob(str.replace(/-/g, '+').replace(/_/g, '/')); const out = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i); return out; };
+  async function pipe(bytes, Stream) { return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new Stream('deflate'))).arrayBuffer()); }
+  async function progressLink() {
+    const raw = new TextEncoder().encode(JSON.stringify(snapshotData()));
+    let code;
+    if (typeof CompressionStream !== 'undefined') code = 'z' + b64url(await pipe(raw, CompressionStream));
+    else code = 'j' + b64url(raw);
+    return `${location.origin}${location.pathname}#p=${code}`;
+  }
+  async function readProgress(code) {
+    let bytes = unb64url(code.slice(1));
+    if (code[0] === 'z') bytes = await pipe(bytes, DecompressionStream);
+    return JSON.parse(new TextDecoder().decode(bytes));
+  }
+  function renderViewer(p) {
+    document.body.classList.add('viewer');
+    $('#tabs').style.display = 'none';
+    const who = p.n ? esc(p.n) + "'s" : 'My';
+    const at = new Date(p.at);
+    const names = [['🔥', 'Perfect days'], ['🏋️', 'Workouts in a row'], ['🏃', 'Cardio days'], ['🥤', 'Protein days']];
+    let cal = '';
+    const start = addDays(p.today, -34), lead = (dateOf(start).getDay() + 6) % 7;
+    for (let i = 0; i < lead; i++) cal += '<div class="c empty"></div>';
+    for (let i = 0; i < 35; i++) {
+      const v = B32.indexOf(p.cal[i]), k = addDays(start, i);
+      const cnt = (v & 1) + ((v >> 1) & 1) + ((v >> 2) & 1);
+      const cls = v & 16 ? 'full' : cnt >= 2 ? 'p2' : cnt ? 'p1' : '';
+      cal += `<div class="c ${cls} ${k === p.today ? 'today' : ''}">${v & 16 ? '🔥' : dateOf(k).getDate()}</div>`;
+    }
+    const got = new Set(p.b);
+    const recent = p.rec.map(([k, nm, col, ex, done]) => {
+      const d = dateOf(k);
+      return `<div class="card"><div class="row" style="margin-bottom:8px">
+        <span class="wo-pill" style="background:${esc(col)}">${esc(nm)}</span>
+        <span class="muted small grow">${DAYS[d.getDay()].slice(0, 3)} ${d.getDate()} ${MONTHS[d.getMonth()]}</span>${done ? '<span style="color:var(--good)" class="bold">✓ Done</span>' : ''}</div>
+        ${ex.map(([n, w, r2, sets]) => `<div class="cardio-list"><div class="entry"><span>${esc(n)}</span><span class="muted">${sets} × <b style="color:var(--text)">${w ? w + ' ' + esc(p.u) : ''} × ${r2}</b></span></div></div>`).join('')}</div>`;
+    }).join('');
+    view.innerHTML = `
+      <div class="top"><div><div class="sub">LiftStreak · read-only</div><h1>${who} progress</h1></div></div>
+      <div class="muted small" style="margin:-6px 4px 14px">Snapshot from ${DAYS[at.getDay()]} ${at.getDate()} ${MONTHS[at.getMonth()]}, ${pad(at.getHours())}:${pad(at.getMinutes())}</div>
+      <div class="streak-grid">
+        <div class="streak main"><div class="lbl"><span class="flame">🔥</span> Perfect-day streak</div>
+          <div class="big">${p.st[0][0]}<small>day${p.st[0][0] === 1 ? '' : 's'}</small></div>
+          <div class="muted small" style="margin-top:6px">Best ${p.st[0][1]} · Rest days used this week: ${p.wk}/${p.g}</div></div>
+        ${names.slice(1).map(([ico, l], i) => `<div class="streak"><div class="lbl">${ico} ${l}</div><div class="big">${p.st[i + 1][0]}</div><div class="muted tiny" style="margin-top:6px">Best ${p.st[i + 1][1]}</div></div>`).join('')}
+        <div class="streak"><div class="lbl">🏅 Level ${p.lv[0]}</div><div class="small" style="margin-top:8px;line-height:1.6">${esc(p.lv[1])}<br>${p.lv[2]} XP<br>${p.t[0]} workouts</div></div>
+      </div>
+      <div class="card" style="margin-top:12px"><div class="row" style="justify-content:space-around;text-align:center">
+        <div><div class="bold" style="font-size:22px">${p.t[3]}</div><div class="muted tiny">perfect days</div></div>
+        <div><div class="bold" style="font-size:22px">${p.t[1].toLocaleString()}</div><div class="muted tiny">cardio kcal</div></div>
+        <div><div class="bold" style="font-size:22px">${p.t[2].toLocaleString()}</div><div class="muted tiny">kg lifted</div></div></div></div>
+      <div class="h2">Last 5 weeks</div>
+      <div class="card"><div class="cal-head">${'MTWTFSS'.split('').map((x) => `<div>${x}</div>`).join('')}</div><div class="cal" style="margin-top:6px">${cal}</div>
+        <div class="muted tiny" style="margin-top:10px">🔥 = lifting, cardio and protein all done</div></div>
+      ${recent ? `<div class="h2">Recent workouts</div>${recent}` : ''}
+      <div class="h2"><span>Badges</span><span>${got.size}/${BADGES.length}</span></div>
+      <div class="badges">${BADGES.map((b) => `<div class="badge ${got.has(b.id) ? 'got' : 'locked'}"><div class="ico">${b.ico}</div><div class="nm">${b.nm}</div><div class="ds">${b.ds}</div></div>`).join('')}</div>
+      <a class="btn block" href="${location.pathname}" style="margin-top:20px;text-decoration:none">Open my own LiftStreak</a>`;
   }
 
   // ---------- PLAN ----------
@@ -1221,6 +1321,11 @@
         } else toast('💾', 'Use "Save image" and send it to your friends');
         break;
       }
+      case 'link-copy': try { await navigator.clipboard.writeText(ui.progressUrl); toast('🔗', 'Progress link copied'); } catch (e) { toast('⛔', 'Could not copy'); } break;
+      case 'link-send':
+        if (navigator.share) { try { await navigator.share({ title: 'My LiftStreak progress', url: ui.progressUrl }); } catch (e) {} }
+        else { try { await navigator.clipboard.writeText(ui.progressUrl); toast('🔗', 'Progress link copied'); } catch (e) {} }
+        break;
       case 'share-text': try { await navigator.clipboard.writeText(ui.shareText); toast('📋', 'Copied'); } catch (e) { toast('⛔', 'Could not copy'); } break;
       case 'plan-wo': ui.planWo = t.dataset.v; render(); break;
       case 'add-wo': {
@@ -1305,6 +1410,15 @@
   });
 
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  // someone opened a progress link: show the read-only page and touch nothing else
+  if (location.hash.startsWith('#p=')) {
+    readProgress(location.hash.slice(3)).then(renderViewer).catch(() => {
+      $('#tabs').style.display = 'none';
+      view.innerHTML = '<div class="empty-state"><div class="e">🔗</div><h2>This progress link is broken</h2><p class="muted">Ask for a new one.</p></div>';
+    });
+    window.addEventListener('hashchange', () => location.reload());
+    return;
+  }
   render();
   // mark badges already earned (e.g. after an import) without a flood of toasts
   if (!Object.keys(S.seenBadges).length) { badgeState().list.forEach((b) => { if (b.got) S.seenBadges[b.id] = todayKey(); }); save(); }

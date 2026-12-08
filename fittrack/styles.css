@@ -118,7 +118,7 @@ svg { display: block; }
 .field label { font-size: 12px; font-weight: 700; color: var(--muted); }
 .input, select.input { width: 100%; background: #0f0f18; border: 1px solid var(--line); color: var(--text); border-radius: 12px; padding: 11px 12px; font-size: 16px; outline: none; -webkit-appearance: none; appearance: none; }
 .input:focus { border-color: var(--yellow); }
-.cardio-list .entry { display: flex; justify-content: space-between; align-items: center; padding: 9px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.cardio-list .entry { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 14px; }
 .x { color: var(--muted); width: 28px; height: 28px; border-radius: 50%; background: var(--card2); font-size: 15px; }
 
 /* protein glass */

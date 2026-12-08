@@ -15,7 +15,7 @@ Photos must be taken on the day they prove. The app reads each photo's date and 
 - Workouts A, B and C from the programme: A Mon, B Tue, C Wed, then A Thu, B Fri, C Sat. Sunday is rest. Edit exercises, sets, reps, order and schedule any time in **Plan**.
 - An animated demo for each exercise, editable weight and reps for each set, the numbers from last time, a hint to add weight, and a rest timer.
 - Streaks (perfect days, workouts, cardio, protein), XP levels, 23 badges and a calendar.
-- **Share**: makes a streak image (optionally with today's photo) to send to friends.
+- **Share**: makes a streak image (optionally with today's photo), or a **progress link** that opens a read-only page with your streaks, calendar, badges and recent workouts as of that moment.
 - A reminder every 7 days to back up to iCloud Drive (two taps), plus import to restore (More tab).
 
 ## Put it on your iPhone
