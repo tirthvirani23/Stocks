@@ -86,9 +86,9 @@ function allEvents() {
   const ev = [];
   for (const p of db.patients) {
     for (const s of p.surgeries || []) if (s.date && s.status !== 'Cancelled')
-      ev.push({ date: s.date, time: s.time || '', kind: 'surgery', p, label: `Surgery · ${s.eye ? s.eye + ' eye' : ''}${s.surgeryType ? ' · ' + s.surgeryType : ''}`, status: s.status });
+      ev.push({ date: s.date, time: s.time || '', kind: 'surgery', p, item: s, uid: 's-' + s.id, label: `Surgery · ${s.eye ? s.eye + ' eye' : ''}${s.surgeryType ? ' · ' + s.surgeryType : ''}`, status: s.status });
     for (const v of p.visits || []) if (v.date)
-      ev.push({ date: v.date, time: v.time || '', kind: phaseClass(v.phase), p, label: `${v.phase || 'Visit'}${v.purpose ? ' · ' + v.purpose : ''}`, status: v.status });
+      ev.push({ date: v.date, time: v.time || '', kind: phaseClass(v.phase), p, item: v, uid: 'v-' + v.id, label: `${v.phase || 'Visit'}${v.purpose ? ' · ' + v.purpose : ''}`, status: v.status });
   }
   return ev.sort((a, b) => (a.date + (a.time || '99')).localeCompare(b.date + (b.time || '99')));
 }
@@ -142,7 +142,7 @@ function calendarView() {
   const selList = byDay[state.sel] || [];
   const upcoming = events.filter(e => e.date > t && e.date <= addDays(t, 14));
   const sCount = selList.filter(e => e.kind === 'surgery').length;
-  return `${backupBanner()}
+  return `${backupBanner()}${tomorrowCard(events)}${reminderCard(events)}
   <div class="card">
     <div class="calhead"><button onclick="moveMonth(-1)">‹</button><h2>${MONTHS[m.getMonth()]} ${m.getFullYear()}</h2>
       <button class="today" onclick="goToday()">Today</button><button onclick="moveMonth(1)">›</button></div>
@@ -157,6 +157,60 @@ function calendarView() {
 function moveMonth(n) { state.month = new Date(state.month.getFullYear(), state.month.getMonth() + n, 1); render(); }
 function goToday() { state.month = null; state.sel = todayStr(); render(); }
 function selDay(s) { state.sel = s; const d = toDate(s); if (d.getMonth() !== state.month.getMonth()) state.month = new Date(d.getFullYear(), d.getMonth(), 1); render(); }
+
+// ---------- reminders (iPhone Calendar) ----------
+const REMIND_KEY = 'cataractLogs.remindTime';
+const remindTime = () => localStorage.getItem(REMIND_KEY) || '09:00';
+const isOpen = e => e.kind === 'surgery' ? !['Done', 'Cancelled'].includes(e.status) : (e.status || 'Scheduled') === 'Scheduled';
+const remSig = e => [e.date, e.time, e.label, e.p.name, e.p.mobile, remindTime()].join('|');
+const reminded = () => (db.reminded = db.reminded || {});
+function pendingReminders(events) {
+  const t = todayStr(), r = reminded();
+  return events.filter(e => e.date > t && isOpen(e) && r[e.uid] !== remSig(e));
+}
+function tomorrowCard(events) {
+  const tm = addDays(todayStr(), 1), list = events.filter(e => e.date === tm && isOpen(e));
+  if (!list.length) return '';
+  const nS = list.filter(e => e.kind === 'surgery').length, nV = list.length - nS;
+  return `<div class="card" style="border-left:5px solid var(--pre)"><h2>⏰ Tomorrow — ${[nS && `${nS} surgery`, nV && `${nV} visit${nV > 1 ? 's' : ''}`].filter(Boolean).join(', ')}</h2>${list.map(e => evRow(e)).join('')}</div>`;
+}
+function reminderCard(events) {
+  const n = pendingReminders(events).length;
+  if (!n) return '';
+  return `<button class="btn ghost block" style="margin-bottom:12px" onclick="exportReminders()">🔔 Add ${n} reminder${n > 1 ? 's' : ''} to iPhone Calendar</button>`;
+}
+function remindBtn(uid) {
+  const e = allEvents().find(x => x.uid === uid);
+  if (!e || e.date <= todayStr() || !isOpen(e)) return '';
+  return reminded()[uid] === remSig(e) ? `<button class="btn light sm" onclick="exportReminders(false,'${uid}')">🔔 Reminder set</button>`
+    : `<button class="btn ghost sm" onclick="exportReminders(false,'${uid}')">🔔 Remind me</button>`;
+}
+const icsEsc = s => String(s || '').replace(/\\/g, '\\\\').replace(/;/g, '\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+const icsFold = l => { const out = []; while (l.length > 73) { out.push(l.slice(0, 73)); l = ' ' + l.slice(73); } out.push(l); return out.join('\r\n'); };
+const icsLocal = (d, t) => d.replace(/-/g, '') + (t ? 'T' + t.replace(':', '') + '00' : '');
+const icsUtc = dt => dt.toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+function icsEvent(e) {
+  const p = e.p, it = e.item, eyeTxt = it.eye ? ` (${eyeShort(it.eye)})` : '';
+  const title = e.kind === 'surgery' ? `Surgery: ${p.name}${eyeTxt}` : `${it.phase || 'Visit'}: ${p.name} – ${it.purpose || 'visit'}`;
+  const desc = [p.mobile && `Mobile: ${p.mobile}`, ageSex(p), e.label, it.cataractType && `Cataract: ${it.cataractType}`, it.iol && `IOL: ${[it.iol, it.iolPower].filter(Boolean).join(' ')}`, p.history && `Systemic: ${p.history}`, 'From Cataract Logs'].filter(Boolean).join('\n');
+  const [rh, rm] = remindTime().split(':').map(Number), dayBefore = toDate(addDays(e.date, -1)); dayBefore.setHours(rh, rm, 0, 0);
+  const lines = ['BEGIN:VEVENT', `UID:${e.uid}@cataract-logs`, `DTSTAMP:${icsUtc(new Date())}`, `SUMMARY:${icsEsc(title)}`, `DESCRIPTION:${icsEsc(desc)}`];
+  if (e.time) { const end = new Date(toDate(e.date).setHours(...e.time.split(':').map(Number)) + 30 * 60e3); lines.push(`DTSTART:${icsLocal(e.date, e.time)}`, `DTEND:${icsLocal(ymd(end), pad(end.getHours()) + ':' + pad(end.getMinutes()))}`); }
+  else lines.push(`DTSTART;VALUE=DATE:${icsLocal(e.date)}`, `DTEND;VALUE=DATE:${icsLocal(addDays(e.date, 1))}`);
+  if (p.mobile) lines.push(`URL:${telLink(p.mobile)}`);
+  lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsEsc('Tomorrow – ' + title)}`, `TRIGGER;VALUE=DATE-TIME:${icsUtc(dayBefore)}`, 'END:VALARM', 'END:VEVENT');
+  return lines.map(icsFold).join('\r\n');
+}
+async function exportReminders(all, uid) {
+  const events = allEvents(), t = todayStr();
+  const list = uid ? events.filter(e => e.uid === uid) : all ? events.filter(e => e.date > t && isOpen(e)) : pendingReminders(events);
+  if (!list.length) { toast('No upcoming surgeries or visits to remind'); return; }
+  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Cataract Logs//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', ...list.map(icsEvent), 'END:VCALENDAR'].join('\r\n');
+  download(`cataract-reminders-${t}.ics`, ics, 'text/calendar');
+  const r = reminded(); list.forEach(e => r[e.uid] = remSig(e)); save();
+  toast(`Opening Calendar — tap “Add All” to save ${list.length} reminder${list.length > 1 ? 's' : ''}`);
+  setTimeout(render, 600);
+}
 
 // ---------- form field builders ----------
 const opt = (vals, cur) => vals.map(v => `<option ${v === cur ? 'selected' : ''}>${esc(v)}</option>`).join('');
@@ -310,6 +364,7 @@ function patientView(p) {
       <div class="btns"><button class="btn light sm" onclick="editSurgery('${p.id}','${s.id}')">✏️ Edit</button>
         ${s.status !== 'Done' ? `<button class="btn ghost sm" onclick="markSurgeryDone('${p.id}','${s.id}')">✓ Mark done</button>` : ''}
         ${s.date ? `<button class="btn ghost sm" onclick="addPostOpPlan('${p.id}','${s.id}')">＋ Post-op visits</button>` : ''}
+        ${remindBtn('s-' + s.id)}
         <button class="btn danger sm" onclick="delSurgery('${p.id}','${s.id}')">Delete</button></div></div>`).join('') : '<div class="empty">No cataract details yet.</div>'}
   </div>
   <div class="card"><h2>🗓️ Visits <span class="sp"></span><button class="btn ghost sm" onclick="editVisit('${p.id}')">＋ Add visit</button></h2>
@@ -318,6 +373,7 @@ function patientView(p) {
       ${v.notes ? `<div class="small muted" style="margin-top:4px;white-space:pre-wrap">${esc(v.notes)}</div>` : ''}
       <div class="btns" style="margin-top:8px"><button class="btn light sm" onclick="editVisit('${p.id}','${v.id}')">✏️ Edit</button>
         ${v.status !== 'Done' ? `<button class="btn ghost sm" onclick="markVisit('${p.id}','${v.id}','Done')">✓ Done</button>` : ''}
+        ${remindBtn('v-' + v.id)}
         <button class="btn danger sm" onclick="delVisit('${p.id}','${v.id}')">Delete</button></div></div>`).join('') : '<div class="empty">No visits logged.</div>'}
   </div>
   <div class="card"><h2>📄 Photos / documents <span class="sp"></span><label class="btn ghost sm"><input type="file" accept="image/*" hidden onchange="addPhoto('${p.id}', this)">＋ Add photo</label></h2>
@@ -723,6 +779,12 @@ function backupView() {
     : `<ol class="small" style="padding-left:18px;margin:0 0 10px"><li>Go to <b>console.anthropic.com</b>, sign up and add a little credit (Billing).</li><li>Open <b>API Keys</b> → <b>Create Key</b> and copy it.</li><li>Paste it below.</li></ol>
       <label class="f"><span>API key</span><input id="aiKeyIn" type="password" autocomplete="off" placeholder="sk-ant-…"></label>
       <button class="btn block" onclick="setAiKey($('#aiKeyIn').value)">Save key</button>`}
+  </div>
+  <div class="card"><h2>🔔 Reminders</h2>
+    <p class="small muted" style="margin-top:0">Reminders are added to the iPhone Calendar, which alerts you the day before each surgery or visit — even when this app is closed.</p>
+    <label class="f"><span>Alert me the day before at</span><input type="time" value="${esc(remindTime())}" onchange="localStorage.setItem(REMIND_KEY, this.value || '09:00'); toast('Reminder time saved')"></label>
+    <button class="btn ghost block" onclick="exportReminders(true)">🔔 Add all upcoming to Calendar again</button>
+    <p class="small muted" style="margin-bottom:0">Use this after changing the time above. iPhone may show some events twice — delete the old ones in the Calendar app if so.</p>
   </div>
   <div class="card"><h2>📊 Summary</h2><div>${db.patients.length} patients · ${nS} surgeries · ${nV} visits</div>
     <div class="muted small" style="margin-top:6px">Last backup: ${db.lastBackup ? esc(fmtDate(db.lastBackup.slice(0, 10))) : 'never'}</div></div>
