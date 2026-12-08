@@ -1,0 +1,1284 @@
+/* LiftStreak: workout, cardio and protein streak tracker.
+   Everything is stored on this device: settings and logs in localStorage,
+   proof photos in IndexedDB. */
+(function () {
+  'use strict';
+
+  // ---------- helpers ----------
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const uid = () => Math.random().toString(36).slice(2, 9);
+  const pad = (n) => String(n).padStart(2, '0');
+  const keyOf = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const dateOf = (k) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
+  const todayKey = () => keyOf(new Date());
+  const addDays = (k, n) => { const d = dateOf(k); d.setDate(d.getDate() + n); return keyOf(d); };
+  const weekStart = (k) => { const d = dateOf(k); const wd = (d.getDay() + 6) % 7; d.setDate(d.getDate() - wd); return keyOf(d); };
+  const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const exKey = (name) => name.trim().toLowerCase();
+  const num = (v) => { const n = parseFloat(String(v).replace(',', '.')); return isFinite(n) ? n : 0; };
+  const CHECK_SVG = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+
+  // ---------- default plan (from the programme sheet) ----------
+  function ex(name, sets, repMin, repMax, type, anim) {
+    return { id: uid(), name, sets, repMin, repMax, type, anim: anim || 'auto', notes: '' };
+  }
+  function defaultState() {
+    return {
+      v: 1,
+      created: todayKey(),
+      profile: { name: '' },
+      settings: { unit: 'kg', cardioCal: 200, cardioMin: 20, proteinGlasses: 1, restCompound: 90, restIsolation: 60, graceDays: 1, requireProof: true },
+      workouts: {
+        A: { id: 'A', name: 'Workout A', subtitle: 'Chest Emphasis', color: '#2f7cf6', exercises: [
+          ex('Barbell Bench Press', 3, 8, 10, 'compound', 'bench'),
+          ex('Incline Dumbbell Press', 3, 10, 12, 'compound', 'incline'),
+          ex('Seated Cable Row', 3, 10, 12, 'compound', 'row'),
+          ex('Lat Pulldown', 2, 10, 12, 'compound', 'pulldown'),
+          ex('Pec Deck Fly', 2, 12, 15, 'isolation', 'pecdeck'),
+          ex('Dumbbell Lateral Raises', 2, 12, 15, 'isolation', 'lateral'),
+          ex('Dumbbell Biceps Curls', 2, 10, 12, 'isolation', 'curl'),
+          ex('Rope Triceps Pushdown', 2, 10, 12, 'isolation', 'pushdown')
+        ] },
+        B: { id: 'B', name: 'Workout B', subtitle: 'Back Emphasis', color: '#1fae4b', exercises: [
+          ex('Lat Pulldown', 3, 8, 12, 'compound', 'pulldown'),
+          ex('Chest-Supported Row', 3, 10, 12, 'compound', 'csrow'),
+          ex('Incline Dumbbell Press', 3, 10, 12, 'compound', 'incline'),
+          ex('Pec Deck Fly', 2, 12, 15, 'isolation', 'pecdeck'),
+          ex('Straight-Arm Cable Pulldown', 2, 12, 15, 'isolation', 'straightarm'),
+          ex('Reverse Pec Deck', 2, 12, 15, 'isolation', 'reversefly')
+        ] },
+        C: { id: 'C', name: 'Workout C', subtitle: 'Balanced Upper Body', color: '#8b4cf6', exercises: [
+          ex('Incline Barbell Bench Press', 3, 8, 10, 'compound', 'incline'),
+          ex('T-Bar Row', 3, 8, 12, 'compound', 'tbar'),
+          ex('Machine Chest Press', 2, 10, 12, 'compound', 'machinepress'),
+          ex('Neutral-Grip Lat Pulldown', 3, 10, 12, 'compound', 'pulldown'),
+          ex('Cable Chest Fly', 2, 12, 15, 'isolation', 'cablefly'),
+          ex('Cable Lateral Raises', 2, 12, 15, 'isolation', 'lateral'),
+          ex('Dumbbell Biceps Curls', 2, 10, 12, 'isolation', 'curl'),
+          ex('Overhead Cable Triceps Extension', 2, 10, 12, 'isolation', 'ohext')
+        ] }
+      },
+      order: ['A', 'B', 'C'],
+      schedule: { 0: null, 1: 'A', 2: null, 3: 'B', 4: null, 5: 'C', 6: null }, // 0 = Sunday
+      days: {},
+      hist: {},
+      seenBadges: {}
+    };
+  }
+
+  // ---------- storage ----------
+  const KEY = 'liftstreak:v1';
+  function load() {
+    try {
+      const raw = localStorage.getItem(KEY);
+      if (raw) {
+        const s = JSON.parse(raw);
+        const d = defaultState();
+        s.settings = Object.assign(d.settings, s.settings);
+        s.profile = s.profile || d.profile;
+        s.days = s.days || {}; s.hist = s.hist || {}; s.seenBadges = s.seenBadges || {};
+        return s;
+      }
+    } catch (e) { console.error(e); }
+    return defaultState();
+  }
+  let S = load();
+  function save() { localStorage.setItem(KEY, JSON.stringify(S)); }
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+
+  // photos in IndexedDB
+  const Photos = {
+    db: null, urls: {},
+    open() {
+      if (this.db) return Promise.resolve(this.db);
+      return new Promise((res, rej) => {
+        const r = indexedDB.open('liftstreak-photos', 1);
+        r.onupgradeneeded = () => r.result.createObjectStore('p');
+        r.onsuccess = () => { this.db = r.result; res(this.db); };
+        r.onerror = () => rej(r.error);
+      });
+    },
+    async tx(mode, fn) {
+      const db = await this.open();
+      return new Promise((res, rej) => {
+        const t = db.transaction('p', mode); const st = t.objectStore('p');
+        const out = fn(st);
+        t.oncomplete = () => res(out && out.result !== undefined ? out.result : out);
+        t.onerror = () => rej(t.error);
+      });
+    },
+    put(k, blob) { delete this.urls[k]; return this.tx('readwrite', (s) => s.put(blob, k)); },
+    get(k) { return this.tx('readonly', (s) => s.get(k)); },
+    del(k) { if (this.urls[k]) URL.revokeObjectURL(this.urls[k]); delete this.urls[k]; return this.tx('readwrite', (s) => s.delete(k)); },
+    keys() { return this.tx('readonly', (s) => s.getAllKeys()); },
+    async url(k) {
+      if (this.urls[k]) return this.urls[k];
+      const b = await this.get(k);
+      if (!b) return null;
+      return (this.urls[k] = URL.createObjectURL(b));
+    }
+  };
+
+  // ---------- day model ----------
+  function day(k, create) {
+    let d = S.days[k];
+    if (!d && create) d = S.days[k] = { log: {}, cardio: [], protein: 0, proof: {} };
+    if (d) { d.log = d.log || {}; d.cardio = d.cardio || []; d.proof = d.proof || {}; }
+    return d;
+  }
+  function plannedWo(k) {
+    const d = S.days[k];
+    if (d && d.wo !== undefined) return d.wo === 'rest' ? null : (S.workouts[d.wo] ? d.wo : null);
+    const id = S.schedule[dateOf(k).getDay()];
+    return id && S.workouts[id] ? id : null;
+  }
+  function liftProgress(k) {
+    const id = plannedWo(k);
+    if (!id) return { rest: true, done: true, frac: 1 };
+    const w = S.workouts[id], d = S.days[k];
+    const total = w.exercises.length || 1;
+    let n = 0;
+    if (d) for (const e of w.exercises) if (exDone(d, e)) n++;
+    const finished = !!(d && d.finished);
+    const photo = !!(d && d.proof.gym) || !S.settings.requireProof;
+    const done = finished && photo;
+    const frac = done ? 1 : Math.min(finished ? 0.85 : 0.85 * n / total, 0.85) + (photo ? 0.15 : 0);
+    return { rest: false, id, n, total, finished, photo, done, frac: Math.min(frac, done ? 1 : 0.99) };
+  }
+  function exDone(d, e) {
+    const l = d.log[e.id];
+    return !!(l && l.sets.length && l.sets.every((s) => s.done));
+  }
+  function cardioTotals(k) {
+    const d = S.days[k];
+    const t = { cal: 0, min: 0 };
+    if (d) for (const c of d.cardio) { t.cal += num(c.cal); t.min += num(c.min); }
+    t.done = t.cal >= S.settings.cardioCal;
+    t.frac = Math.min(1, t.cal / S.settings.cardioCal);
+    return t;
+  }
+  function proteinProgress(k) {
+    const d = S.days[k];
+    const g = Math.max(1, S.settings.proteinGlasses);
+    const n = d ? d.protein || 0 : 0;
+    const photo = !!(d && d.proof.protein) || !S.settings.requireProof;
+    const done = n >= g && photo;
+    return { n, g, photo, done, frac: done ? 1 : Math.min(n / g, 1) * 0.6 + (photo ? 0.4 : 0) * (n >= g ? 1 : 0.5) };
+  }
+  function dayStatus(k) {
+    const l = liftProgress(k), c = cardioTotals(k), p = proteinProgress(k);
+    return { l, c, p, full: l.done && c.done && p.done, count: (l.done && !l.rest ? 1 : 0) + (c.done ? 1 : 0) + (p.done ? 1 : 0) };
+  }
+
+  // ---------- streaks (with weekly rest-day allowance) ----------
+  function firstKey() {
+    let f = S.created;
+    for (const k in S.days) if (k < f) f = k;
+    return f;
+  }
+  // fn(k) -> 'done' | 'skip' (neutral) | 'miss'
+  function streak(fn) {
+    const grace = S.settings.graceDays;
+    const today = todayKey(), first = firstKey();
+    // current
+    let cur = 0, k = today, used = {}, graceDays = [], oldestDone = null;
+    if (fn(today) !== 'done') k = addDays(today, -1); // today is still in progress
+    if (fn(today) === 'done') { cur = 1; oldestDone = today; k = addDays(today, -1); }
+    while (k >= first) {
+      const st = fn(k);
+      if (st === 'done') { cur++; oldestDone = k; }
+      else if (st === 'miss') {
+        const w = weekStart(k);
+        if ((used[w] || 0) < grace) { used[w] = (used[w] || 0) + 1; graceDays.push(k); }
+        else break;
+      }
+      k = addDays(k, -1);
+    }
+    // a streak can't begin with forgiven days: drop grace days older than the oldest done day
+    graceDays = graceDays.filter((g) => oldestDone && g > oldestDone);
+    // best
+    let best = 0, run = 0, u = {};
+    for (let x = first; x <= today; x = addDays(x, 1)) {
+      const st = x === today && fn(x) !== 'done' ? 'skip' : fn(x);
+      if (st === 'done') { run++; best = Math.max(best, run); }
+      else if (st === 'miss') {
+        const w = weekStart(x);
+        if (run > 0 && (u[w] || 0) < grace) u[w] = (u[w] || 0) + 1;
+        else { run = 0; u = {}; }
+      }
+    }
+    best = Math.max(best, cur);
+    const wk = weekStart(today);
+    const usedThisWeek = graceDays.filter((g) => weekStart(g) === wk).length;
+    return { cur, best, graceDays: cur ? graceDays : [], usedThisWeek };
+  }
+  const STREAK_FNS = {
+    perfect: (k) => dayStatus(k).full ? 'done' : 'miss',
+    lift: (k) => { const l = liftProgress(k); return l.rest ? 'skip' : l.done ? 'done' : 'miss'; },
+    cardio: (k) => cardioTotals(k).done ? 'done' : 'miss',
+    protein: (k) => proteinProgress(k).done ? 'done' : 'miss'
+  };
+  function allStreaks() {
+    const o = {};
+    for (const n in STREAK_FNS) o[n] = streak(STREAK_FNS[n]);
+    return o;
+  }
+
+  // ---------- totals, XP, badges ----------
+  function totals() {
+    const t = { workouts: 0, perfect: 0, cal: 0, min: 0, volume: 0, glasses: 0, xp: 0 };
+    const toKg = S.settings.unit === 'lb' ? 0.4536 : 1;
+    for (const k in S.days) {
+      const s = dayStatus(k), d = S.days[k];
+      if (s.l.done && !s.l.rest) { t.workouts++; t.xp += 60; }
+      if (s.c.done) t.xp += 30;
+      if (s.p.done) t.xp += 20;
+      if (s.full) { t.perfect++; t.xp += 40; }
+      t.cal += s.c.cal; t.min += s.c.min; t.glasses += d.protein || 0;
+      for (const id in d.log) for (const st of d.log[id].sets) if (st.done) t.volume += num(st.w) * num(st.r) * toKg;
+    }
+    return t;
+  }
+  const LEVEL_TITLES = ['Rookie', 'Beginner', 'Regular', 'Committed', 'Grinder', 'Athlete', 'Iron Adept', 'Beast', 'Titan', 'Machine', 'Legend'];
+  function levelOf(xp) {
+    let lv = 1;
+    while (xp >= xpFor(lv + 1)) lv++;
+    return { lv, title: LEVEL_TITLES[Math.min(lv - 1, LEVEL_TITLES.length - 1)], from: xpFor(lv), to: xpFor(lv + 1) };
+  }
+  function xpFor(lv) { return 100 * (lv - 1) * lv; } // 0, 200, 600, 1200 ...
+
+  const BADGES = [
+    { id: 'first-lift', ico: '🏋️', nm: 'First Rep', ds: 'Finish 1 workout', v: (t) => t.workouts, need: 1 },
+    { id: 'first-perfect', ico: '⭐', nm: 'Perfect Day', ds: 'Close all 3 in a day', v: (t) => t.perfect, need: 1 },
+    { id: 's3', ico: '🔥', nm: 'Warmed Up', ds: '3-day streak', v: (t, s) => s.perfect.best, need: 3 },
+    { id: 's7', ico: '📅', nm: 'One Week', ds: '7-day streak', v: (t, s) => s.perfect.best, need: 7 },
+    { id: 's14', ico: '💪', nm: 'Fortnight', ds: '14-day streak', v: (t, s) => s.perfect.best, need: 14 },
+    { id: 's21', ico: '🧠', nm: 'Habit Formed', ds: '21-day streak', v: (t, s) => s.perfect.best, need: 21 },
+    { id: 's30', ico: '🏆', nm: 'Monthly', ds: '30-day streak', v: (t, s) => s.perfect.best, need: 30 },
+    { id: 's60', ico: '⚙️', nm: 'Iron Will', ds: '60-day streak', v: (t, s) => s.perfect.best, need: 60 },
+    { id: 's100', ico: '💯', nm: 'Century', ds: '100-day streak', v: (t, s) => s.perfect.best, need: 100 },
+    { id: 's180', ico: '🦾', nm: 'Half Year', ds: '180-day streak', v: (t, s) => s.perfect.best, need: 180 },
+    { id: 's365', ico: '👑', nm: 'Legend', ds: '365-day streak', v: (t, s) => s.perfect.best, need: 365 },
+    { id: 'l12', ico: '🗓️', nm: 'Never Skip', ds: '12 workouts in a row', v: (t, s) => s.lift.best, need: 12 },
+    { id: 'c7', ico: '👟', nm: 'Pavement', ds: '7-day cardio streak', v: (t, s) => s.cardio.best, need: 7 },
+    { id: 'c30', ico: '🏃', nm: 'Cardio King', ds: '30-day cardio streak', v: (t, s) => s.cardio.best, need: 30 },
+    { id: 'p7', ico: '🥤', nm: 'Shake Regular', ds: '7-day protein streak', v: (t, s) => s.protein.best, need: 7 },
+    { id: 'p30', ico: '🧪', nm: 'Protein Pro', ds: '30-day protein streak', v: (t, s) => s.protein.best, need: 30 },
+    { id: 'w10', ico: '🥉', nm: '10 Workouts', ds: 'Total workouts', v: (t) => t.workouts, need: 10 },
+    { id: 'w25', ico: '🥈', nm: '25 Workouts', ds: 'Total workouts', v: (t) => t.workouts, need: 25 },
+    { id: 'w50', ico: '🥇', nm: '50 Workouts', ds: 'Total workouts', v: (t) => t.workouts, need: 50 },
+    { id: 'w100', ico: '🏅', nm: '100 Workouts', ds: 'Total workouts', v: (t) => t.workouts, need: 100 },
+    { id: 'v10', ico: '🐘', nm: '10-Tonne Club', ds: '10,000 kg lifted', v: (t) => t.volume, need: 10000 },
+    { id: 'v100', ico: '🦍', nm: '100-Tonne Club', ds: '100,000 kg lifted', v: (t) => t.volume, need: 100000 },
+    { id: 'k5', ico: '☄️', nm: '5K Burner', ds: '5,000 cardio kcal', v: (t) => t.cal, need: 5000 }
+  ];
+  function badgeState() {
+    const t = totals(), s = allStreaks();
+    return { t, s, list: BADGES.map((b) => { const v = b.v(t, s); return Object.assign({}, b, { val: v, got: v >= b.need }); }) };
+  }
+
+  // ---------- celebrations ----------
+  function snapshot() {
+    const k = todayKey(), st = dayStatus(k);
+    return { full: st.full, l: st.l.done && !st.l.rest, c: st.c.done, p: st.p.done };
+  }
+  function celebrate(before) {
+    const k = todayKey(), st = dayStatus(k);
+    const after = { full: st.full, l: st.l.done && !st.l.rest, c: st.c.done, p: st.p.done };
+    const msgs = [];
+    if (after.full && !before.full) {
+      const s = allStreaks().perfect;
+      msgs.push(['🔥', `Day complete! Streak: ${s.cur} day${s.cur === 1 ? '' : 's'}`]);
+      confetti(true);
+    } else {
+      if (after.l && !before.l) { msgs.push(['🏋️', 'Workout done']); confetti(); }
+      if (after.c && !before.c) { msgs.push(['🏃', 'Cardio goal hit']); confetti(); }
+      if (after.p && !before.p) { msgs.push(['🥤', 'Protein done']); confetti(); }
+    }
+    const bs = badgeState();
+    for (const b of bs.list) if (b.got && !S.seenBadges[b.id]) {
+      S.seenBadges[b.id] = todayKey();
+      msgs.push([b.ico, `Badge unlocked: ${b.nm}`]);
+      confetti(true);
+    }
+    save();
+    msgs.forEach((m, i) => setTimeout(() => toast(m[0], m[1]), i * 2300));
+  }
+  let toastTimer;
+  function toast(ico, text) {
+    const t = $('#toast');
+    t.innerHTML = `<span class="big">${ico}</span><span>${esc(text)}</span>`;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('show'), 2100);
+  }
+  function confetti(big) {
+    const cv = $('#confetti'), ctx = cv.getContext('2d');
+    const W = cv.width = innerWidth * devicePixelRatio, H = cv.height = innerHeight * devicePixelRatio;
+    const cols = ['#ffd23f', '#ff6b3d', '#39d98a', '#4f8cff', '#8b4cf6', '#ffffff'];
+    const parts = Array.from({ length: big ? 160 : 60 }, () => ({
+      x: W / 2 + (Math.random() - .5) * W * .3, y: H * .35, vx: (Math.random() - .5) * 26 * devicePixelRatio,
+      vy: (-Math.random() * 22 - 6) * devicePixelRatio, s: (5 + Math.random() * 7) * devicePixelRatio,
+      c: cols[(Math.random() * cols.length) | 0], r: Math.random() * 6, vr: (Math.random() - .5) * .4
+    }));
+    let f = 0;
+    (function step() {
+      ctx.clearRect(0, 0, W, H);
+      for (const p of parts) {
+        p.vy += 0.9 * devicePixelRatio; p.vx *= .985; p.x += p.vx; p.y += p.vy; p.r += p.vr;
+        ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.r); ctx.fillStyle = p.c;
+        ctx.fillRect(-p.s / 2, -p.s / 4, p.s, p.s / 2); ctx.restore();
+      }
+      if (++f < 110) requestAnimationFrame(step); else ctx.clearRect(0, 0, W, H);
+    })();
+  }
+
+  // ---------- UI state ----------
+  const ui = { tab: 'today', date: todayKey(), planWo: 'A', open: null, cardioType: 'Walk + Jog', timer: null };
+  const view = $('#view');
+
+  function setTab(t) {
+    ui.tab = t;
+    $$('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === t));
+    render();
+    window.scrollTo(0, 0);
+  }
+  function render() {
+    const fns = { today: renderToday, streaks: renderStreaks, plan: renderPlan, settings: renderSettings };
+    view.innerHTML = fns[ui.tab]();
+    view.classList.remove('view-enter'); void view.offsetWidth; view.classList.add('view-enter');
+    mountAnims(view);
+    mountPhotos(view);
+  }
+  function mountAnims(root) {
+    $$('[data-anim]', root).forEach((h) => {
+      if (h.firstChild) return;
+      h.appendChild(ExAnim.create(h.dataset.anim, h.dataset.color));
+    });
+  }
+  function mountPhotos(root) {
+    $$('img[data-photo]', root).forEach(async (img) => {
+      const u = await Photos.url(img.dataset.photo);
+      if (u) img.src = u; else img.remove();
+    });
+  }
+  const animFor = (e) => (e.anim && e.anim !== 'auto' ? e.anim : ExAnim.guessPattern(e.name));
+
+  // ---------- TODAY ----------
+  function ring(r, frac, color, w) {
+    const c = 2 * Math.PI * r;
+    return `<circle cx="66" cy="66" r="${r}" stroke="${color}22" stroke-width="${w}"/>` +
+      `<circle cx="66" cy="66" r="${r}" stroke="${color}" stroke-width="${w}" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - frac)}"/>`;
+  }
+  function renderToday() {
+    const k = ui.date, isToday = k === todayKey();
+    const st = dayStatus(k), d = day(k) || { cardio: [], protein: 0, proof: {} };
+    const t = totals(), lv = levelOf(t.xp);
+    const perfect = allStreaks().perfect;
+    const dt = dateOf(k);
+    const title = isToday ? 'Today' : k === addDays(todayKey(), -1) ? 'Yesterday' : `${DAYS[dt.getDay()].slice(0, 3)} ${dt.getDate()}`;
+    const greet = S.profile.name ? `Let's go, ${esc(S.profile.name)}` : `${DAYS[dt.getDay()]}, ${dt.getDate()} ${MONTHS[dt.getMonth()]}`;
+
+    // week strip
+    const ws = weekStart(k);
+    const graceSet = new Set(perfect.graceDays);
+    let week = '';
+    for (let i = 0; i < 7; i++) {
+      const dk = addDays(ws, i), s2 = dayStatus(dk), wo = plannedWo(dk);
+      const future = dk > todayKey();
+      const dots = [s2.l.rest ? '#555' : s2.l.done ? 'var(--lift)' : '', s2.c.done ? 'var(--cardio)' : '', s2.p.done ? 'var(--protein)' : '']
+        .map((c) => `<i style="${c ? 'background:' + c : ''}"></i>`).join('');
+      week += `<button class="d ${dk === todayKey() ? 'today' : ''} ${dk === k ? 'sel' : ''} ${s2.full ? 'full' : ''}" data-act="pick-date" data-k="${dk}" ${future ? 'disabled style="opacity:.45"' : ''}>
+        <div class="n">${'MTWTFSS'[i]}</div>
+        <div class="w" style="color:${wo ? S.workouts[wo].color : 'var(--muted)'}">${s2.full ? '🔥' : graceSet.has(dk) ? '💤' : wo ? esc(wo) : '–'}</div>
+        <div class="dots">${dots}</div></button>`;
+    }
+
+    // lifting card
+    const l = st.l;
+    let liftCard;
+    if (l.rest) {
+      liftCard = `<div class="card"><div class="task-head">
+        <div class="task-icon" style="background:#2a2a3a">😴</div>
+        <div class="grow"><div class="task-title">Rest day</div><div class="muted small">No lifting planned. Cardio and protein still count.</div></div>
+        <div class="check on">${CHECK_SVG}</div></div>
+        ${woChips(k)}</div>`;
+    } else {
+      const w = S.workouts[l.id];
+      liftCard = `<div class="card tap" data-act="open-workout">
+        <div class="task-head">
+          <div class="task-icon" style="background:${w.color}33">🏋️</div>
+          <div class="grow">
+            <div class="row" style="gap:8px"><span class="task-title">${esc(w.name)}</span></div>
+            <div class="muted small">${esc(w.subtitle || '')} · ${l.n}/${l.total} exercises</div>
+          </div>
+          <div class="check ${l.done ? 'on' : ''}">${CHECK_SVG}</div>
+        </div>
+        <div class="bar"><i style="width:${l.frac * 100}%;background:${w.color}"></i></div>
+        <div class="row small" style="margin-top:10px;justify-content:space-between">
+          <span class="${l.finished ? '' : 'muted'}">${l.finished ? '✅ Workout finished' : '⬜ Finish workout'}</span>
+          <span class="${l.photo ? '' : 'muted'}">${S.settings.requireProof ? (l.photo ? '📸 Gym photo added' : '📸 Gym photo needed') : ''}</span>
+        </div>
+        ${woChips(k)}
+      </div>`;
+    }
+
+    // cardio card
+    const c = st.c;
+    const entries = (d.cardio || []).map((e) => `<div class="entry"><span>${esc(e.type)} · ${num(e.min)} min</span><span class="row" style="gap:10px"><b>${num(e.cal)} kcal</b><button class="x" data-act="del-cardio" data-id="${e.id}">✕</button></span></div>`).join('');
+    const cardioCard = `<div class="card">
+      <div class="task-head">
+        <div class="task-icon" style="background:#ff6b3d33">🏃</div>
+        <div class="grow"><div class="task-title">Cardio</div>
+          <div class="muted small">${Math.round(c.cal)} / ${S.settings.cardioCal} kcal · ${Math.round(c.min)} / ${S.settings.cardioMin} min</div></div>
+        <div class="check ${c.done ? 'on' : ''}">${CHECK_SVG}</div>
+      </div>
+      <div class="bar"><i style="width:${c.frac * 100}%;background:var(--cardio)"></i></div>
+      <div class="chips">${['Walk', 'Jog', 'Walk + Jog', 'Other'].map((x) => `<button class="chip ${ui.cardioType === x ? 'on' : ''}" data-act="cardio-type" data-v="${x}">${x}</button>`).join('')}</div>
+      <div class="row" style="margin-top:10px;align-items:flex-end">
+        <div class="field"><label>Minutes</label><input class="input" id="c-min" inputmode="decimal" placeholder="${S.settings.cardioMin}"></div>
+        <div class="field"><label>Calories</label><input class="input" id="c-cal" inputmode="decimal" placeholder="${S.settings.cardioCal}"></div>
+        <button class="btn primary" data-act="add-cardio" style="height:46px">Add</button>
+      </div>
+      <div class="cardio-list" style="margin-top:8px">${entries}</div>
+    </div>`;
+
+    // protein card
+    const p = st.p;
+    const fill = Math.min(1, p.n / p.g);
+    const proteinCard = `<div class="card">
+      <div class="task-head">
+        <div class="task-icon" style="background:#39d98a33">🥤</div>
+        <div class="grow"><div class="task-title">Protein shake</div>
+          <div class="muted small">${p.n} / ${p.g} glass${p.g > 1 ? 'es' : ''}${S.settings.requireProof ? ' · ' + (p.photo ? '📸 photo added' : '📸 photo needed') : ''}</div></div>
+        <div class="check ${p.done ? 'on' : ''}">${CHECK_SVG}</div>
+      </div>
+      <div class="glass-wrap">
+        <button class="glass" data-act="protein-add" aria-label="Add a glass">${glassSvg(fill)}</button>
+        <div class="grow">
+          <div class="row" style="gap:8px;flex-wrap:wrap">
+            <button class="btn sm primary" data-act="protein-add">+ Glass</button>
+            <button class="btn sm" data-act="protein-sub" ${p.n ? '' : 'disabled'}>−</button>
+            ${S.settings.requireProof ? `<button class="btn sm" data-act="proof" data-kind="protein">${p.photo ? '📸 View photo' : '📸 Add photo'}</button>` : ''}
+          </div>
+          ${d.proof.protein ? `<img data-photo="${k}:protein" style="width:64px;height:64px;object-fit:cover;border-radius:12px;margin-top:10px" alt="">` : ''}
+        </div>
+      </div>
+    </div>`;
+
+    const rings = `<div class="rings"><svg viewBox="0 0 132 132">${ring(58, l.frac, '#4f8cff', 12)}${ring(43, c.frac, '#ff6b3d', 12)}${ring(28, p.frac, '#39d98a', 12)}</svg>
+      <div class="center">${st.full ? '🔥' : ''}</div></div>`;
+
+    return `
+      <div class="top">
+        <div><div class="sub">${greet}</div><h1>${title}</h1></div>
+        <button class="level-chip" data-act="goto" data-tab="streaks"><span class="flame">🔥</span><b>${perfect.cur}</b><span class="muted">·</span>Lv ${lv.lv}</button>
+      </div>
+      <div class="card hero">
+        ${rings}
+        <div class="legend grow">
+          <div><i style="background:var(--lift)"></i>Lifting${l.done ? '<span class="ok">✓</span>' : ''}</div>
+          <div><i style="background:var(--cardio)"></i>Cardio${c.done ? '<span class="ok">✓</span>' : ''}</div>
+          <div><i style="background:var(--protein)"></i>Protein${p.done ? '<span class="ok">✓</span>' : ''}</div>
+          ${st.full ? '<div class="day-done-banner">🔥 Day complete</div>' : `<div class="muted small" style="margin-top:8px">${3 - [l.done, c.done, p.done].filter(Boolean).length} left to close the day</div>`}
+        </div>
+      </div>
+      <div class="h2"><span>This week</span>${isToday ? '' : '<button class="btn sm" data-act="pick-date" data-k="' + todayKey() + '">Back to today</button>'}</div>
+      <div class="week">${week}</div>
+      <div class="h2">Lifting</div>${liftCard}
+      <div class="h2">Cardio</div>${cardioCard}
+      <div class="h2">Protein</div>${proteinCard}
+    `;
+  }
+  function woChips(k) {
+    const cur = plannedWo(k) || 'rest';
+    const opts = S.order.filter((id) => S.workouts[id]).map((id) => [id, S.workouts[id].name.replace(/^Workout\s*/i, '') || id]).concat([['rest', 'Rest']]);
+    return `<div class="chips">${opts.map(([id, nm]) =>
+      `<button class="chip ${cur === id ? 'on' : ''}" data-act="set-wo" data-v="${id}">${esc(nm)}</button>`).join('')}</div>`;
+  }
+  function glassSvg(fill) {
+    const top = 14, bot = 74, y = bot - (bot - top) * fill;
+    return `<svg viewBox="0 0 62 80"><defs><clipPath id="gc"><path d="M8 8 L54 8 L49 76 L13 76 Z"/></clipPath></defs>
+      <g clip-path="url(#gc)"><g class="liquid" style="transform:translateY(${y}px)">
+        <path class="wave" d="M0 0 q10 -5 20 0 t20 0 t20 0 t20 0 t20 0 V90 H0 Z" fill="#c9a27a"/>
+      </g></g>
+      <path d="M8 8 L54 8 L49 76 L13 76 Z" fill="none" stroke="#9a9ab0" stroke-width="3" stroke-linejoin="round"/></svg>`;
+  }
+
+  // ---------- WORKOUT SHEET ----------
+  const sheet = $('#sheet');
+  function openWorkout() {
+    const k = ui.date, id = plannedWo(k);
+    if (!id) return;
+    const w = S.workouts[id], d = day(k, true);
+    // prepare session log from the plan
+    w.exercises.forEach((e) => {
+      if (d.log[e.id]) return;
+      const prev = lastSession(e.name, k);
+      d.log[e.id] = { sets: Array.from({ length: e.sets }, (_, i) => {
+        const ps = prev ? prev.sets[Math.min(i, prev.sets.length - 1)] : null;
+        return { w: ps ? ps.w : '', r: ps ? ps.r : '', done: false };
+      }) };
+    });
+    save();
+    ui.open = ui.open || (w.exercises.find((e) => !exDone(d, e)) || {}).id;
+    renderSheet();
+    sheet.classList.remove('hidden');
+    sheet.scrollTop = 0;
+  }
+  function closeSheet() { sheet.classList.add('hidden'); stopTimer(); render(); }
+  function lastSession(name, beforeKey) {
+    const h = S.hist[exKey(name)] || [];
+    for (let i = h.length - 1; i >= 0; i--) if (h[i].d < beforeKey) return h[i];
+    return null;
+  }
+  function recordHist(e, k) {
+    const d = S.days[k], l = d.log[e.id];
+    const sets = l.sets.filter((s) => s.done).map((s) => ({ w: num(s.w), r: num(s.r) }));
+    const key = exKey(e.name);
+    const h = (S.hist[key] = S.hist[key] || []).filter((x) => x.d !== k);
+    if (sets.length) h.push({ d: k, sets });
+    h.sort((a, b) => (a.d < b.d ? -1 : 1));
+    S.hist[key] = h.slice(-40);
+  }
+  function renderSheet() {
+    const k = ui.date, id = plannedWo(k);
+    if (!id) { sheet.classList.add('hidden'); return; }
+    const w = S.workouts[id], d = day(k, true), l = liftProgress(k);
+    const sets = w.exercises.reduce((a, e) => a + (d.log[e.id] ? d.log[e.id].sets.length : e.sets), 0);
+    sheet.innerHTML = `<div class="sheet-inner">
+      <div class="sheet-top">
+        <button class="btn sm" data-act="close-sheet">‹ Back</button>
+        <span class="muted small bold">${l.n}/${l.total} done</span>
+        <button class="btn sm" data-act="goto-plan">Edit plan</button>
+      </div>
+      <div class="wo-banner" style="background:linear-gradient(135deg, ${w.color}, ${w.color}88)">
+        <h2>${esc(w.name)}</h2><div class="bold">${esc(w.subtitle || '')}</div>
+        <div class="meta"><span>🏋️ ${w.exercises.length} exercises</span><span>🔁 ${sets} sets</span><span>⏱ ~45 min</span></div>
+      </div>
+      ${S.settings.requireProof ? proofCard(k, 'gym') : ''}
+      <div class="tip">Rest <b>${S.settings.restCompound}s</b> on compounds, <b>${S.settings.restIsolation}s</b> on isolation. Aim for <b>1–2 reps in reserve</b>. Hit the top of the rep range on every set → add weight next time.</div>
+      <div id="ex-list">${w.exercises.map((e, i) => exCard(e, i, d, k, w)).join('')}</div>
+    </div>
+    <div class="finish-bar">${l.finished
+      ? `<button class="btn block" data-act="unfinish" style="background:var(--good);color:#06210f;border:0">✓ Workout finished${l.photo ? '' : ' · add gym photo'}</button>`
+      : `<button class="btn primary block" data-act="finish">Finish workout</button>`}</div>`;
+    mountAnims(sheet); mountPhotos(sheet);
+  }
+  function proofCard(k, kind) {
+    const d = day(k) || { proof: {} };
+    const has = !!d.proof[kind];
+    const label = kind === 'gym' ? 'Gym check-in photo' : 'Protein shake photo';
+    return `<div class="card" style="padding:12px"><div class="row">
+      ${has ? `<img data-photo="${k}:${kind}" style="width:58px;height:58px;object-fit:cover;border-radius:12px" alt="">` : `<div class="task-icon" style="background:#ffd23f22">📸</div>`}
+      <div class="grow"><div class="bold">${label}</div><div class="muted small">${has ? 'Proof saved for this day ✓' : 'Needed for the streak to count'}</div></div>
+      <button class="btn sm ${has ? '' : 'primary'}" data-act="proof" data-kind="${kind}">${has ? 'View' : 'Add'}</button>
+    </div></div>`;
+  }
+  function exCard(e, i, d, k, w) {
+    const log = d.log[e.id] || { sets: [] };
+    const done = exDone(d, e);
+    const open = ui.open === e.id;
+    const prev = lastSession(e.name, k);
+    const nDone = log.sets.filter((s) => s.done).length;
+    const anim = animFor(e);
+    const u = S.settings.unit;
+    let hint = '';
+    if (prev && prev.sets.length && prev.sets.every((s) => s.r >= e.repMax)) {
+      const inc = u === 'kg' ? 2.5 : 5;
+      hint = `<div class="pr-hint">⬆️ Last time you hit ${e.repMax}+ reps on every set. Try +${inc} ${u}.</div>`;
+    }
+    const rows = log.sets.map((s, si) => {
+      const ps = prev && prev.sets[si];
+      return `<tr class="${s.done ? 'done' : ''}">
+        <td class="n">${si + 1}</td>
+        <td class="prev">${ps ? `${ps.w}×${ps.r}` : '—'}</td>
+        <td><input class="input" inputmode="decimal" data-set="w" data-ex="${e.id}" data-i="${si}" value="${esc(s.w)}" placeholder="${u}"></td>
+        <td><input class="input" inputmode="numeric" data-set="r" data-ex="${e.id}" data-i="${si}" value="${esc(s.r)}" placeholder="${e.repMin}-${e.repMax}"></td>
+        <td><button class="check ${s.done ? 'on' : ''}" data-act="tick-set" data-ex="${e.id}" data-i="${si}">${CHECK_SVG}</button></td>
+      </tr>`;
+    }).join('');
+    return `<div class="card ex ${done ? 'done' : ''} ${open ? 'open' : ''}" id="ex-${e.id}">
+      <div class="ex-head" data-act="toggle-ex" data-ex="${e.id}">
+        <div class="ex-thumb" data-anim="${anim}" data-color="${w.color}"></div>
+        <div class="grow">
+          <div class="ex-name">${esc(e.name)}</div>
+          <div class="muted small">${log.sets.length || e.sets} × ${e.repMin}–${e.repMax} · ${e.type}</div>
+          <div class="muted tiny" style="margin-top:3px">${nDone}/${log.sets.length} sets</div>
+        </div>
+        <button class="check ${done ? 'on' : ''}" data-act="tick-ex" data-ex="${e.id}">${CHECK_SVG}</button>
+      </div>
+      <div class="ex-body">
+        ${open ? `<div class="ex-big" data-anim="${anim}" data-color="${w.color}"></div>` : ''}
+        ${e.notes ? `<div class="tip">${esc(e.notes)}</div>` : ''}
+        <table class="sets"><thead><tr><th>Set</th><th>Last</th><th>${u}</th><th>Reps</th><th>Done</th></tr></thead><tbody>${rows}</tbody></table>
+        ${hint}
+        <div class="ex-actions">
+          <button class="btn sm" data-act="add-set" data-ex="${e.id}">+ Set</button>
+          <button class="btn sm" data-act="rm-set" data-ex="${e.id}" ${log.sets.length > 1 ? '' : 'disabled'}>− Set</button>
+          <span class="grow"></span>
+          <button class="btn sm" data-act="edit-ex" data-wo="${w.id}" data-ex="${e.id}">✎ Edit</button>
+        </div>
+      </div>
+    </div>`;
+  }
+  function refreshEx(eid) {
+    const k = ui.date, id = plannedWo(k), w = S.workouts[id], d = day(k, true);
+    const i = w.exercises.findIndex((e) => e.id === eid);
+    const node = $('#ex-' + eid);
+    if (!node || i < 0) return renderSheet();
+    const tmp = document.createElement('div');
+    tmp.innerHTML = exCard(w.exercises[i], i, d, k, w);
+    node.replaceWith(tmp.firstElementChild);
+    mountAnims(sheet);
+    // header counter + finish bar
+    const l = liftProgress(k);
+    const cnt = $('.sheet-top .muted', sheet); if (cnt) cnt.textContent = `${l.n}/${l.total} done`;
+    const fb = $('.finish-bar', sheet);
+    if (fb) fb.innerHTML = l.finished
+      ? `<button class="btn block" data-act="unfinish" style="background:var(--good);color:#06210f;border:0">✓ Workout finished${l.photo ? '' : ' · add gym photo'}</button>`
+      : `<button class="btn primary block" data-act="finish">Finish workout</button>`;
+  }
+  function afterSetChange(e, wasDone) {
+    const k = ui.date, w = S.workouts[plannedWo(k)], d = day(k, true);
+    recordHist(e, k);
+    const nowDone = exDone(d, e);
+    if (nowDone && !wasDone) {
+      const next = w.exercises.find((x) => !exDone(d, x));
+      ui.open = next ? next.id : null;
+      if (w.exercises.every((x) => exDone(d, x)) && !d.finished) {
+        const before = snapshot();
+        d.finished = true; save();
+        renderSheet();
+        if (!d.proof.gym && S.settings.requireProof) toast('📸', 'Workout finished! Add your gym photo to lock it in.');
+        else celebrate(before);
+        return;
+      }
+      save();
+      const prevOpen = e.id;
+      refreshEx(prevOpen);
+      if (next) { refreshEx(next.id); setTimeout(() => { const n = $('#ex-' + next.id); n && n.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 120); }
+      return;
+    }
+    save();
+    refreshEx(e.id);
+  }
+
+  // rest timer
+  let audioCtx;
+  function beep() {
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      [0, .25, .5].forEach((t) => {
+        const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+        o.frequency.value = 880; o.connect(g); g.connect(audioCtx.destination);
+        g.gain.setValueAtTime(.25, audioCtx.currentTime + t); g.gain.exponentialRampToValueAtTime(.001, audioCtx.currentTime + t + .2);
+        o.start(audioCtx.currentTime + t); o.stop(audioCtx.currentTime + t + .22);
+      });
+    } catch (e) { /* no audio */ }
+    if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+  }
+  function startTimer(sec) {
+    try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); } catch (e) {}
+    stopTimer();
+    ui.timer = { end: Date.now() + sec * 1000, total: sec };
+    let node = document.createElement('div');
+    node.className = 'timer'; node.id = 'timer';
+    document.body.appendChild(node);
+    const tick = () => {
+      if (!ui.timer) return;
+      const left = Math.max(0, Math.round((ui.timer.end - Date.now()) / 1000));
+      node.innerHTML = `<div class="grow"><div class="muted tiny bold">REST</div><div class="t">${Math.floor(left / 60)}:${pad(left % 60)}</div></div>
+        <button class="btn sm" data-act="timer-add" data-v="-15">−15</button><button class="btn sm" data-act="timer-add" data-v="15">+15</button>
+        <button class="btn sm primary" data-act="timer-stop">Skip</button>`;
+      if (left <= 0) { beep(); stopTimer(); toast('⏱', 'Rest over. Next set!'); }
+    };
+    tick();
+    ui.timer.iv = setInterval(tick, 500);
+  }
+  function stopTimer() {
+    if (ui.timer) clearInterval(ui.timer.iv);
+    ui.timer = null;
+    const n = $('#timer'); if (n) n.remove();
+  }
+
+  // ---------- PHOTO PROOF ----------
+  function readExifDate(buf) {
+    try {
+      const v = new DataView(buf);
+      if (v.getUint16(0) !== 0xFFD8) return null;
+      let o = 2;
+      while (o < v.byteLength - 4) {
+        const m = v.getUint16(o), len = v.getUint16(o + 2);
+        if (m === 0xFFE1 && v.getUint32(o + 4) === 0x45786966) {
+          const t = o + 10, le = v.getUint16(t) === 0x4949;
+          const g16 = (p) => v.getUint16(p, le), g32 = (p) => v.getUint32(p, le);
+          const str = (p, n) => { let s = ''; for (let i = 0; i < n; i++) { const c = v.getUint8(p + i); if (!c) break; s += String.fromCharCode(c); } return s; };
+          const readIfd = (p) => {
+            const n = g16(t + p), out = {};
+            for (let i = 0; i < n; i++) {
+              const e = t + p + 2 + i * 12, tag = g16(e);
+              if (tag === 0x8769) out.exif = g32(e + 8);
+              if (tag === 0x0132 || tag === 0x9003) out[tag] = str(t + g32(e + 8), 19);
+            }
+            return out;
+          };
+          const ifd0 = readIfd(g32(t + 4));
+          const ex = ifd0.exif ? readIfd(ifd0.exif) : {};
+          const s = ex[0x9003] || ifd0[0x0132];
+          if (!s) return null;
+          const [dd, tt] = s.split(' ');
+          return dd.replace(/:/g, '-');
+        }
+        if ((m & 0xFF00) !== 0xFF00) break;
+        o += 2 + len;
+      }
+    } catch (e) { /* ignore */ }
+    return null;
+  }
+  async function compress(file) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+      const max = 1080, sc = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+      const cv = document.createElement('canvas');
+      cv.width = Math.round(img.naturalWidth * sc); cv.height = Math.round(img.naturalHeight * sc);
+      cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+      return await new Promise((res) => cv.toBlob(res, 'image/jpeg', 0.78));
+    } finally { URL.revokeObjectURL(url); }
+  }
+  function openProof(kind) {
+    const k = ui.date, d = day(k) || { proof: {} };
+    const has = !!d.proof[kind];
+    const title = kind === 'gym' ? '📸 Gym check-in' : '🥤 Protein proof';
+    const what = kind === 'gym' ? 'a photo of you at the gym' : 'a photo of you drinking your protein shake';
+    showModal(`<h3>${title}</h3>
+      ${has ? `<img class="share-img" data-photo="${k}:${kind}" alt="">
+        <div class="muted small" style="margin-bottom:12px">Saved ${new Date(d.proof[kind]).toLocaleString()}</div>` :
+      `<p class="muted">Take ${what} for <b>${k === todayKey() ? 'today' : esc(k)}</b>. The tick only counts with a photo.</p>`}
+      <div class="grid2">
+        <label class="btn primary">📷 Camera<input type="file" accept="image/*" capture="environment" hidden data-proof="${kind}"></label>
+        <label class="btn">🖼 Library<input type="file" accept="image/*" hidden data-proof="${kind}" data-lib="1"></label>
+      </div>
+      <p class="muted tiny">The photo must be taken on ${k === todayKey() ? 'today' : esc(k)} — photos from other days are rejected.</p>
+      ${has ? `<button class="btn block danger" data-act="del-proof" data-kind="${kind}">Remove photo</button>` : ''}
+      <button class="btn block" data-act="close-modal" style="margin-top:8px">Close</button>`);
+  }
+  async function handleProofFile(input) {
+    const file = input.files && input.files[0];
+    if (!file) return;
+    const kind = input.dataset.proof, k = ui.date;
+    // the photo must have been taken on the day it proves
+    const taken = readExifDate(await file.slice(0, 256 * 1024).arrayBuffer());
+    const fallback = file.lastModified ? keyOf(new Date(file.lastModified)) : null;
+    const when = taken || fallback;
+    input.value = '';
+    if (when && when !== k) {
+      toast('⛔', `That photo is from ${when}, not ${k}.`);
+      return;
+    }
+    const before = snapshot();
+    const blob = await compress(file);
+    await Photos.put(`${k}:${kind}`, blob);
+    day(k, true).proof[kind] = Date.now();
+    save();
+    closeModal();
+    toast('📸', 'Proof saved');
+    if (!sheet.classList.contains('hidden')) renderSheet();
+    render();
+    celebrate(before);
+  }
+
+  // ---------- STREAKS ----------
+  function renderStreaks() {
+    const bs = badgeState(), s = bs.s, t = bs.t, lv = levelOf(t.xp);
+    const pct = (t.xp - lv.from) / (lv.to - lv.from) * 100;
+    const g = S.settings.graceDays;
+    const sc = (key, ico, lbl, unit) => `<div class="streak"><div class="lbl">${ico} ${lbl}</div>
+      <div class="big">${s[key].cur}<small>${unit}</small></div><div class="muted tiny" style="margin-top:6px">Best ${s[key].best}</div></div>`;
+
+    // month calendar
+    const now = dateOf(todayKey());
+    const y = ui.calY ?? now.getFullYear(), m = ui.calM ?? now.getMonth();
+    const first = new Date(y, m, 1), lead = (first.getDay() + 6) % 7, nd = new Date(y, m + 1, 0).getDate();
+    const graceSet = new Set(s.perfect.graceDays);
+    let cal = '';
+    for (let i = 0; i < lead; i++) cal += '<div class="c empty"></div>';
+    for (let dd = 1; dd <= nd; dd++) {
+      const k = keyOf(new Date(y, m, dd)), st = dayStatus(k);
+      const future = k > todayKey();
+      const cls = future ? '' : st.full ? 'full' : st.count >= 2 ? 'p2' : st.count ? 'p1' : '';
+      cal += `<button class="c ${cls} ${k === todayKey() ? 'today' : ''}" data-act="cal-day" data-k="${k}" ${future ? 'disabled' : ''}>${graceSet.has(k) ? '💤' : dd}</button>`;
+    }
+
+    return `
+      <div class="top"><div><div class="sub">Rewards</div><h1>Streaks</h1></div>
+        <button class="btn sm primary" data-act="share">↗ Share</button></div>
+      <div class="card lvl-card">
+        <div class="row"><div class="lvl-num">${lv.lv}</div>
+          <div class="grow"><div class="bold" style="font-size:18px">${lv.title}</div><div class="muted small">${t.xp} XP · ${lv.to - t.xp} XP to level ${lv.lv + 1}</div></div>
+          <div style="font-size:34px">🏅</div></div>
+        <div class="xpbar"><i style="width:${pct}%"></i></div>
+        <div class="muted tiny" style="margin-top:8px">+60 workout · +30 cardio · +20 protein · +40 perfect day</div>
+      </div>
+      <div class="streak-grid">
+        <div class="streak main"><div class="lbl"><span class="flame">🔥</span> Perfect-day streak</div>
+          <div class="big">${s.perfect.cur}<small>day${s.perfect.cur === 1 ? '' : 's'}</small></div>
+          <div class="muted small" style="margin-top:6px">Best ${s.perfect.best} · Rest days used this week: ${s.perfect.usedThisWeek}/${g}</div></div>
+        ${sc('lift', '🏋️', 'Workouts', 'in a row')}
+        ${sc('cardio', '🏃', 'Cardio', s.cardio.cur === 1 ? 'day' : 'days')}
+        ${sc('protein', '🥤', 'Protein', s.protein.cur === 1 ? 'day' : 'days')}
+        <div class="streak"><div class="lbl">📊 Totals</div>
+          <div class="small" style="margin-top:8px;line-height:1.6">${t.workouts} workouts<br>${Math.round(t.cal).toLocaleString()} kcal<br>${Math.round(t.volume).toLocaleString()} kg lifted</div></div>
+      </div>
+      <div class="muted tiny" style="margin:8px 4px">💤 = a missed day covered by your ${g} free rest day${g === 1 ? '' : 's'} per week (Mon–Sun). Streak keeps going.</div>
+      <div class="h2"><span>${MONTHS[m]} ${y}</span><span class="row" style="gap:6px">
+        <button class="btn sm" data-act="cal-nav" data-v="-1">‹</button><button class="btn sm" data-act="cal-nav" data-v="1">›</button></span></div>
+      <div class="card">
+        <div class="cal-head">${'MTWTFSS'.split('').map((x) => `<div>${x}</div>`).join('')}</div>
+        <div class="cal" style="margin-top:6px">${cal}</div>
+      </div>
+      <div class="h2"><span>Badges</span><span>${bs.list.filter((b) => b.got).length}/${bs.list.length}</span></div>
+      <div class="badges">${bs.list.map((b) => `<div class="badge ${b.got ? 'got' : 'locked'}">
+        <div class="ico">${b.ico}</div><div class="nm">${b.nm}</div><div class="ds">${b.ds}</div>
+        ${b.got ? '' : `<div class="prog"><i style="width:${Math.min(100, b.val / b.need * 100)}%"></i></div>`}</div>`).join('')}</div>`;
+  }
+
+  // ---------- SHARE ----------
+  async function makeShareCard(withPhoto) {
+    const bs = badgeState(), s = bs.s, t = bs.t, lv = levelOf(t.xp);
+    const W = 1080, H = 1350, cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    const c = cv.getContext('2d');
+    const g = c.createLinearGradient(0, 0, W, H);
+    g.addColorStop(0, '#1d1530'); g.addColorStop(.5, '#0b0b12'); g.addColorStop(1, '#2a1406');
+    c.fillStyle = g; c.fillRect(0, 0, W, H);
+    const font = (w, sz) => `${w} ${sz}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+    c.fillStyle = '#ffd23f'; c.font = font(900, 44); c.fillText('LIFTSTREAK', 70, 110);
+    c.fillStyle = '#8d8da3'; c.font = font(700, 34);
+    c.fillText(`${S.profile.name ? S.profile.name + ' · ' : ''}Level ${lv.lv} ${lv.title}`, 70, 165);
+
+    let photoImg = null;
+    if (withPhoto) {
+      const k = todayKey();
+      const u = (await Photos.url(`${k}:gym`)) || (await Photos.url(`${k}:protein`));
+      if (u) photoImg = await new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = u; });
+    }
+    if (photoImg) {
+      const x = 640, y = 220, w = 370, h = 460;
+      c.save(); roundRect(c, x, y, w, h, 36); c.clip();
+      const sc = Math.max(w / photoImg.width, h / photoImg.height);
+      c.drawImage(photoImg, x + (w - photoImg.width * sc) / 2, y + (h - photoImg.height * sc) / 2, photoImg.width * sc, photoImg.height * sc);
+      c.restore();
+      c.strokeStyle = '#ffd23f'; c.lineWidth = 6; roundRect(c, x, y, w, h, 36); c.stroke();
+    }
+    c.font = font(400, 150); c.fillText('🔥', 60, 400);
+    c.fillStyle = '#ffffff'; c.font = font(900, 230); c.fillText(String(s.perfect.cur), 230, 420);
+    c.fillStyle = '#f4f4f8'; c.font = font(800, 52); c.fillText('day streak', 75, 500);
+    c.fillStyle = '#8d8da3'; c.font = font(700, 34); c.fillText(`Best: ${s.perfect.best} day${s.perfect.best === 1 ? '' : 's'}`, 75, 560);
+
+    const boxes = [['🏋️', s.lift.cur, 'workouts in a row', '#4f8cff'], ['🏃', s.cardio.cur, 'cardio days', '#ff6b3d'], ['🥤', s.protein.cur, 'protein days', '#39d98a']];
+    boxes.forEach((b, i) => {
+      const x = 70 + i * 320, y = 720;
+      c.fillStyle = '#ffffff12'; roundRect(c, x, y, 300, 220, 32); c.fill();
+      c.fillStyle = b[3]; c.fillRect(x + 30, y + 30, 60, 8);
+      c.font = font(400, 56); c.fillText(b[0], x + 30, y + 110);
+      c.fillStyle = '#fff'; c.font = font(900, 72); c.fillText(String(b[1]), x + 120, y + 112);
+      c.fillStyle = '#8d8da3'; c.font = font(700, 28); c.fillText(b[2], x + 30, y + 180);
+    });
+    // last 28 days
+    c.fillStyle = '#8d8da3'; c.font = font(800, 28); c.fillText('LAST 4 WEEKS', 70, 1010);
+    for (let i = 0; i < 28; i++) {
+      const k = addDays(todayKey(), i - 27), st = dayStatus(k);
+      const x = 70 + (i % 14) * 68, y = 1040 + Math.floor(i / 14) * 68;
+      c.fillStyle = st.full ? '#ffd23f' : st.count >= 2 ? '#ffd23f77' : st.count ? '#ffd23f33' : '#ffffff14';
+      roundRect(c, x, y, 56, 56, 14); c.fill();
+    }
+    c.fillStyle = '#f4f4f8'; c.font = font(800, 34);
+    c.fillText(`🏅 ${bs.list.filter((b) => b.got).length} badges · ${t.workouts} workout${t.workouts === 1 ? '' : 's'} · ${Math.round(t.volume).toLocaleString()} kg`, 70, 1260);
+    return new Promise((res) => cv.toBlob(res, 'image/png'));
+  }
+  function roundRect(c, x, y, w, h, r) {
+    c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r);
+    c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath();
+  }
+  async function openShare(withPhoto) {
+    const blob = await makeShareCard(!!withPhoto);
+    const url = URL.createObjectURL(blob);
+    ui.shareBlob = blob;
+    const s = allStreaks();
+    ui.shareText = `🔥 ${s.perfect.cur}-day streak on LiftStreak! 🏋️ ${s.lift.cur} workouts in a row · 🏃 ${s.cardio.cur} cardio days · 🥤 ${s.protein.cur} protein days`;
+    showModal(`<h3>Share your streak</h3>
+      <img class="share-img" src="${url}" alt="Streak card">
+      <label class="row small" style="margin-bottom:12px"><input type="checkbox" data-act="share-photo" ${withPhoto ? 'checked' : ''}> Include today's proof photo</label>
+      <button class="btn primary block" data-act="share-go">↗ Share image</button>
+      <div class="grid2" style="margin-top:8px">
+        <button class="btn" data-act="share-text">Copy text</button>
+        <a class="btn" href="${url}" download="liftstreak.png">Save image</a>
+      </div>
+      <button class="btn block" data-act="close-modal" style="margin-top:8px">Close</button>`);
+  }
+
+  // ---------- PLAN ----------
+  const COLORS = ['#2f7cf6', '#1fae4b', '#8b4cf6', '#ff6b3d', '#e83e8c', '#00b8d4', '#ffb300', '#ff4d6a'];
+  function renderPlan() {
+    if (!S.workouts[ui.planWo]) ui.planWo = S.order[0];
+    const w = S.workouts[ui.planWo];
+    const opts = (sel) => `<option value="">Rest</option>` + S.order.map((id) => `<option value="${id}" ${sel === id ? 'selected' : ''}>${esc(S.workouts[id].name)}</option>`).join('');
+    const sched = [1, 2, 3, 4, 5, 6, 0].map((dw) => `<div class="sched-row"><span class="bold">${DAYS[dw]}</span>
+      <select class="input" data-sched="${dw}">${opts(S.schedule[dw])}</select></div>`).join('');
+    const exs = w ? w.exercises.map((e, i) => `<div class="plan-ex">
+        <div class="thumb" data-anim="${animFor(e)}" data-color="${w.color}"></div>
+        <div class="grow"><div class="bold">${esc(e.name)}</div><div class="muted small">${e.sets} × ${e.repMin}–${e.repMax} · ${e.type}</div></div>
+        <div class="mini-btns">
+          <button data-act="ex-move" data-i="${i}" data-v="-1">↑</button><button data-act="ex-move" data-i="${i}" data-v="1">↓</button>
+          <button data-act="edit-ex" data-wo="${w.id}" data-ex="${e.id}">✎</button>
+        </div></div>`).join('') : '';
+    return `
+      <div class="top"><div><div class="sub">Programme</div><h1>Plan</h1></div></div>
+      <div class="wo-tabs">${S.order.map((id) => `<button data-act="plan-wo" data-v="${id}" style="${id === ui.planWo ? `background:${S.workouts[id].color};border-color:transparent;color:#fff` : ''}">${esc(S.workouts[id].name)}</button>`).join('')}
+        <button data-act="add-wo">＋ New</button></div>
+      ${w ? `<div class="card" style="margin-top:12px">
+        <div class="grid2">
+          <div class="field"><label>Name</label><input class="input" data-wfield="name" value="${esc(w.name)}"></div>
+          <div class="field"><label>Focus</label><input class="input" data-wfield="subtitle" value="${esc(w.subtitle || '')}"></div>
+        </div>
+        <div class="row" style="gap:8px;flex-wrap:wrap">${COLORS.map((col) => `<button data-act="wo-color" data-v="${col}" style="width:30px;height:30px;border-radius:50%;background:${col};${w.color === col ? 'outline:3px solid #fff;outline-offset:2px' : ''}"></button>`).join('')}</div>
+      </div>
+      <div class="card">${exs || '<div class="empty-state"><div class="e">🏋️</div><div class="muted">No exercises yet</div></div>'}
+        <button class="btn block" data-act="new-ex" style="margin-top:10px">＋ Add exercise</button>
+      </div>
+      <button class="btn block danger" data-act="del-wo">Delete ${esc(w.name)}</button>` : ''}
+      <div class="h2">Weekly schedule</div>
+      <div class="card">${sched}</div>
+      <div class="h2">Daily goals</div>
+      <div class="card">
+        <div class="grid2">
+          <div class="field"><label>Cardio calories</label><input class="input" inputmode="numeric" data-setting="cardioCal" value="${S.settings.cardioCal}"></div>
+          <div class="field"><label>Cardio minutes</label><input class="input" inputmode="numeric" data-setting="cardioMin" value="${S.settings.cardioMin}"></div>
+        </div>
+        <div class="grid2">
+          <div class="field"><label>Protein glasses</label><input class="input" inputmode="numeric" data-setting="proteinGlasses" value="${S.settings.proteinGlasses}"></div>
+          <div class="field"><label>Free rest days / week</label><input class="input" inputmode="numeric" data-setting="graceDays" value="${S.settings.graceDays}"></div>
+        </div>
+        <div class="grid2" style="margin:0">
+          <div class="field"><label>Rest: compound (s)</label><input class="input" inputmode="numeric" data-setting="restCompound" value="${S.settings.restCompound}"></div>
+          <div class="field"><label>Rest: isolation (s)</label><input class="input" inputmode="numeric" data-setting="restIsolation" value="${S.settings.restIsolation}"></div>
+        </div>
+      </div>`;
+  }
+  function editExercise(woId, exId) {
+    const w = S.workouts[woId];
+    const e = exId ? w.exercises.find((x) => x.id === exId) : { id: '', name: '', sets: 3, repMin: 8, repMax: 12, type: 'compound', anim: 'auto', notes: '' };
+    ui.edit = { woId, exId };
+    showModal(`<h3>${exId ? 'Edit exercise' : 'New exercise'}</h3>
+      <div class="ex-big" id="ed-prev" style="margin-bottom:12px"></div>
+      <div class="field" style="margin-bottom:10px"><label>Name</label><input class="input" id="ed-name" value="${esc(e.name)}" placeholder="e.g. Cable Crossover"></div>
+      <div class="grid3">
+        <div class="field"><label>Sets</label><input class="input" id="ed-sets" inputmode="numeric" value="${e.sets}"></div>
+        <div class="field"><label>Reps min</label><input class="input" id="ed-min" inputmode="numeric" value="${e.repMin}"></div>
+        <div class="field"><label>Reps max</label><input class="input" id="ed-max" inputmode="numeric" value="${e.repMax}"></div>
+      </div>
+      <div class="grid2">
+        <div class="field"><label>Type (rest timer)</label><select class="input" id="ed-type">
+          <option value="compound" ${e.type === 'compound' ? 'selected' : ''}>Compound</option>
+          <option value="isolation" ${e.type === 'isolation' ? 'selected' : ''}>Isolation</option></select></div>
+        <div class="field"><label>Animation</label><select class="input" id="ed-anim">
+          <option value="auto">Auto (from name)</option>
+          ${ExAnim.patterns.map((p) => `<option value="${p.id}" ${e.anim === p.id ? 'selected' : ''}>${p.label}</option>`).join('')}</select></div>
+      </div>
+      <div class="field" style="margin-bottom:12px"><label>Notes / cues</label><input class="input" id="ed-notes" value="${esc(e.notes || '')}" placeholder="Seat height 4, slow negatives"></div>
+      <button class="btn primary block" data-act="save-ex">Save</button>
+      ${exId ? '<button class="btn block danger" data-act="del-ex" style="margin-top:8px">Delete exercise</button>' : ''}
+      <button class="btn block" data-act="close-modal" style="margin-top:8px">Cancel</button>`);
+    const prev = () => {
+      const box = $('#ed-prev'); box.innerHTML = '';
+      const a = $('#ed-anim').value;
+      box.appendChild(ExAnim.create(a === 'auto' ? ExAnim.guessPattern($('#ed-name').value) : a, w.color));
+    };
+    prev();
+    $('#ed-anim').onchange = prev;
+    $('#ed-name').oninput = () => { if ($('#ed-anim').value === 'auto') prev(); };
+  }
+  function saveExercise() {
+    const { woId, exId } = ui.edit, w = S.workouts[woId];
+    const name = $('#ed-name').value.trim();
+    if (!name) return toast('✏️', 'Give the exercise a name');
+    const vals = {
+      name, sets: Math.max(1, Math.min(10, parseInt($('#ed-sets').value) || 1)),
+      repMin: Math.max(1, parseInt($('#ed-min').value) || 1), repMax: Math.max(1, parseInt($('#ed-max').value) || 1),
+      type: $('#ed-type').value, anim: $('#ed-anim').value, notes: $('#ed-notes').value.trim()
+    };
+    if (vals.repMax < vals.repMin) [vals.repMin, vals.repMax] = [vals.repMax, vals.repMin];
+    if (exId) Object.assign(w.exercises.find((x) => x.id === exId), vals);
+    else w.exercises.push(Object.assign({ id: uid() }, vals));
+    save(); closeModal(); rerenderAll();
+  }
+
+  // ---------- SETTINGS ----------
+  function renderSettings() {
+    const standalone = window.navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+    return `
+      <div class="top"><div><div class="sub">Settings</div><h1>More</h1></div></div>
+      <div class="card">
+        <div class="field" style="margin-bottom:10px"><label>Your name (shown on share cards)</label><input class="input" data-profile="name" value="${esc(S.profile.name)}" placeholder="Name"></div>
+        <div class="field"><label>Weight unit</label><div class="chips" style="margin-top:0">
+          ${['kg', 'lb'].map((u) => `<button class="chip ${S.settings.unit === u ? 'on' : ''}" data-act="unit" data-v="${u}">${u}</button>`).join('')}</div></div>
+      </div>
+      <div class="card">
+        <div class="row"><div class="grow"><div class="bold">Require photo proof</div><div class="muted small">Gym photo for lifting, shake photo for protein</div></div>
+          <button class="check ${S.settings.requireProof ? 'on' : ''}" data-act="toggle-proof">${CHECK_SVG}</button></div>
+      </div>
+      ${standalone ? '' : `<div class="h2">Add to iPhone home screen</div>
+      <div class="card small" style="line-height:1.6">1. Open this page in <b>Safari</b><br>2. Tap the <b>Share</b> button (square with arrow)<br>3. Tap <b>Add to Home Screen</b> → <b>Add</b><br>
+      <span class="muted">Data saved in the home-screen app is separate from Safari, so start logging from the app icon.</span></div>`}
+      <div class="h2">Backup</div>
+      <div class="card">
+        <div class="muted small" style="margin-bottom:10px">Your data lives only on this phone. Export a backup now and then (photos included).</div>
+        <div class="grid2" style="margin:0">
+          <button class="btn" data-act="export">⬇ Export</button>
+          <label class="btn">⬆ Import<input type="file" accept="application/json,.json" hidden id="import-file"></label>
+        </div>
+      </div>
+      <div class="h2">Danger zone</div>
+      <button class="btn block danger" data-act="reset-plan">Reset plan to the original programme</button>
+      <button class="btn block danger" data-act="reset-all" style="margin-top:8px">Erase all data</button>
+      <p class="muted tiny" style="text-align:center;margin-top:20px">LiftStreak · works offline</p>`;
+  }
+  async function exportData() {
+    const photos = {};
+    for (const k of await Photos.keys()) {
+      const b = await Photos.get(k);
+      photos[k] = await new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(b); });
+    }
+    const blob = new Blob([JSON.stringify({ app: 'liftstreak', state: S, photos })], { type: 'application/json' });
+    const file = new File([blob], `liftstreak-backup-${todayKey()}.json`, { type: 'application/json' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: 'LiftStreak backup' }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; a.click();
+  }
+  async function importData(file) {
+    try {
+      const data = JSON.parse(await file.text());
+      if (!data.state || !data.state.workouts) throw new Error('bad file');
+      if (!confirm('Replace everything on this phone with this backup?')) return;
+      S = data.state; save();
+      for (const k in data.photos || {}) {
+        const blob = await (await fetch(data.photos[k])).blob();
+        await Photos.put(k, blob);
+      }
+      S = load();
+      toast('✅', 'Backup restored'); render();
+    } catch (e) { toast('⛔', 'That file is not a LiftStreak backup'); }
+  }
+
+  // ---------- modal ----------
+  const modal = $('#modal');
+  function showModal(html) {
+    modal.innerHTML = `<div class="modal-box">${html}</div>`;
+    modal.classList.remove('hidden');
+    mountPhotos(modal);
+  }
+  function closeModal() { modal.classList.add('hidden'); modal.innerHTML = ''; }
+  function rerenderAll() { render(); if (!sheet.classList.contains('hidden')) renderSheet(); }
+
+  // ---------- events ----------
+  $('#tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setTab(b.dataset.tab); });
+  modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
+
+  document.addEventListener('click', async (ev) => {
+    const t = ev.target.closest('[data-act]');
+    if (!t) return;
+    const a = t.dataset.act, k = ui.date;
+    const before = snapshot();
+    switch (a) {
+      case 'goto': setTab(t.dataset.tab); break;
+      case 'pick-date': ui.date = t.dataset.k; ui.open = null; render(); break;
+      case 'open-workout': if (!ev.target.closest('[data-act="set-wo"]')) openWorkout(); break;
+      case 'set-wo': {
+        ev.stopPropagation();
+        const d = day(k, true), v = t.dataset.v;
+        const sched = S.schedule[dateOf(k).getDay()] || 'rest';
+        if (v === sched) delete d.wo; else d.wo = v;
+        d.finished = false; ui.open = null;
+        save(); render(); celebrate(before); break;
+      }
+      case 'cardio-type': ui.cardioType = t.dataset.v; $$('[data-act="cardio-type"]').forEach((c) => c.classList.toggle('on', c === t)); break;
+      case 'add-cardio': {
+        const min = num($('#c-min').value), cal = num($('#c-cal').value);
+        if (!min && !cal) { toast('🏃', 'Enter minutes and calories'); break; }
+        day(k, true).cardio.push({ id: uid(), type: ui.cardioType, min, cal });
+        save(); render(); celebrate(before); break;
+      }
+      case 'del-cardio': { const d = day(k); d.cardio = d.cardio.filter((c) => c.id !== t.dataset.id); save(); render(); break; }
+      case 'protein-add': {
+        const d = day(k, true); d.protein = (d.protein || 0) + 1; save(); render();
+        if (S.settings.requireProof && !d.proof.protein) toast('📸', 'Add a photo of your shake to tick it off');
+        celebrate(before); break;
+      }
+      case 'protein-sub': { const d = day(k, true); d.protein = Math.max(0, (d.protein || 0) - 1); save(); render(); break; }
+      case 'proof': openProof(t.dataset.kind); break;
+      case 'del-proof': {
+        if (!confirm('Remove this photo? The tick will be undone.')) break;
+        await Photos.del(`${k}:${t.dataset.kind}`); delete day(k, true).proof[t.dataset.kind]; save(); closeModal(); rerenderAll(); break;
+      }
+      case 'close-modal': closeModal(); break;
+      case 'close-sheet': closeSheet(); break;
+      case 'goto-plan': ui.planWo = plannedWo(k); sheet.classList.add('hidden'); stopTimer(); setTab('plan'); break;
+      case 'toggle-ex': {
+        if (ev.target.closest('[data-act="tick-ex"]')) break;
+        const prev = ui.open; ui.open = ui.open === t.dataset.ex ? null : t.dataset.ex;
+        if (prev && prev !== ui.open) refreshEx(prev);
+        refreshEx(t.dataset.ex); break;
+      }
+      case 'tick-set': case 'tick-ex': {
+        ev.stopPropagation();
+        const w = S.workouts[plannedWo(k)], e = w.exercises.find((x) => x.id === t.dataset.ex), d = day(k, true);
+        const log = d.log[e.id], wasDone = exDone(d, e);
+        if (a === 'tick-set') {
+          const s = log.sets[+t.dataset.i];
+          s.done = !s.done;
+          if (s.done && !s.r) s.r = e.repMax;
+          if (s.done && !exDone(d, e)) startTimer(e.type === 'compound' ? S.settings.restCompound : S.settings.restIsolation);
+        } else {
+          const all = !wasDone;
+          log.sets.forEach((s) => { s.done = all; if (all && !s.r) s.r = e.repMax; });
+        }
+        if (!exDone(d, e) && d.finished) d.finished = false;
+        afterSetChange(e, wasDone);
+        const node = $(`#ex-${e.id} .check[data-act="${a}"]${a === 'tick-set' ? `[data-i="${t.dataset.i}"]` : ''}`);
+        if (node) node.classList.add('pop');
+        break;
+      }
+      case 'add-set': case 'rm-set': {
+        const d = day(k, true), l = d.log[t.dataset.ex];
+        if (a === 'add-set') { const last = l.sets[l.sets.length - 1] || {}; l.sets.push({ w: last.w || '', r: last.r || '', done: false }); d.finished = false; }
+        else if (l.sets.length > 1) l.sets.pop();
+        save(); refreshEx(t.dataset.ex); break;
+      }
+      case 'finish': {
+        const d = day(k, true), l = liftProgress(k);
+        if (l.n < l.total && !confirm(`Only ${l.n} of ${l.total} exercises are ticked. Finish anyway?`)) break;
+        d.finished = true; save(); stopTimer(); renderSheet();
+        if (S.settings.requireProof && !d.proof.gym) { toast('📸', 'Add your gym photo to lock in the workout'); openProof('gym'); }
+        else celebrate(before);
+        break;
+      }
+      case 'unfinish': {
+        const d = day(k, true);
+        if (S.settings.requireProof && !d.proof.gym) { openProof('gym'); break; }
+        if (confirm('Mark workout as not finished?')) { d.finished = false; save(); renderSheet(); }
+        break;
+      }
+      case 'timer-add': if (ui.timer) { ui.timer.end += +t.dataset.v * 1000; } break;
+      case 'timer-stop': stopTimer(); break;
+      case 'cal-nav': {
+        const now = dateOf(todayKey());
+        let m = (ui.calM ?? now.getMonth()) + +t.dataset.v, y = ui.calY ?? now.getFullYear();
+        if (m < 0) { m = 11; y--; } if (m > 11) { m = 0; y++; }
+        ui.calM = m; ui.calY = y; render(); break;
+      }
+      case 'cal-day': ui.date = t.dataset.k; setTab('today'); break;
+      case 'share': openShare(false); break;
+      case 'share-photo': openShare(t.checked); break;
+      case 'share-go': {
+        const file = new File([ui.shareBlob], 'liftstreak.png', { type: 'image/png' });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          try { await navigator.share({ files: [file], text: ui.shareText }); } catch (e) { /* cancelled */ }
+        } else if (navigator.share) {
+          try { await navigator.share({ text: ui.shareText }); } catch (e) {}
+        } else toast('💾', 'Use "Save image" and send it to your friends');
+        break;
+      }
+      case 'share-text': try { await navigator.clipboard.writeText(ui.shareText); toast('📋', 'Copied'); } catch (e) { toast('⛔', 'Could not copy'); } break;
+      case 'plan-wo': ui.planWo = t.dataset.v; render(); break;
+      case 'add-wo': {
+        const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').filter((l) => !S.workouts[l]);
+        const id = letters[0] || uid();
+        S.workouts[id] = { id, name: `Workout ${id}`, subtitle: 'Custom', color: COLORS[S.order.length % COLORS.length], exercises: [] };
+        S.order.push(id); ui.planWo = id; save(); render(); break;
+      }
+      case 'del-wo': {
+        const w = S.workouts[ui.planWo];
+        if (!confirm(`Delete ${w.name}? Past logs are kept.`)) break;
+        delete S.workouts[ui.planWo]; S.order = S.order.filter((x) => x !== ui.planWo);
+        for (const dw in S.schedule) if (S.schedule[dw] === ui.planWo) S.schedule[dw] = null;
+        ui.planWo = S.order[0]; save(); render(); break;
+      }
+      case 'wo-color': S.workouts[ui.planWo].color = t.dataset.v; save(); render(); break;
+      case 'ex-move': {
+        const arr = S.workouts[ui.planWo].exercises, i = +t.dataset.i, j = i + +t.dataset.v;
+        if (j < 0 || j >= arr.length) break;
+        [arr[i], arr[j]] = [arr[j], arr[i]]; save(); render(); break;
+      }
+      case 'edit-ex': editExercise(t.dataset.wo, t.dataset.ex); break;
+      case 'new-ex': editExercise(ui.planWo, null); break;
+      case 'save-ex': saveExercise(); break;
+      case 'del-ex': {
+        const { woId, exId } = ui.edit;
+        if (!confirm('Delete this exercise from the plan?')) break;
+        S.workouts[woId].exercises = S.workouts[woId].exercises.filter((x) => x.id !== exId);
+        save(); closeModal(); rerenderAll(); break;
+      }
+      case 'unit': S.settings.unit = t.dataset.v; save(); render(); break;
+      case 'toggle-proof': {
+        if (S.settings.requireProof && !confirm('Turn off photo proof? Ticks will count without photos.')) break;
+        S.settings.requireProof = !S.settings.requireProof; save(); render(); celebrate(before); break;
+      }
+      case 'export': exportData(); break;
+      case 'reset-plan': {
+        if (!confirm('Replace your workouts and schedule with the original programme? Logs are kept.')) break;
+        const d = defaultState(); S.workouts = d.workouts; S.order = d.order; S.schedule = d.schedule; save(); render(); break;
+      }
+      case 'reset-all': {
+        if (!confirm('Erase ALL data, streaks and photos? This cannot be undone.')) break;
+        for (const pk of await Photos.keys()) await Photos.del(pk);
+        S = defaultState(); save(); ui.date = todayKey(); render(); break;
+      }
+    }
+  });
+
+  document.addEventListener('input', (ev) => {
+    const t = ev.target;
+    if (t.dataset.set) {
+      const d = day(ui.date, true), l = d.log[t.dataset.ex];
+      l.sets[+t.dataset.i][t.dataset.set] = t.value;
+      const e = S.workouts[plannedWo(ui.date)].exercises.find((x) => x.id === t.dataset.ex);
+      if (l.sets[+t.dataset.i].done) recordHist(e, ui.date);
+      save();
+    } else if (t.dataset.wfield) {
+      S.workouts[ui.planWo][t.dataset.wfield] = t.value; save();
+      const tab = $(`[data-act="plan-wo"][data-v="${ui.planWo}"]`); if (tab && t.dataset.wfield === 'name') tab.textContent = t.value;
+    } else if (t.dataset.profile) { S.profile[t.dataset.profile] = t.value; save(); }
+  });
+  document.addEventListener('change', (ev) => {
+    const t = ev.target;
+    if (t.dataset.proof) handleProofFile(t);
+    else if (t.id === 'import-file' && t.files[0]) importData(t.files[0]);
+    else if (t.dataset.sched !== undefined) { S.schedule[t.dataset.sched] = t.value || null; save(); }
+    else if (t.dataset.setting) {
+      const v = Math.max(t.dataset.setting === 'graceDays' ? 0 : 1, Math.round(num(t.value)));
+      S.settings[t.dataset.setting] = t.dataset.setting === 'graceDays' ? Math.min(v, 6) : v;
+      t.value = S.settings[t.dataset.setting]; save();
+    }
+  });
+
+  // keep "today" correct if the app stays open past midnight
+  let lastToday = todayKey();
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    const now = todayKey();
+    if (now !== lastToday) { if (ui.date === lastToday) ui.date = now; lastToday = now; render(); }
+  });
+
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  render();
+  // mark badges already earned (e.g. after an import) without a flood of toasts
+  if (!Object.keys(S.seenBadges).length) { badgeState().list.forEach((b) => { if (b.got) S.seenBadges[b.id] = todayKey(); }); save(); }
+
+  window.__LS = { get S() { return S; }, allStreaks, dayStatus, render }; // for debugging
+})();
