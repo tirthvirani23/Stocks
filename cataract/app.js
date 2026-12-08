@@ -1,0 +1,619 @@
+'use strict';
+/* Cataract Logs — all data stays on this device (localStorage + IndexedDB for photos). */
+
+// ---------- storage ----------
+const KEY = 'cataractLogs.v1';
+let db = loadDb();
+function loadDb() {
+  try { const d = JSON.parse(localStorage.getItem(KEY)); if (d && Array.isArray(d.patients)) return d; } catch (e) {}
+  return { patients: [], lastBackup: null };
+}
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(db)); }
+  catch (e) { alert('Could not save — phone storage may be full. Please export a backup.'); }
+}
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+
+const photoStore = {
+  _db: null,
+  open() {
+    if (this._db) return Promise.resolve(this._db);
+    return new Promise((res, rej) => {
+      const r = indexedDB.open('cataractLogsPhotos', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('photos');
+      r.onsuccess = () => { this._db = r.result; res(r.result); };
+      r.onerror = () => rej(r.error);
+    });
+  },
+  async tx(mode, fn) {
+    const d = await this.open();
+    return new Promise((res, rej) => {
+      const t = d.transaction('photos', mode); const s = t.objectStore('photos');
+      const req = fn(s); t.oncomplete = () => res(req && req.result); t.onerror = () => rej(t.error);
+    });
+  },
+  put(id, dataUrl) { return this.tx('readwrite', s => s.put(dataUrl, id)); },
+  get(id) { return this.tx('readonly', s => s.get(id)); },
+  del(id) { return this.tx('readwrite', s => s.delete(id)); },
+};
+
+// ---------- helpers ----------
+const $ = s => document.querySelector(s);
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pad = n => String(n).padStart(2, '0');
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const todayStr = () => ymd(new Date());
+const toDate = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const addDays = (s, n) => { const d = toDate(s); d.setDate(d.getDate() + n); return ymd(d); };
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+function fmtDate(s, withDay = true) {
+  if (!s) return '';
+  const d = toDate(s);
+  return d.toLocaleDateString('en-GB', withDay ? { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' } : { day: 'numeric', month: 'short', year: 'numeric' });
+}
+function fmtTime(t) {
+  if (!t) return '';
+  let [h, m] = t.split(':').map(Number); const ap = h >= 12 ? 'PM' : 'AM'; h = h % 12 || 12;
+  return `${h}:${pad(m)} ${ap}`;
+}
+function relDay(s) {
+  const diff = Math.round((toDate(s) - toDate(todayStr())) / 864e5);
+  if (diff === 0) return 'Today'; if (diff === 1) return 'Tomorrow'; if (diff === -1) return 'Yesterday';
+  return diff > 0 ? `in ${diff} days` : `${-diff} days ago`;
+}
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2200); }
+const telLink = m => 'tel:' + String(m || '').replace(/[^\d+]/g, '');
+function waLink(m) { let d = String(m || '').replace(/\D/g, ''); if (d.length === 10) d = '91' + d; return 'https://wa.me/' + d; }
+const initials = n => (n || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+const getPatient = id => db.patients.find(p => p.id === id);
+const phaseClass = ph => ph === 'Pre-op' ? 'pre' : ph === 'Post-op' ? 'post' : 'other';
+const ageSex = p => [p.age ? p.age + ' y' : '', p.sex || ''].filter(Boolean).join(' · ');
+const eyeShort = e => e === 'Right' ? 'RE' : e === 'Left' ? 'LE' : (e || '');
+
+function nextSurgery(p) {
+  const ss = (p.surgeries || []).filter(s => s.date && s.status !== 'Cancelled').sort((a, b) => a.date.localeCompare(b.date));
+  return ss.find(s => s.status !== 'Done' && s.date >= todayStr()) || ss[ss.length - 1];
+}
+function suggestPhase(p, date) {
+  const ss = (p.surgeries || []).filter(s => s.date && s.status !== 'Cancelled');
+  if (!ss.length || !date) return 'Pre-op';
+  return ss.some(s => s.date <= date) ? 'Post-op' : 'Pre-op';
+}
+
+// ---------- events for calendar ----------
+function allEvents() {
+  const ev = [];
+  for (const p of db.patients) {
+    for (const s of p.surgeries || []) if (s.date && s.status !== 'Cancelled')
+      ev.push({ date: s.date, time: s.time || '', kind: 'surgery', p, label: `Surgery · ${s.eye ? s.eye + ' eye' : ''}${s.surgeryType ? ' · ' + s.surgeryType : ''}`, status: s.status });
+    for (const v of p.visits || []) if (v.date)
+      ev.push({ date: v.date, time: v.time || '', kind: phaseClass(v.phase), p, label: `${v.phase || 'Visit'}${v.purpose ? ' · ' + v.purpose : ''}`, status: v.status });
+  }
+  return ev.sort((a, b) => (a.date + (a.time || '99')).localeCompare(b.date + (b.time || '99')));
+}
+function evRow(e, showDate) {
+  const st = e.status && !['Planned', 'Scheduled'].includes(e.status) ? ` <span class="badge ${e.status.toLowerCase()}">${esc(e.status)}</span>` : '';
+  return `<div class="ev"><div class="bar ${e.kind}"></div>
+    <div class="time">${e.time ? fmtTime(e.time) : '<span class="muted">—</span>'}</div>
+    <div class="main" onclick="go('patient/${e.p.id}')"><div class="t1">${esc(e.p.name)}${st}</div>
+      <div class="t2">${showDate ? esc(fmtDate(e.date)) + ' · ' : ''}${esc(e.label)}</div></div>
+    ${e.p.mobile ? `<a class="call" href="${telLink(e.p.mobile)}" aria-label="Call">📞</a>` : ''}</div>`;
+}
+
+// ---------- router ----------
+const state = { month: null, sel: todayStr(), filter: 'all', q: '', sort: 'recent' };
+function go(h) { location.hash = h; }
+window.addEventListener('hashchange', render);
+function render() {
+  const h = location.hash.slice(1) || 'calendar';
+  const [view, id] = h.split('/');
+  document.querySelectorAll('nav.tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === view || (view === 'patient' && a.dataset.tab === 'history')));
+  $('#backBtn').hidden = view !== 'patient';
+  $('#title').textContent = { calendar: 'Cataract Logs', new: 'New Patient', history: 'Patient History', backup: 'Backup', patient: 'Patient' }[view] || 'Cataract Logs';
+  const app = $('#app');
+  if (view === 'new') app.innerHTML = newView();
+  else if (view === 'history') app.innerHTML = historyView();
+  else if (view === 'backup') app.innerHTML = backupView();
+  else if (view === 'patient') { const p = getPatient(id); app.innerHTML = p ? patientView(p) : '<div class="card empty">Patient not found.</div>'; if (p) loadPhotos(p); }
+  else app.innerHTML = calendarView();
+  if (view === 'new') bindNewForm();
+  if (view === 'history') bindSearch();
+  window.scrollTo(0, 0);
+}
+
+// ---------- calendar ----------
+function calendarView() {
+  if (!state.month) { const d = new Date(); state.month = new Date(d.getFullYear(), d.getMonth(), 1); }
+  const m = state.month, first = new Date(m.getFullYear(), m.getMonth(), 1);
+  const start = new Date(first); start.setDate(1 - ((first.getDay() + 6) % 7)); // weeks start Monday
+  const events = allEvents(); const byDay = {};
+  events.forEach(e => (byDay[e.date] = byDay[e.date] || []).push(e));
+  const t = todayStr();
+  let cells = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `<div class="dow">${d}</div>`).join('');
+  for (let i = 0; i < 42; i++) {
+    const d = new Date(start); d.setDate(start.getDate() + i); const s = ymd(d);
+    if (i >= 35 && d.getMonth() !== m.getMonth()) break;
+    const list = byDay[s] || [];
+    const chips = list.slice(0, 3).map(e => `<div class="chip ${e.kind}">${esc((e.p.name || '').split(' ')[0])}</div>`).join('');
+    cells += `<div class="day ${d.getMonth() !== m.getMonth() ? 'out' : ''} ${s === t ? 'today' : ''} ${s === state.sel ? 'sel' : ''}" onclick="selDay('${s}')">
+      <div class="n">${d.getDate()}</div>${chips}${list.length > 3 ? `<div class="more">+${list.length - 3} more</div>` : ''}</div>`;
+  }
+  const selList = byDay[state.sel] || [];
+  const upcoming = events.filter(e => e.date > t && e.date <= addDays(t, 14));
+  const sCount = selList.filter(e => e.kind === 'surgery').length;
+  return `${backupBanner()}
+  <div class="card">
+    <div class="calhead"><button onclick="moveMonth(-1)">‹</button><h2>${MONTHS[m.getMonth()]} ${m.getFullYear()}</h2>
+      <button class="today" onclick="goToday()">Today</button><button onclick="moveMonth(1)">›</button></div>
+    <div class="grid">${cells}</div>
+    <div class="legend"><span><i style="background:var(--surgery)"></i>Surgery</span><span><i style="background:var(--pre)"></i>Pre-op visit</span><span><i style="background:var(--post)"></i>Post-op visit</span><span><i style="background:var(--other)"></i>Other visit</span></div>
+  </div>
+  <div class="card"><h2>${esc(fmtDate(state.sel))} <span class="sp"></span><span class="muted small">${esc(relDay(state.sel))}</span></h2>
+    ${selList.length ? `<div class="muted small" style="margin-bottom:4px">${sCount} surgery · ${selList.length - sCount} visit${selList.length - sCount === 1 ? '' : 's'}</div>` + selList.map(e => evRow(e)).join('') : '<div class="empty">Nothing scheduled on this day.</div>'}
+  </div>
+  <div class="card"><h2>Next 14 days</h2>${upcoming.length ? upcoming.map(e => evRow(e, true)).join('') : '<div class="empty">No upcoming surgeries or visits.</div>'}</div>`;
+}
+function moveMonth(n) { state.month = new Date(state.month.getFullYear(), state.month.getMonth() + n, 1); render(); }
+function goToday() { state.month = null; state.sel = todayStr(); render(); }
+function selDay(s) { state.sel = s; const d = toDate(s); if (d.getMonth() !== state.month.getMonth()) state.month = new Date(d.getFullYear(), d.getMonth(), 1); render(); }
+
+// ---------- form field builders ----------
+const opt = (vals, cur) => vals.map(v => `<option ${v === cur ? 'selected' : ''}>${esc(v)}</option>`).join('');
+function seg(name, vals, cur) {
+  return `<div class="seg" data-seg="${name}">${vals.map(v => `<label><input type="radio" name="${name}" value="${esc(v)}" ${v === cur ? 'checked' : ''}><span>${esc(v)}</span></label>`).join('')}</div>`;
+}
+function patientFields(p = {}) {
+  return `<label class="f"><span>Patient name *</span><input name="name" required autocomplete="off" value="${esc(p.name)}" placeholder="Full name"></label>
+  <div class="row"><label class="f" style="flex:0 0 90px"><span>Age</span><input name="age" inputmode="numeric" value="${esc(p.age)}" placeholder="Yrs"></label>
+    <label class="f"><span>Sex</span>${seg('sex', ['Male', 'Female', 'Other'], p.sex)}</label></div>
+  <label class="f"><span>Mobile number</span><input name="mobile" type="tel" inputmode="tel" value="${esc(p.mobile)}" placeholder="10-digit mobile"></label>`;
+}
+function surgeryFields(s = {}) {
+  return `<label class="f"><span>Eye</span>${seg('eye', ['Right', 'Left'], s.eye)}</label>
+  <label class="f"><span>Type of cataract</span><input name="cataractType" list="dl-cataract" value="${esc(s.cataractType)}" placeholder="Choose or type"></label>
+  <label class="f"><span>Type of surgery</span><input name="surgeryType" list="dl-surgery" value="${esc(s.surgeryType)}" placeholder="Choose or type"></label>
+  <div class="row"><label class="f" style="flex:2"><span>IOL type (optional)</span><input name="iol" list="dl-iol" value="${esc(s.iol)}" placeholder="Optional"></label>
+    <label class="f"><span>IOL power</span><input name="iolPower" value="${esc(s.iolPower)}" placeholder="e.g. +21.5 D"></label></div>
+  <div class="row"><label class="f"><span>Expected surgery date</span><input type="date" name="date" value="${esc(s.date)}"></label>
+    <label class="f"><span>Time</span><input type="time" name="time" value="${esc(s.time)}"></label></div>
+  <label class="f"><span>Surgery status</span><select name="status">${opt(['Planned', 'Done', 'Postponed', 'Cancelled'], s.status || 'Planned')}</select></label>`;
+}
+function visitFields(v = {}, prefix = '') {
+  return `<div class="row"><label class="f"><span>Visit date</span><input type="date" name="${prefix}date" value="${esc(v.date)}"></label>
+    <label class="f"><span>Called at (time)</span><input type="time" name="${prefix}time" value="${esc(v.time)}"></label></div>
+  <label class="f"><span>Visit is</span>${seg(prefix + 'phase', ['Pre-op', 'Post-op', 'Other'], v.phase || 'Pre-op')}</label>
+  <label class="f"><span>Visit is for</span><input name="${prefix}purpose" list="dl-purpose" value="${esc(v.purpose)}" placeholder="e.g. Biometry, Post-op Day 1"></label>
+  ${prefix ? '' : `<label class="f"><span>Status</span><select name="status">${opt(['Scheduled', 'Done', 'Missed'], v.status || 'Scheduled')}</select></label>
+  <label class="f"><span>Notes</span><textarea name="notes" placeholder="Optional">${esc(v.notes)}</textarea></label>`}`;
+}
+const fd = form => { const o = {}; new FormData(form).forEach((v, k) => o[k] = String(v).trim()); return o; };
+const pick = (o, keys, pre = '') => Object.fromEntries(keys.map(k => [k, o[pre + k] || '']));
+const S_KEYS = ['eye', 'cataractType', 'surgeryType', 'iol', 'iolPower', 'date', 'time', 'status'];
+const V_KEYS = ['date', 'time', 'phase', 'purpose', 'status', 'notes'];
+
+// ---------- new patient ----------
+let pendingPhoto = null; // dataURL of scanned page for the new patient
+function newView() {
+  pendingPhoto = null;
+  return `<form id="newForm" novalidate>
+  <div class="card scan"><h2>📷 Fill from a photo</h2>
+    <div class="muted small" style="margin-bottom:10px">Take a photo of the OPD card / referral / notes page. The details found will be filled in below for you to check.</div>
+    <div class="btns"><label class="btn"><input type="file" accept="image/*" capture="environment" hidden onchange="scanFile(this)">📸 Take photo</label>
+      <label class="btn ghost"><input type="file" accept="image/*" hidden onchange="scanFile(this)">🖼️ Upload photo</label></div>
+    <div id="scanOut"></div>
+  </div>
+  <div class="card"><h2>👤 Patient details</h2>${patientFields()}</div>
+  <div class="card"><h2>👁️ Cataract details</h2>${surgeryFields()}</div>
+  <div class="card"><h2>🗓️ Next visit <span class="muted small">(optional)</span></h2>${visitFields({}, 'v_')}</div>
+  <div class="card"><label class="f" style="margin:0"><span>Notes</span><textarea name="notes" placeholder="History, comorbidities, anything else"></textarea></label></div>
+  <button class="btn block">Save patient</button>
+  </form>`;
+}
+function bindNewForm() {
+  const f = $('#newForm');
+  f.v_date.addEventListener('change', () => {
+    const sd = f.date.value, vd = f.v_date.value;
+    if (sd && vd) setRadio(f, 'v_phase', vd < sd ? 'Pre-op' : 'Post-op');
+  });
+  f.addEventListener('submit', async e => {
+    e.preventDefault();
+    const o = fd(f);
+    if (!o.name) { toast('Please enter the patient name'); f.name.focus(); return; }
+    const p = { id: uid(), name: o.name, age: o.age, sex: o.sex || '', mobile: o.mobile, notes: o.notes, surgeries: [], visits: [], photos: [], createdAt: new Date().toISOString() };
+    const s = pick(o, S_KEYS);
+    if (s.eye || s.cataractType || s.surgeryType || s.iol || s.date) p.surgeries.push({ id: uid(), ...s, status: s.status || 'Planned' });
+    if (o.v_date || o.v_purpose) p.visits.push({ id: uid(), date: o.v_date, time: o.v_time, phase: o.v_phase || 'Pre-op', purpose: o.v_purpose, status: 'Scheduled', notes: '' });
+    if (pendingPhoto) { const pid = uid(); await photoStore.put(pid, pendingPhoto).catch(() => {}); p.photos.push(pid); }
+    p.updatedAt = new Date().toISOString();
+    db.patients.push(p); save(); toast('Patient saved');
+    go('patient/' + p.id);
+  });
+}
+function setRadio(form, name, val) { const r = form.querySelector(`input[name="${name}"][value="${val}"]`); if (r) r.checked = true; }
+
+// ---------- history ----------
+function historyView() {
+  return `<div class="card">
+    <input id="q" type="search" placeholder="🔍 Search name or mobile" value="${esc(state.q)}" autocomplete="off">
+    <div class="filters">${[['all', 'All'], ['awaiting', 'Awaiting surgery'], ['operated', 'Operated'], ['visits', 'Upcoming visit']].map(([k, l]) => `<button class="${state.filter === k ? 'on' : ''}" onclick="setFilter('${k}')">${l}</button>`).join('')}</div>
+    <div class="row" style="margin-top:8px;align-items:center"><span class="muted small" id="count" style="flex:1"></span>
+      <select style="flex:0 0 auto;width:auto;font-size:14px;padding:6px 28px 6px 10px" onchange="state.sort=this.value;listPatients()">${[['recent', 'Recently added'], ['surgery', 'Surgery date'], ['name', 'Name A–Z']].map(([k, l]) => `<option value="${k}" ${state.sort === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+  </div><div class="card" id="plist"></div>`;
+}
+function bindSearch() { $('#q').addEventListener('input', e => { state.q = e.target.value; listPatients(); }); listPatients(); }
+function setFilter(k) { state.filter = k; render(); }
+function listPatients() {
+  const q = state.q.toLowerCase().trim(), qd = q.replace(/\D/g, ''), t = todayStr();
+  let list = db.patients.filter(p => !q || (p.name || '').toLowerCase().includes(q) || (qd && String(p.mobile || '').replace(/\D/g, '').includes(qd)));
+  if (state.filter === 'awaiting') list = list.filter(p => (p.surgeries || []).some(s => !['Done', 'Cancelled'].includes(s.status)));
+  if (state.filter === 'operated') list = list.filter(p => (p.surgeries || []).some(s => s.status === 'Done'));
+  if (state.filter === 'visits') list = list.filter(p => (p.visits || []).some(v => v.date >= t && v.status === 'Scheduled'));
+  const sDate = p => (nextSurgery(p) || {}).date || '9999';
+  list.sort(state.sort === 'name' ? (a, b) => a.name.localeCompare(b.name) : state.sort === 'surgery' ? (a, b) => sDate(a).localeCompare(sDate(b)) : (a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  $('#count').textContent = `${list.length} patient${list.length === 1 ? '' : 's'}`;
+  $('#plist').innerHTML = list.length ? list.map(p => {
+    const s = nextSurgery(p) || (p.surgeries || [])[0];
+    const sTxt = s ? `${eyeShort(s.eye)} ${s.surgeryType || 'surgery'}${s.date ? ' · ' + fmtDate(s.date, false) : ' · date not fixed'}` : 'No surgery logged';
+    return `<div class="pt" onclick="go('patient/${p.id}')"><div class="avatar">${esc(initials(p.name))}</div>
+      <div class="main"><div class="t1">${esc(p.name)} <span class="muted small">${esc(ageSex(p))}</span></div>
+      <div class="t2">${esc(p.mobile || 'No mobile')}</div><div class="t2">${esc(sTxt)} ${s ? `<span class="badge ${(s.status || 'planned').toLowerCase()}">${esc(s.status || 'Planned')}</span>` : ''}</div></div>
+      <div class="chev">›</div></div>`;
+  }).join('') : `<div class="empty">${db.patients.length ? 'No patients match.' : 'No patients yet.<br><br><a class="btn" href="#new">➕ Add first patient</a>'}</div>`;
+}
+
+// ---------- patient detail ----------
+function patientView(p) {
+  const ss = (p.surgeries || []).slice().sort((a, b) => (a.date || '9').localeCompare(b.date || '9'));
+  const vs = (p.visits || []).slice().sort((a, b) => ((a.date || '9') + a.time).localeCompare((b.date || '9') + b.time));
+  return `<div class="card">
+    <div style="display:flex;gap:12px;align-items:center"><div class="avatar" style="width:52px;height:52px;font-size:19px">${esc(initials(p.name))}</div>
+      <div style="flex:1;min-width:0"><div style="font-size:19px;font-weight:700">${esc(p.name)}</div><div class="muted">${esc(ageSex(p) || '—')}</div></div>
+      <button class="btn light sm" onclick="editPatient('${p.id}')">✏️ Edit</button></div>
+    <div style="margin-top:12px;font-size:17px;font-weight:600">${p.mobile ? esc(p.mobile) : '<span class="muted">No mobile number</span>'}</div>
+    ${p.mobile ? `<div class="btns" style="margin-top:8px"><a class="btn" style="flex:1" href="${telLink(p.mobile)}">📞 Call</a><a class="btn ghost" style="flex:1" href="${waLink(p.mobile)}" target="_blank" rel="noopener">💬 WhatsApp</a></div>` : ''}
+    ${p.notes ? `<div style="margin-top:12px;white-space:pre-wrap" class="small"><b>Notes:</b> ${esc(p.notes)}</div>` : ''}
+  </div>
+  <div class="card"><h2>👁️ Cataract & surgery <span class="sp"></span><button class="btn ghost sm" onclick="editSurgery('${p.id}')">＋ Add eye</button></h2>
+    ${ss.length ? ss.map(s => `<div class="item"><div class="hd"><b>${esc(s.eye ? s.eye + ' eye' : 'Eye not set')}</b><span class="badge ${(s.status || 'planned').toLowerCase()}">${esc(s.status || 'Planned')}</span></div>
+      <dl class="kv"><dt>Surgery date</dt><dd>${s.date ? `<b>${esc(fmtDate(s.date))}</b>${s.time ? ' · ' + fmtTime(s.time) : ''} <span class="muted small">(${esc(relDay(s.date))})</span>` : '<span class="muted">Not fixed</span>'}</dd>
+      <dt>Cataract</dt><dd>${esc(s.cataractType || '—')}</dd><dt>Surgery</dt><dd>${esc(s.surgeryType || '—')}</dd>
+      <dt>IOL</dt><dd>${esc([s.iol, s.iolPower].filter(Boolean).join(' · ') || '—')}</dd></dl>
+      <div class="btns"><button class="btn light sm" onclick="editSurgery('${p.id}','${s.id}')">✏️ Edit</button>
+        ${s.status !== 'Done' ? `<button class="btn ghost sm" onclick="markSurgeryDone('${p.id}','${s.id}')">✓ Mark done</button>` : ''}
+        ${s.date ? `<button class="btn ghost sm" onclick="addPostOpPlan('${p.id}','${s.id}')">＋ Post-op visits</button>` : ''}
+        <button class="btn danger sm" onclick="delSurgery('${p.id}','${s.id}')">Delete</button></div></div>`).join('') : '<div class="empty">No cataract details yet.</div>'}
+  </div>
+  <div class="card"><h2>🗓️ Visits <span class="sp"></span><button class="btn ghost sm" onclick="editVisit('${p.id}')">＋ Add visit</button></h2>
+    ${vs.length ? vs.map(v => `<div class="item"><div class="hd"><span class="badge ${phaseClass(v.phase)}">${esc(v.phase || 'Visit')}</span><b>${esc(v.purpose || 'Visit')}</b><span class="badge ${(v.status || 'scheduled').toLowerCase()}">${esc(v.status || 'Scheduled')}</span></div>
+      <div>${v.date ? `<b>${esc(fmtDate(v.date))}</b> <span class="muted small">(${esc(relDay(v.date))})</span>` : '<span class="muted">No date</span>'}${v.time ? `<br>Called at <b>${fmtTime(v.time)}</b>` : ''}</div>
+      ${v.notes ? `<div class="small muted" style="margin-top:4px;white-space:pre-wrap">${esc(v.notes)}</div>` : ''}
+      <div class="btns" style="margin-top:8px"><button class="btn light sm" onclick="editVisit('${p.id}','${v.id}')">✏️ Edit</button>
+        ${v.status !== 'Done' ? `<button class="btn ghost sm" onclick="markVisit('${p.id}','${v.id}','Done')">✓ Done</button>` : ''}
+        <button class="btn danger sm" onclick="delVisit('${p.id}','${v.id}')">Delete</button></div></div>`).join('') : '<div class="empty">No visits logged.</div>'}
+  </div>
+  <div class="card"><h2>📄 Photos / documents <span class="sp"></span><label class="btn ghost sm"><input type="file" accept="image/*" hidden onchange="addPhoto('${p.id}', this)">＋ Add photo</label></h2>
+    <div class="photos" id="photos">${(p.photos || []).length ? '' : '<div class="muted small">No photos.</div>'}</div></div>
+  <div class="muted small" style="text-align:center;margin:6px 0 14px">Added ${esc(fmtDate((p.createdAt || '').slice(0, 10), false))}${p.updatedAt ? ' · Updated ' + esc(fmtDate(p.updatedAt.slice(0, 10), false)) : ''}</div>
+  <button class="btn danger block" onclick="delPatient('${p.id}')">Delete patient</button>`;
+}
+async function loadPhotos(p) {
+  const box = $('#photos'); if (!box || !(p.photos || []).length) return;
+  for (const id of p.photos) {
+    const url = await photoStore.get(id).catch(() => null); if (!url) continue;
+    const img = new Image(); img.src = url; img.onclick = () => viewPhoto(p.id, id, url); box.appendChild(img);
+  }
+}
+function viewPhoto(pid, id, url) {
+  $('#viewerImg').src = url; const v = $('#viewer'); v.showModal();
+  $('#viewerDel').onclick = async () => {
+    if (!confirm('Delete this photo?')) return;
+    const p = getPatient(pid); p.photos = p.photos.filter(x => x !== id); await photoStore.del(id).catch(() => {});
+    touch(p); v.close(); render();
+  };
+}
+async function addPhoto(pid, input) {
+  const file = input.files[0]; if (!file) return;
+  const url = await compress(file, 1600, 0.72); const id = uid();
+  await photoStore.put(id, url); const p = getPatient(pid); (p.photos = p.photos || []).push(id); touch(p); render(); toast('Photo added');
+}
+function touch(p) { p.updatedAt = new Date().toISOString(); save(); }
+
+// ---------- bottom sheet editing ----------
+let sheetSave = null;
+function openSheet(title, body, onSave, after) {
+  $('#sheetTitle').textContent = title; $('#sheetBody').innerHTML = body; sheetSave = onSave;
+  $('#sheet').showModal(); $('#sheetBody').scrollTop = 0; if (after) after($('#sheetForm'));
+}
+function closeSheet() { $('#sheet').close(); }
+$('#sheetForm').addEventListener('submit', e => { e.preventDefault(); if (sheetSave && sheetSave(fd(e.target)) !== false) { closeSheet(); render(); } });
+
+function editPatient(pid) {
+  const p = getPatient(pid);
+  openSheet('Edit patient', patientFields(p) + `<label class="f"><span>Notes</span><textarea name="notes">${esc(p.notes)}</textarea></label>`, o => {
+    if (!o.name) { toast('Name is required'); return false; }
+    Object.assign(p, { name: o.name, age: o.age, sex: o.sex || '', mobile: o.mobile, notes: o.notes }); touch(p); toast('Saved');
+  });
+}
+function editSurgery(pid, sid) {
+  const p = getPatient(pid); const s = sid ? p.surgeries.find(x => x.id === sid) : null;
+  const other = !s && p.surgeries.length === 1 ? { eye: p.surgeries[0].eye === 'Right' ? 'Left' : p.surgeries[0].eye === 'Left' ? 'Right' : '' } : {};
+  openSheet(s ? 'Edit cataract / surgery' : 'Add cataract / surgery', surgeryFields(s || other) + `<label class="f"><span>Notes</span><textarea name="notes">${esc(s && s.notes)}</textarea></label>`, o => {
+    const data = { ...pick(o, S_KEYS), notes: o.notes };
+    if (s) Object.assign(s, data); else (p.surgeries = p.surgeries || []).push({ id: uid(), ...data });
+    touch(p); toast('Saved');
+  });
+}
+function markSurgeryDone(pid, sid) {
+  const p = getPatient(pid), s = p.surgeries.find(x => x.id === sid);
+  s.status = 'Done'; if (!s.date) s.date = todayStr(); touch(p); render();
+  if (confirm('Surgery marked done. Add standard post-op visits (Day 1, Week 1, Month 1)?')) addPostOpPlan(pid, sid, true);
+}
+function addPostOpPlan(pid, sid, skipConfirm) {
+  const p = getPatient(pid), s = p.surgeries.find(x => x.id === sid);
+  if (!skipConfirm && !confirm(`Add post-op visits for ${s.eye || ''} eye on Day 1, Week 1 and Month 1 after ${fmtDate(s.date, false)}?`)) return;
+  const eye = s.eye ? ` (${eyeShort(s.eye)})` : '';
+  [[1, 'Post-op Day 1'], [7, 'Post-op Week 1'], [30, 'Post-op Month 1']].forEach(([d, label]) => {
+    const date = addDays(s.date, d);
+    if (!(p.visits || []).some(v => v.date === date && (v.purpose || '').startsWith(label)))
+      (p.visits = p.visits || []).push({ id: uid(), date, time: '', phase: 'Post-op', purpose: label + eye, status: 'Scheduled', notes: '' });
+  });
+  touch(p); render(); toast('Post-op visits added — set times by tapping Edit');
+}
+function delSurgery(pid, sid) { if (!confirm('Delete this surgery entry?')) return; const p = getPatient(pid); p.surgeries = p.surgeries.filter(x => x.id !== sid); touch(p); render(); }
+function editVisit(pid, vid) {
+  const p = getPatient(pid); const v = vid ? p.visits.find(x => x.id === vid) : null;
+  openSheet(v ? 'Edit visit' : 'Add visit', visitFields(v || {}), o => {
+    if (!o.date) { toast('Please choose the visit date'); return false; }
+    const data = pick(o, V_KEYS);
+    if (v) Object.assign(v, data); else (p.visits = p.visits || []).push({ id: uid(), ...data });
+    touch(p); toast('Visit saved');
+  }, f => { if (!v) f.date.addEventListener('change', () => setRadio(f, 'phase', suggestPhase(p, f.date.value))); });
+}
+function markVisit(pid, vid, st) { const p = getPatient(pid); p.visits.find(x => x.id === vid).status = st; touch(p); render(); }
+function delVisit(pid, vid) { if (!confirm('Delete this visit?')) return; const p = getPatient(pid); p.visits = p.visits.filter(x => x.id !== vid); touch(p); render(); }
+async function delPatient(pid) {
+  const p = getPatient(pid); if (!confirm(`Delete ${p.name} and all their records? This cannot be undone.`)) return;
+  for (const id of p.photos || []) await photoStore.del(id).catch(() => {});
+  db.patients = db.patients.filter(x => x.id !== pid); save(); toast('Patient deleted'); go('history');
+}
+
+// ---------- photo scan + OCR ----------
+function loadImage(file) {
+  return new Promise((res, rej) => { const url = URL.createObjectURL(file); const img = new Image(); img.onload = () => { URL.revokeObjectURL(url); res(img); }; img.onerror = rej; img.src = url; });
+}
+async function compress(file, max, q) {
+  const img = await loadImage(file); const k = Math.min(1, max / Math.max(img.width, img.height));
+  const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', q);
+}
+async function ocrCanvas(file) {
+  const img = await loadImage(file); const k = Math.min(1, 2000 / Math.max(img.width, img.height));
+  const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  const ctx = c.getContext('2d'); ctx.drawImage(img, 0, 0, c.width, c.height);
+  const d = ctx.getImageData(0, 0, c.width, c.height), a = d.data; // grayscale + contrast boost
+  for (let i = 0; i < a.length; i += 4) { let g = 0.299 * a[i] + 0.587 * a[i + 1] + 0.114 * a[i + 2]; g = Math.max(0, Math.min(255, (g - 128) * 1.5 + 140)); a[i] = a[i + 1] = a[i + 2] = g; }
+  ctx.putImageData(d, 0, 0); return c;
+}
+let tessLoading = null;
+function loadTesseract() {
+  if (window.Tesseract) return Promise.resolve();
+  return tessLoading = tessLoading || new Promise((res, rej) => {
+    const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+    s.onload = res; s.onerror = () => { tessLoading = null; rej(new Error('Could not load the text reader. Check internet connection (needed the first time).')); };
+    document.head.appendChild(s);
+  });
+}
+async function scanFile(input) {
+  const file = input.files[0]; input.value = ''; if (!file) return;
+  const out = $('#scanOut');
+  out.innerHTML = `<div class="small" id="scanMsg" style="margin-top:10px">Preparing photo…</div><div class="progress"><div id="scanBar"></div></div>`;
+  const msg = t => { const m = $('#scanMsg'); if (m) m.textContent = t; }, bar = v => { const b = $('#scanBar'); if (b) b.style.width = Math.round(v * 100) + '%'; };
+  try {
+    pendingPhoto = await compress(file, 1600, 0.72);
+    const canvas = await ocrCanvas(file);
+    msg('Loading text reader (first time may take a minute)…'); await loadTesseract();
+    const worker = await Tesseract.createWorker('eng', 1, {
+      logger: m => { if (m.status === 'recognizing text') { msg('Reading text…'); bar(m.progress); } else if (/load/.test(m.status)) msg('Loading text reader…'); }
+    });
+    const { data } = await worker.recognize(canvas); await worker.terminate();
+    const found = parseDetails(data.text || '');
+    const n = applyParsed(found);
+    out.innerHTML = `<div class="banner" style="margin:10px 0 0;${n ? 'background:#dcfce7;color:#166534' : ''}">${n ? `✓ Filled ${n} field${n === 1 ? '' : 's'} (highlighted in yellow). Please check them before saving.` : 'Could not find the details automatically — please type them. (Printed text works best; handwriting is often not readable.)'}</div>
+      <img class="scanimg" src="${pendingPhoto}" alt="Scanned page"><div class="muted small" style="text-align:center;margin-top:4px">This photo will be saved with the patient.</div>
+      <details><summary>Show text read from photo</summary><pre class="ocr">${esc(data.text || '(no text found)')}</pre></details>`;
+  } catch (e) {
+    out.innerHTML = `<div class="banner" style="margin-top:10px">⚠️ ${esc(e.message || e)}</div>${pendingPhoto ? `<img class="scanimg" src="${pendingPhoto}" alt=""><div class="muted small" style="text-align:center">The photo will still be saved with the patient.</div>` : ''}`;
+  }
+}
+function applyParsed(found) {
+  const f = $('#newForm'); if (!f) return 0; let n = 0;
+  for (const [k, v] of Object.entries(found)) {
+    if (!v) continue;
+    const el = f.elements[k];
+    if (!el) continue;
+    if (el instanceof RadioNodeList && !(el instanceof HTMLInputElement)) {
+      setRadio(f, k, v); const segEl = f.querySelector(`[data-seg="${k}"]`); if (segEl) segEl.classList.add('filled');
+    } else { el.value = v; el.classList.add('filled'); }
+    n++;
+  }
+  return n;
+}
+
+// Pull patient details out of free text (printed OPD cards, referral slips, notes).
+const MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12 };
+function parseDateStr(s) {
+  let m, d, mo, y;
+  if ((m = s.match(/\b(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})\b/))) { d = +m[1]; mo = +m[2]; y = +m[3]; }
+  else if ((m = s.match(/\b(\d{1,2})(?:st|nd|rd|th)?[\s\-.,]*([A-Za-z]{3,9})[\s\-.,']*(\d{2,4})\b/)) && MON[m[2].slice(0, m[2].length > 4 ? 4 : 3).toLowerCase()] ) { d = +m[1]; mo = MON[m[2].slice(0, m[2].length > 4 ? 4 : 3).toLowerCase()]; y = +m[3]; }
+  else if ((m = s.match(/\b([A-Za-z]{3,9})[\s\-.]*(\d{1,2})(?:st|nd|rd|th)?[\s,]+(\d{2,4})\b/)) && MON[m[1].slice(0, 3).toLowerCase()]) { mo = MON[m[1].slice(0, 3).toLowerCase()]; d = +m[2]; y = +m[3]; }
+  else if ((m = s.match(/\b(\d{4})-(\d{1,2})-(\d{1,2})\b/))) { y = +m[1]; mo = +m[2]; d = +m[3]; }
+  else return null;
+  if (y < 100) y += 2000;
+  if (mo > 12 && d <= 12) [d, mo] = [mo, d];
+  if (!(d >= 1 && d <= 31 && mo >= 1 && mo <= 12 && y >= 2000 && y <= 2100)) return null;
+  return `${y}-${pad(mo)}-${pad(d)}`;
+}
+function parseTimeStr(s) {
+  let m = s.match(/\b(\d{1,2})[:.](\d{2})\s*([ap])\.?\s*m\.?/i) || s.match(/\b(\d{1,2})\s*([ap])\.?\s*m\b\.?/i);
+  if (m) { let h = +m[1], mi = m[3] ? +m[2] : 0; const ap = (m[3] || m[2]).toLowerCase(); if (h === 12) h = 0; if (ap === 'p') h += 12; if (h < 24 && mi < 60) return `${pad(h)}:${pad(mi)}`; }
+  m = s.match(/\b(?:at|time)\s*[:\-]?\s*(\d{1,2})[:.](\d{2})\b/i);
+  if (m && +m[1] < 24 && +m[2] < 60) return `${pad(+m[1])}:${m[2]}`;
+  return '';
+}
+const titleCase = s => s.toLowerCase().replace(/\b[a-z]/g, c => c.toUpperCase());
+function parseDetails(raw) {
+  const text = raw.replace(/\r/g, '');
+  const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
+  const all = lines.join('\n');
+  const out = {};
+  let m;
+
+  // Name
+  for (const l of lines) {
+    m = l.match(/(?:patient'?s?\s*name|pt\.?\s*name|name\s*of\s*(?:the\s*)?patient|\bname)\s*[:.\-=]*\s*(.+)/i);
+    if (m) {
+      let n = m[1].split(/\s{2,}|\b(?:age|sex|gender|mob|mobile|ph|phone|contact|date|uhid|mrn|reg|id|ipd|opd|s\/o|d\/o|w\/o|c\/o)\b/i)[0];
+      n = n.replace(/^(mr|mrs|ms|miss|smt|shri|sri|master|baby)\.?\s+/i, '').replace(/[^A-Za-z .']/g, ' ').replace(/\s+/g, ' ').trim();
+      if (n.length >= 2) { out.name = titleCase(n); break; }
+    }
+  }
+  if (!out.name && (m = all.match(/\b(?:Mr|Mrs|Ms|Miss|Smt|Shri|Sri)\.?\s+([A-Za-z][A-Za-z.' ]{1,40})/))) out.name = titleCase(m[1].split(/\s{2,}|\d/)[0].trim());
+
+  // Age
+  m = all.match(/\bage\s*(?:\/\s*(?:sex|gender))?\s*[:.\-=]*\s*(\d{1,3})/i) || all.match(/\b(\d{1,3})\s*(?:y|yr|yrs|years?)\b\.?/i) || all.match(/\b(\d{1,2})\s*\/\s*[MF]\b/);
+  if (m && +m[1] > 0 && +m[1] < 120) out.age = m[1];
+
+  // Sex
+  m = all.match(/\b(?:sex|gender)\s*[:.\-=]*\s*(male|female|m|f)\b/i) || all.match(/\b\d{1,3}\s*(?:y|yrs?|years?)?\.?\s*[\/,|]\s*(male|female|m|f)\b/i) || all.match(/\b(male|female)\b/i);
+  if (m) out.sex = /^f/i.test(m[1]) ? 'Female' : 'Male';
+
+  // Mobile
+  const digits10 = s => { const d = s.replace(/\D/g, ''); return d.length >= 10 ? d.slice(-10) : ''; };
+  for (const l of lines) {
+    m = l.match(/(?:mob(?:ile)?|ph(?:one)?|contact|cell|tel|whatsapp)\.?\s*(?:no\.?|number|#)?\s*[:.\-=]*\s*(\+?[\d][\d\s\-]{8,16}\d)/i);
+    if (m && digits10(m[1])) { out.mobile = digits10(m[1]); break; }
+  }
+  if (!out.mobile && (m = all.match(/(?:\+?91[\s\-]?)?\b[6-9]\d{4}[\s\-]?\d{5}\b/))) out.mobile = digits10(m[0]);
+  if (!out.mobile && (m = all.match(/\b\d{10}\b/))) out.mobile = m[0];
+
+  // Eye — prefer lines that talk about the cataract/surgery
+  const reR = /\b(right\s*eye|rt\.?\s*eye|R\/E|RE|OD)\b/, reL = /\b(left\s*eye|lt\.?\s*eye|L\/E|LE|OS)\b/;
+  const reRi = /\b(right\s*eye|rt\.?\s*eye)\b/i, reLi = /\b(left\s*eye|lt\.?\s*eye)\b/i;
+  const eyeOf = l => (reR.test(l) || reRi.test(l)) && !(reL.test(l) || reLi.test(l)) ? 'Right' : (reL.test(l) || reLi.test(l)) && !(reR.test(l) || reRi.test(l)) ? 'Left' : '';
+  const keyLines = lines.filter(l => /cataract|phaco|sics|ecce|iol|surgery|operation|posted|\bsx\b|lens/i.test(l));
+  for (const l of keyLines.concat(lines)) { const e = eyeOf(l); if (e) { out.eye = e; break; } }
+
+  // Cataract type
+  const CT = [
+    [/hyper\s*mature|morgagn/i, 'Hypermature / Morgagnian'], [/brunescent|black\s*cataract/i, 'Brunescent / Black'],
+    [/traumatic/i, 'Traumatic'], [/congenital|developmental/i, 'Congenital / Developmental'], [/complicated/i, 'Complicated'],
+    [/pseudo\s*exfoliation|\bpxf\b|\bpex\b/i, 'Pseudoexfoliation (PXF)'], [/posterior\s*polar/i, 'Posterior polar'],
+    [/(?:\bns\b|nuclear)[^\n]{0,20}(?:\+|and|with)[^\n]{0,10}(?:\bpsc\b|posterior\s*sub)/i, 'Mixed (NS + PSC)'],
+    [/\bpsc\b|posterior\s*sub\s*capsular/i, 'Posterior subcapsular (PSC)'], [/cortical/i, 'Cortical'],
+    [/\bimsc\b|\bisc\b|immature/i, 'Immature senile cataract'], [/\bmsc\b|\bmature/i, 'Mature senile cataract'],
+    [/nuclear|\bns\s*(?:grade|gr\.?)?\s*[1-6iv]+\b|\bns\b/i, 'Nuclear sclerosis (NS)'],
+  ];
+  for (const [re, label] of CT) if (re.test(all)) {
+    out.cataractType = label;
+    if (label.startsWith('Nuclear') && (m = all.match(/\bns\s*(?:grade|gr\.?)?\s*([1-6]|i{1,3}|iv|v|vi)\b/i))) out.cataractType = `Nuclear sclerosis (NS) Grade ${m[1].toUpperCase()}`;
+    break;
+  }
+
+  // Surgery type
+  const ST = [[/femto|flacs/i, 'FLACS (Femto laser)'], [/phaco[^\n]{0,15}trab/i, 'Phaco + Trabeculectomy'], [/phaco/i, 'Phacoemulsification'],
+    [/\bm\.?\s*sics\b|manual\s*small\s*incision/i, 'MSICS'], [/\bsics\b|small\s*incision/i, 'SICS'], [/\becce\b|extra\s*capsular/i, 'ECCE'], [/\bicce\b|intra\s*capsular/i, 'ICCE']];
+  for (const [re, label] of ST) if (re.test(all)) { out.surgeryType = label; break; }
+
+  // IOL
+  const IT = [[/toric[^\n]{0,15}multi/i, 'Toric multifocal'], [/toric/i, 'Toric'], [/tri\s*focal/i, 'Trifocal'], [/multi\s*focal/i, 'Multifocal'], [/\bedof\b|extended\s*depth/i, 'EDOF'],
+    [/\bsfiol\b|scleral\s*fix/i, 'SFIOL (scleral fixated)'], [/\baciol\b|ac\s*iol|anterior\s*chamber\s*iol/i, 'ACIOL'], [/iris\s*claw/i, 'Iris claw'],
+    [/hydrophobic/i, 'Monofocal foldable (hydrophobic)'], [/hydrophilic/i, 'Monofocal foldable (hydrophilic)'], [/\bpmma\b|rigid/i, 'Monofocal PMMA (rigid)'],
+    [/foldable/i, 'Monofocal foldable (hydrophobic)'], [/monofocal/i, 'Monofocal foldable (hydrophobic)']];
+  for (const [re, label] of IT) if (re.test(all)) { out.iol = label; break; }
+  m = all.match(/(?:iol\s*(?:power)?|power|pciol)[^\n\d+\-]{0,12}([+\-]?\s*\d{1,2}(?:\.\d{1,2})?)\s*(?:d\b|dioptre|diopter)?/i) || all.match(/([+\-]?\d{1,2}\.\d{1,2})\s*D\b/);
+  if (m) { const v = parseFloat(m[1].replace(/\s/g, '')); if (v >= 5 && v <= 35) out.iolPower = (m[1].trim().startsWith('-') ? '' : '+') + m[1].replace(/\s/g, '').replace(/^\+/, '') + ' D'; }
+
+  // Dates: surgery vs next visit, by the words on the same line (or the line above)
+  const SURG = /surgery|operation|\bdos\b|\bsx\b|posted|planned|admission|admit|\bot\b|phaco|sics|cataract/i;
+  const VISIT = /review|follow\s*-?\s*up|f\/u|\bfu\b|next\s*visit|revisit|re-?visit|come\s*(?:on|back)|call(?:ed)?\s*(?:on|for)|appointment|appt|check\s*-?up|biometry|fitness/i;
+  const NOT = /\bdob\b|birth|reg(?:istration)?\s*date|^date\s*[:.\-]|opd\s*date|visit\s*date\s*[:.\-]/i;
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i], ctx = (lines[i - 1] || '') + ' ' + l, dt = parseDateStr(l);
+    if (!dt) continue;
+    if (!out.date && SURG.test(l) && !VISIT.test(l)) { out.date = dt; out.time = parseTimeStr(l) || out.time; }
+    else if (!out.v_date && VISIT.test(ctx) && !NOT.test(l)) {
+      out.v_date = dt; const t = parseTimeStr(l) || parseTimeStr(lines[i + 1] || ''); if (t) out.v_time = t;
+      const pm = l.match(/(?:for|purpose)\s*[:\-]?\s*([A-Za-z][A-Za-z /]{2,30})/i);
+      out.v_purpose = pm ? titleCase(pm[1].trim()) : (/biometry/i.test(ctx) ? 'Biometry / IOL calculation' : /fitness/i.test(ctx) ? 'Fitness / physician clearance' : '');
+    } else if (!out.date && SURG.test(ctx) && !NOT.test(l) && !VISIT.test(ctx)) { out.date = dt; out.time = parseTimeStr(l) || out.time; }
+  }
+  if (out.v_date) out.v_phase = out.date && out.v_date > out.date ? 'Post-op' : /post\s*-?\s*op/i.test(all) && !out.date ? 'Post-op' : 'Pre-op';
+  Object.keys(out).forEach(k => { if (!out[k]) delete out[k]; });
+  return out;
+}
+
+// ---------- backup ----------
+function backupBanner() {
+  if (!db.patients.length) return '';
+  const last = db.lastBackup ? Math.round((Date.now() - new Date(db.lastBackup)) / 864e5) : null;
+  if (last !== null && last < 7) return '';
+  return `<div class="banner">💾 ${last === null ? 'You have not made a backup yet.' : `Last backup was ${last} days ago.`} <a href="#backup">Back up now</a></div>`;
+}
+function backupView() {
+  const nS = db.patients.reduce((a, p) => a + (p.surgeries || []).length, 0), nV = db.patients.reduce((a, p) => a + (p.visits || []).length, 0);
+  return `<div class="card"><h2>📊 Summary</h2><div>${db.patients.length} patients · ${nS} surgeries · ${nV} visits</div>
+    <div class="muted small" style="margin-top:6px">Last backup: ${db.lastBackup ? esc(fmtDate(db.lastBackup.slice(0, 10))) : 'never'}</div></div>
+  <div class="card"><h2>💾 Save a backup</h2>
+    <p class="small muted" style="margin-top:0">All records are stored only on this phone. Save a backup file regularly (e.g. weekly) to Files / iCloud Drive / Google Drive or email it to yourself, so nothing is lost if the phone is changed or reset.</p>
+    <button class="btn block" onclick="exportBackup(true)">⬇️ Backup with photos</button>
+    <button class="btn ghost block" style="margin-top:8px" onclick="exportBackup(false)">⬇️ Backup without photos (smaller)</button>
+    <button class="btn light block" style="margin-top:8px" onclick="exportCsv()">📊 Export to Excel (CSV)</button></div>
+  <div class="card"><h2>♻️ Restore from backup</h2>
+    <p class="small muted" style="margin-top:0">Choose a backup file. Patients in the file are added; patients that already exist are updated.</p>
+    <label class="btn ghost block"><input type="file" accept=".json,application/json" hidden onchange="importBackup(this)">⬆️ Restore backup file</label></div>
+  <div class="card small muted"><b>Install on iPhone:</b> open this page in Safari → tap the Share button → <b>Add to Home Screen</b>. Cataract Logs then opens like an app, works offline, and keeps its data safely.</div>`;
+}
+function download(name, data, type) {
+  const blob = new Blob([data], { type }); const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+async function shareOrDownload(name, data, type) {
+  const file = new File([data], name, { type });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: name }); return true; } catch (e) { if (e.name === 'AbortError') return false; }
+  }
+  download(name, data, type); return true;
+}
+async function exportBackup(withPhotos) {
+  const data = { app: 'Cataract Logs', version: 1, exportedAt: new Date().toISOString(), patients: db.patients, photos: {} };
+  if (withPhotos) for (const p of db.patients) for (const id of p.photos || []) { const u = await photoStore.get(id).catch(() => null); if (u) data.photos[id] = u; }
+  const ok = await shareOrDownload(`cataract-logs-backup-${todayStr()}.json`, JSON.stringify(data), 'application/json');
+  if (ok) { db.lastBackup = new Date().toISOString(); save(); toast('Backup saved'); render(); }
+}
+async function importBackup(input) {
+  const file = input.files[0]; input.value = ''; if (!file) return;
+  try {
+    const data = JSON.parse(await file.text());
+    if (!Array.isArray(data.patients)) throw new Error('Not a Cataract Logs backup file');
+    if (!confirm(`Restore ${data.patients.length} patients from this backup?`)) return;
+    for (const [id, url] of Object.entries(data.photos || {})) await photoStore.put(id, url);
+    for (const p of data.patients) { const i = db.patients.findIndex(x => x.id === p.id); if (i >= 0) db.patients[i] = p; else db.patients.push(p); }
+    save(); toast('Backup restored'); render();
+  } catch (e) { alert('Could not restore: ' + e.message); }
+}
+function exportCsv() {
+  const q = v => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
+  const rows = [['Name', 'Age', 'Sex', 'Mobile', 'Eye', 'Cataract type', 'Surgery type', 'IOL', 'IOL power', 'Surgery date', 'Surgery time', 'Surgery status', 'Visits', 'Notes']];
+  for (const p of db.patients) {
+    const visits = (p.visits || []).map(v => `${v.date} ${fmtTime(v.time)} ${v.phase} - ${v.purpose} (${v.status})`).join(' | ');
+    const ss = (p.surgeries || []).length ? p.surgeries : [{}];
+    for (const s of ss) rows.push([p.name, p.age, p.sex, p.mobile, s.eye, s.cataractType, s.surgeryType, s.iol, s.iolPower, s.date, fmtTime(s.time), s.status, visits, p.notes]);
+  }
+  shareOrDownload(`cataract-logs-${todayStr()}.csv`, '﻿' + rows.map(r => r.map(q).join(',')).join('\n'), 'text/csv');
+}
+
+// ---------- start ----------
+render();
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
