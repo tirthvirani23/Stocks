@@ -1,5 +1,7 @@
 # Iris & Bloom 🌸
 
+**Guide:** [Iris-Bloom-Guide.pdf](Iris-Bloom-Guide.pdf)
+
 A cute study, food and wellbeing tracker for Vandana's cornea, phaco and refractive fellowship. It runs on the iPhone home screen and works offline. All data stays on the phone.
 
 ## What's inside
