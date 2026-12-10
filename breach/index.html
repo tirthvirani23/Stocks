@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Breach &amp; Clear</title>
+<meta name="description" content="Top-down tactical shooter: breach doors, throw flashbangs, rescue hostages. Works offline.">
+<meta name="theme-color" content="#0d1014">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Breach">
+<meta name="format-detection" content="telephone=no">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="manifest" href="manifest.json">
+<style>
+:root{--bg:#0d1014;--panel:#161b21;--line:#2a323b;--ink:#e9edf1;--mute:#8b96a3;--acc:#f2b632;--red:#e5484d;--grn:#46c37b;--blue:#4aa8d8;
+  --st:env(safe-area-inset-top);--sb:env(safe-area-inset-bottom);--sl:env(safe-area-inset-left);--sr:env(safe-area-inset-right)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);overscroll-behavior:none;touch-action:none;
+  font:15px/1.35 "Avenir Next Condensed","Arial Narrow",-apple-system,"Segoe UI",Roboto,sans-serif}
+#cv{position:fixed;inset:0;width:100%;height:100%;display:block}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+.hide{display:none!important}
+
+/* ---------- screens ---------- */
+.scr{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;overflow-y:auto;touch-action:pan-y;
+  padding:calc(var(--st) + 18px) calc(var(--sr) + 20px) calc(var(--sb) + 18px) calc(var(--sl) + 20px);
+  background:radial-gradient(120% 90% at 80% 0%,#1d2630 0%,#0d1014 60%)}
+.scr.dim{background:rgba(8,10,13,.86);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
+.wrap{width:100%;max-width:880px;margin:auto}
+h1{font-size:clamp(44px,9vw,78px);line-height:.92;margin:0;letter-spacing:1px;font-weight:800;text-transform:uppercase}
+h1 em{font-style:normal;color:var(--acc)}
+h2{font-size:30px;margin:0 0 12px;text-transform:uppercase;letter-spacing:.5px}
+.sub{color:var(--mute);margin:8px 0 22px;max-width:46ch}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.btn{min-height:48px;padding:12px 22px;border-radius:12px;background:var(--panel);border:1px solid var(--line);font-weight:700;
+  font-size:17px;text-transform:uppercase;letter-spacing:.5px}
+.btn.pri{background:var(--acc);color:#141414;border-color:var(--acc)}
+.btn:active{transform:scale(.97)}
+.btn[disabled]{opacity:.35}
+.rank{display:inline-flex;gap:8px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:6px 14px;color:var(--mute);margin-bottom:16px}
+.rank b{color:var(--ink)}
+.title-art{display:flex;gap:28px;align-items:center;flex-wrap:wrap}
+.title-art svg{width:min(240px,32vw);height:auto;flex:none}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin:4px 0 18px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px;text-align:left;display:flex;flex-direction:column;gap:6px;min-height:150px}
+.card.sel{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
+.card.lock{opacity:.4}
+.card .k{color:var(--acc);font-size:13px;text-transform:uppercase;letter-spacing:1px;font-weight:700}
+.card b{font-size:21px;text-transform:uppercase}
+.card p{margin:0;color:var(--mute);font-size:14px}
+.stars{color:var(--acc);font-size:20px;letter-spacing:2px}
+.stars i{font-style:normal;color:#3a434d}
+.stat{display:grid;grid-template-columns:78px 1fr;gap:8px;align-items:center;font-size:13px;color:var(--mute)}
+.bar{height:6px;background:#262e36;border-radius:3px;overflow:hidden}.bar span{display:block;height:100%;background:var(--ink)}
+.opt{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:12px 0;border-bottom:1px solid var(--line)}
+.seg{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:3px}
+.seg button{padding:9px 14px;border-radius:8px;font-weight:700;min-height:40px}
+.seg button.on{background:var(--acc);color:#141414}
+.res{display:grid;grid-template-columns:1fr auto;gap:6px 30px;max-width:420px;margin:14px 0 20px;font-size:17px}
+.res span:nth-child(even){text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+.big-stars{font-size:54px;letter-spacing:6px;color:var(--acc);line-height:1}
+.big-stars i{font-style:normal;color:#2c343d}
+.unlock{color:var(--grn);font-weight:700;margin:-8px 0 16px}
+.rot{position:fixed;inset:0;z-index:60;background:var(--bg);display:none;align-items:center;justify-content:center;text-align:center;padding:30px;flex-direction:column;gap:14px}
+.rot svg{width:90px}
+
+/* ---------- HUD ---------- */
+#hud{position:fixed;inset:0;z-index:10;pointer-events:none}
+.hp{position:absolute;left:calc(var(--sl) + 14px);top:calc(var(--st) + 10px);width:170px}
+.hp .bar{height:9px;margin-top:4px;background:rgba(255,255,255,.12)}
+.hp .bar span{background:var(--grn);transition:width .15s}
+.hp .bar.ar span{background:var(--blue)}
+.hp small{font-size:12px;color:#c7d0d9;text-transform:uppercase;letter-spacing:1px}
+.obj{position:absolute;left:50%;transform:translateX(-50%);top:calc(var(--st) + 8px);text-align:center;font-weight:700;
+  font-size:15px;text-transform:uppercase;letter-spacing:1px;text-shadow:0 1px 3px #000;white-space:nowrap}
+.obj small{display:block;font-size:18px;color:var(--acc);font-variant-numeric:tabular-nums}
+.ammo{position:absolute;right:calc(var(--sr) + 16px);top:calc(var(--st) + 10px);text-align:right;text-shadow:0 1px 3px #000;margin-right:56px}
+.ammo b{font-size:30px;font-variant-numeric:tabular-nums}
+.ammo span{color:#c7d0d9}
+.ammo small{display:block;text-transform:uppercase;letter-spacing:1px;font-size:12px;color:#c7d0d9}
+.msg{position:absolute;left:50%;top:28%;transform:translateX(-50%);font-size:26px;font-weight:800;letter-spacing:2px;text-transform:uppercase;
+  color:var(--acc);text-shadow:0 2px 6px #000;opacity:0;transition:opacity .25s;white-space:nowrap}
+.msg.on{opacity:1}
+.radio{position:absolute;left:calc(var(--sl) + 14px);top:calc(var(--st) + 62px);font-size:14px;color:#9fe0b4;text-shadow:0 1px 3px #000;
+  text-transform:uppercase;letter-spacing:1px;opacity:0;transition:opacity .3s}
+.radio.on{opacity:1}
+#pause{position:absolute;right:calc(var(--sr) + 10px);top:calc(var(--st) + 8px);width:44px;height:44px;border-radius:12px;
+  background:rgba(22,27,33,.7);border:1px solid var(--line);pointer-events:auto;display:grid;place-items:center}
+
+/* ---------- touch controls ---------- */
+#touch{position:fixed;inset:0;z-index:11;pointer-events:none}
+#touch .zone,#touch .tb{pointer-events:auto}
+.zone{position:absolute;top:0;bottom:0;width:50%}
+.zone.l{left:0}.zone.r{right:0}
+.stick{position:absolute;width:130px;height:130px;margin:-65px 0 0 -65px;border-radius:50%;border:2px solid rgba(255,255,255,.22);
+  background:rgba(255,255,255,.05);pointer-events:none;display:none}
+.stick i{position:absolute;left:50%;top:50%;width:56px;height:56px;margin:-28px 0 0 -28px;border-radius:50%;background:rgba(255,255,255,.35)}
+.stick.fire{border-color:rgba(229,72,77,.6)}.stick.fire i{background:rgba(229,72,77,.6)}
+.hint{position:absolute;bottom:calc(var(--sb) + 18px);font-size:12px;color:rgba(255,255,255,.35);text-transform:uppercase;letter-spacing:1px;pointer-events:none}
+.hint.l{left:calc(var(--sl) + 24px)}.hint.r{right:calc(var(--sr) + 24px)}
+.tb{position:absolute;width:58px;height:58px;border-radius:50%;background:rgba(22,27,33,.72);border:1.5px solid rgba(255,255,255,.22);
+  font-weight:800;font-size:11px;letter-spacing:.5px;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.1}
+.tb b{font-size:17px}
+.tb:active,.tb.dn{background:rgba(242,182,50,.45)}
+.tb.off{opacity:.35}
+#bReload{right:calc(var(--sr) + 18px);top:calc(var(--st) + 78px)}
+#bSwap{right:calc(var(--sr) + 84px);top:calc(var(--st) + 78px)}
+#bFlash{right:calc(var(--sr) + 150px);top:calc(var(--st) + 78px)}
+#bFrag{right:calc(var(--sr) + 216px);top:calc(var(--st) + 78px)}
+#bBreach{right:calc(var(--sr) + 18px);top:calc(var(--st) + 146px);width:84px;height:84px;font-size:14px;background:rgba(242,182,50,.85);color:#141414;border-color:var(--acc)}
+#bBreach.dn{background:#fff}
+@media (max-height:460px){h2{font-size:24px;margin-bottom:6px}.big-stars{font-size:38px}.res{font-size:15px;margin:8px 0 10px;gap:2px 30px}.scr{padding-top:calc(var(--st) + 10px)}.card{min-height:0;padding:12px}.sub{margin:6px 0 14px}}
+@media (pointer:fine){#touch .zone,#touch .hint{display:none}}
+@media (orientation:portrait) and (pointer:coarse){.rot.need{display:flex}}
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+
+<div id="hud" class="hide">
+  <div class="hp"><small>Health</small><div class="bar"><span id="hpBar"></span></div><div class="bar ar"><span id="arBar"></span></div></div>
+  <div class="obj"><span id="objT"></span><small id="objS"></small></div>
+  <div class="ammo"><b id="amMag">30</b> <span id="amRes">/ 120</span><small id="amW">AR</small></div>
+  <div class="msg" id="msg"></div>
+  <div class="radio" id="radio"></div>
+  <button id="pause" aria-label="Pause"><svg width="18" height="18" viewBox="0 0 18 18"><rect x="3" y="2" width="4" height="14" rx="1" fill="#fff"/><rect x="11" y="2" width="4" height="14" rx="1" fill="#fff"/></svg></button>
+</div>
+
+<div id="touch" class="hide">
+  <div class="zone l" id="zl"></div><div class="zone r" id="zr"></div>
+  <div class="stick" id="sl"><i></i></div><div class="stick" id="sr"><i></i></div>
+  <div class="hint l">Move</div><div class="hint r">Aim · push to fire</div>
+  <button class="tb" id="bReload"><b>R</b>RELOAD</button>
+  <button class="tb" id="bSwap"><b>⇄</b>SWAP</button>
+  <button class="tb" id="bFlash"><b id="nFlash">2</b>FLASH</button>
+  <button class="tb" id="bFrag"><b id="nFrag">1</b>FRAG</button>
+  <button class="tb off" id="bBreach">BREACH</button>
+</div>
+
+<!-- MAIN MENU -->
+<section class="scr" id="sMenu">
+  <div class="wrap">
+    <div class="title-art">
+      <svg viewBox="0 0 200 200" aria-hidden="true">
+        <rect x="20" y="20" width="160" height="160" rx="10" fill="#1b2229" stroke="#36414c" stroke-width="4"/>
+        <rect x="70" y="20" width="60" height="10" fill="#0d1014"/>
+        <path d="M70 26 L112 60" stroke="#8b6a3e" stroke-width="10" stroke-linecap="round"/>
+        <circle cx="100" cy="120" r="30" fill="#2f3d33"/><circle cx="100" cy="120" r="17" fill="#3e5244"/>
+        <rect x="95" y="62" width="10" height="44" rx="3" fill="#111"/>
+        <path d="M60 60 L100 120 L140 60 Z" fill="#f2b632" opacity=".18"/>
+        <circle cx="150" cy="150" r="9" fill="#e5484d"/><circle cx="52" cy="152" r="9" fill="#e5484d"/>
+      </svg>
+      <div>
+        <h1>Breach<br><em>&amp; Clear</em></h1>
+        <p class="sub">Tactical top-down shooter. Kick doors, flash rooms and clear the building one room at a time.</p>
+        <div class="rank" id="rankPill"></div>
+        <div class="row">
+          <button class="btn pri" id="goPlay">Play</button>
+          <button class="btn" id="goSet">Settings</button>
+          <button class="btn" id="goHow">How to play</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- MISSIONS -->
+<section class="scr hide" id="sMissions">
+  <div class="wrap">
+    <h2>Select mission</h2>
+    <div class="cards" id="mCards"></div>
+    <div class="row"><button class="btn" data-back="sMenu">Back</button><button class="btn pri" id="goLoad">Loadout</button></div>
+  </div>
+</section>
+
+<!-- LOADOUT -->
+<section class="scr hide" id="sLoad">
+  <div class="wrap">
+    <h2>Loadout</h2>
+    <div class="cards" id="wCards"></div>
+    <div class="opt"><span>Suppressor<br><small style="color:var(--mute)" id="supNote">Quieter shots, slightly less damage</small></span><div class="seg" id="supSeg"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
+    <p class="sub" style="margin-top:14px">Sidearm: P9 pistol. Grenades: <span id="gNote"></span>.</p>
+    <div class="row"><button class="btn" data-back="sMissions">Back</button><button class="btn pri" id="deploy">Deploy</button></div>
+  </div>
+</section>
+
+<!-- SETTINGS -->
+<section class="scr hide" id="sSet">
+  <div class="wrap" style="max-width:560px">
+    <h2>Settings</h2>
+    <div class="opt"><span>Difficulty</span><div class="seg" id="setDiff"><button data-v="0">Recruit</button><button data-v="1">Regular</button><button data-v="2">Veteran</button></div></div>
+    <div class="opt"><span>Aim assist</span><div class="seg" id="setAim"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
+    <div class="opt"><span>Sound</span><div class="seg" id="setSnd"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
+    <div class="opt"><span>Reset progress</span><button class="btn" id="resetBtn">Reset</button></div>
+    <div class="row" style="margin-top:18px"><button class="btn pri" data-back="sMenu">Done</button></div>
+  </div>
+</section>
+
+<!-- HOW TO -->
+<section class="scr hide" id="sHow">
+  <div class="wrap" style="max-width:640px">
+    <h2>How to play</h2>
+    <div class="opt"><span><b>Left thumb</b> anywhere on the left half</span><span>Move</span></div>
+    <div class="opt"><span><b>Right thumb</b>: drag to aim, push to the edge</span><span>Fire</span></div>
+    <div class="opt"><span><b>Breach</b> lights up next to a closed door</span><span>Kick it in. Enemies behind it are stunned and time slows</span></div>
+    <div class="opt"><span><b>Flash</b> / <b>Frag</b></span><span>Thrown where you aim. Flash blinds, frag kills</span></div>
+    <div class="opt"><span>You only see what your operator can see</span><span>Use doors and corners</span></div>
+    <div class="opt"><span>Hostages: hands up, yellow</span><span>Don't shoot them</span></div>
+    <div class="opt"><span>Keyboard</span><span>WASD, mouse, click, R, Q, F, G, E, Esc</span></div>
+    <div class="row" style="margin-top:18px"><button class="btn pri" data-back="sMenu">Got it</button></div>
+  </div>
+</section>
+
+<!-- PAUSE -->
+<section class="scr dim hide" id="sPause">
+  <div class="wrap" style="max-width:420px;text-align:center">
+    <h2>Paused</h2>
+    <div style="display:grid;gap:10px">
+      <button class="btn pri" id="resume">Resume</button>
+      <button class="btn" id="restart">Restart mission</button>
+      <button class="btn" id="quit">Quit to menu</button>
+    </div>
+  </div>
+</section>
+
+<!-- RESULTS -->
+<section class="scr dim hide" id="sRes">
+  <div class="wrap" style="max-width:560px">
+    <h2 id="resT">Mission complete</h2>
+    <div class="big-stars" id="resStars"></div>
+    <div class="res" id="resList"></div>
+    <div class="unlock" id="resUnlock"></div>
+    <div class="row">
+      <button class="btn" id="resMenu">Menu</button>
+      <button class="btn" id="resRetry">Retry</button>
+      <button class="btn pri" id="resNext">Next mission</button>
+    </div>
+  </div>
+</section>
+
+<div class="rot" id="rot">
+  <svg viewBox="0 0 90 90"><rect x="28" y="12" width="34" height="62" rx="6" fill="none" stroke="#f2b632" stroke-width="4"/><path d="M14 64 a34 34 0 0 0 30 18" fill="none" stroke="#8b96a3" stroke-width="3"/><path d="M40 78 l6 4 -6 5" fill="none" stroke="#8b96a3" stroke-width="3"/></svg>
+  <b style="font-size:20px;text-transform:uppercase">Turn your phone sideways</b>
+  <span style="color:var(--mute)">Breach &amp; Clear plays in landscape.</span>
+</div>
+
+<script src="game.js"></script>
+<script>
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+</script>
+</body>
+</html>
