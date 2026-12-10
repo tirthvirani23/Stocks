@@ -117,6 +117,16 @@ h3{font-size:15px;margin:18px 0 8px;text-transform:uppercase;letter-spacing:1px;
 .radio{position:absolute;left:calc(var(--sl) + 14px);top:calc(var(--st) + 112px);font-size:14px;color:#9fe0b4;text-shadow:0 1px 3px #000;
   text-transform:uppercase;letter-spacing:1px;opacity:0;transition:opacity .3s}
 .radio.on{opacity:1}
+#tut{position:fixed;z-index:13;left:50%;top:calc(var(--st) + 64px);transform:translateX(-50%);max-width:min(560px,80vw);background:rgba(16,21,27,.9);border:1px solid var(--acc);
+  border-radius:14px;padding:10px 16px;text-align:center;font-weight:700;font-size:15px;display:none;pointer-events:auto}
+#tut.on{display:block}
+#tut b{color:var(--acc);margin-right:8px}
+#tut small{display:block;font-size:11px;color:var(--mute);font-weight:600;margin-top:4px;text-transform:uppercase;letter-spacing:1px}
+.daily{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 14px;margin:0 0 14px;display:grid;gap:3px;font-size:14px;max-width:520px}
+.daily b{color:var(--acc);text-transform:uppercase;letter-spacing:1px;font-size:12px}
+.daily span em{font-style:normal;color:var(--mute);margin-left:6px}
+.daily span.dn{color:#9fe0b4}
+.daily small{color:var(--mute);font-size:12px}
 #pause{position:absolute;right:calc(var(--sr) + 10px);top:calc(var(--st) + 8px);width:44px;height:44px;border-radius:12px;
   background:rgba(22,27,33,.7);border:1px solid var(--line);pointer-events:auto;display:grid;place-items:center}
 
@@ -182,6 +192,7 @@ h3{font-size:15px;margin:18px 0 8px;text-transform:uppercase;letter-spacing:1px;
 
 <div id="coinPill" class="pill"><i class="cn"></i><b id="coinVal">0</b></div>
 <div id="toast"></div>
+<div id="tut"></div>
 
 <!-- MAIN MENU -->
 <section class="scr" id="sMenu">
@@ -200,6 +211,7 @@ h3{font-size:15px;margin:18px 0 8px;text-transform:uppercase;letter-spacing:1px;
         <h1>Breach<br><em>&amp; Clear</em></h1>
         <p class="sub">Kick doors, flash rooms, clear the building. Earn coins with every kill and build your arsenal.</p>
         <div class="pill" id="rankPill" style="margin-bottom:14px"></div>
+        <div class="daily" id="dailyBox"></div>
         <div class="row">
           <button class="btn pri" id="goPlay">Campaign</button>
           <button class="btn pri" id="goInf">Infinity</button>
@@ -227,6 +239,7 @@ h3{font-size:15px;margin:18px 0 8px;text-transform:uppercase;letter-spacing:1px;
     <h2>Infinity</h2>
     <p class="sub">Endless play. It gets harder every round, with a boss every 5th. Spend coins on supplies between rounds. Every coin you earn is kept.</p>
     <div class="cards" id="iCards"></div>
+    <div class="daily" id="dailyBox2"></div>
     <div class="row"><button class="btn" data-back="sMenu">Back</button><button class="btn pri" id="goLoad2">Loadout</button></div>
   </div>
 </section>
@@ -304,6 +317,11 @@ h3{font-size:15px;margin:18px 0 8px;text-transform:uppercase;letter-spacing:1px;
     <div class="opt"><span><b>Tactical / Lethal</b></span><span>Flash or smoke · frag or claymore, thrown where you aim</span></div>
     <div class="opt"><span><b>Knife</b></span><span>Silent instant kill up close</span></div>
     <div class="opt"><span><b>Headshots</b>: line the crosshair up with the centre of an enemy</span><span>Double damage, +15 coins on a headshot kill · random critical hits do 1.5×</span></div>
+    <div class="opt"><span><b>Cover</b>: crates and furniture are waist high</span><span>Stand right behind one to shoot over it. Enemies crouch behind cover, reload and peek out: shoot them when they stand up, or flank them</span></div>
+    <div class="opt"><span><b>Listen</b></span><span>You can hear enemy footsteps and their shouts: "Reloading!" is your chance, "Grenade!" means move. A red circle marks an enemy grenade</span></div>
+    <div class="opt"><span><b>Surrender</b></span><span>A stunned enemy with no friends nearby may put his hands up. Walk up to him to arrest him: +40 coins</span></div>
+    <div class="opt"><span><b>Bounty</b> (Infinity)</span><span>One enemy per floor or wave is marked in gold. Kill him for a big coin bonus</span></div>
+    <div class="opt"><span><b>Gun levels</b></span><span>Guns earn XP from kills. Levels and challenges unlock skins and coins. Daily missions on the main menu pay 150 coins each</span></div>
     <div class="opt"><span><b>Kill streaks</b>: chain kills fast</span><span>x2 / x3 coins · 3 = UAV · 5 = airstrike</span></div>
     <div class="opt"><span><b>? crates</b></span><span>Double damage, infinite ammo, speed or full health</span></div>
     <div class="opt"><span>Yellow, hands up</span><span>Hostage: don't shoot</span></div>
