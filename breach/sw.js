@@ -1,5 +1,5 @@
 // Offline support for Breach & Clear. Only touches caches named "breach-…", so other apps on this site are untouched.
-const CACHE = 'breach-v7';
+const CACHE = 'breach-v8';
 const SHELL = ['./', './index.html', './game.js', './three.min.js', './manifest.json', './icon-180.png', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)));

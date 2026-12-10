@@ -37,3 +37,19 @@ Top-down tactical shooter for iPhone (landscape). Plain HTML/JS, no libraries, w
 - Night vision on night missions (pause menu, or N on a keyboard). Riot shield in the Armory (cuts frontal damage by 90%). Drones from Infinity floor 6.
 - Settings: gyro aim (Off / On / Inverted), aim-down-sights look speed, look acceleration, save backup (export / import file / paste code).
 - Awards tab has a Career section: time played, favourite gun, longest streak, takedowns, per-gun accuracy.
+
+## v7 — Controller, squad, missions, progression
+- PS5 / Xbox / MFi controller: plug in or pair over Bluetooth and it just works. Sticks move and look, R2 fire, L2 aim, ✕ breach, □ reload, △ swap, ○ crouch / slide, L1 flash, R1 frag, R3 knife, L3 sprint, D-pad medkit / streak / night vision / order teammate, Options pause. Menus work with the D-pad and ✕ / ○. Vibration on shots, hits and blasts.
+- Movement: sprint (push the stick all the way, Shift or L3), crouch (C, ○ or swipe down on the look side), slide (crouch while sprinting), lean out automatically when aiming beside a corner. Breach slow-motion, sprint bob, strafe tilt and explosion blur. Screen-edge pulse where the phone can't vibrate.
+- AI teammate "Bravo": follows you, stacks up at doors and goes in when you breach. Tap the minimap (or B / D-pad right) to send him somewhere or make him hold. Revive him by holding Breach. Can be turned off in Settings.
+- New missions: Highway (convoy ambush), Compound (night rescue, carry the hostage out), Rooftop (hold until the helicopter), Overwatch (cover an agent with a sniper rifle).
+- Stealth: patrol routes, security cameras, an alarm panel enemies run for, and a fuse box to cut the power (lights out, night vision on).
+- Destruction: shoot through thin walls with LMGs, snipers or AP rounds; explosive barrels; breakable crates and furniture; shoot out cameras and the alarm.
+- New enemies: attack dogs, flamethrowers (shoot the tank on their back) and sniper glint.
+- Progression: levels 1–50 and 10 prestiges, 13 medals, calling cards, weekly challenges, login streak, 4 blueprints per gun, operator camo / headgear / gloves / gun charm. The Warlord boss on every 10th Infinity floor or wave.
+- Incendiary grenade. Thicker smoke. Bodies slump against walls.
+- Sound: rooms echo, sounds behind walls are muffled, music that builds when a fight starts, radio calls spoken aloud (Music and Radio voice switches in Settings).
+- Best-kill replay on the results screen.
+- Wet streets and puddles that reflect in the rain, sunlight shafts and dust through windows at dawn and dusk.
+- New home-screen icon and launch screens.
+- Fix: a mission ending could break the window list (a crash if a grenade went off afterwards).
