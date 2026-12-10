@@ -12,3 +12,8 @@ Top-down tactical shooter for iPhone (landscape). Plain HTML/JS, no libraries, w
 - **Coins** from kills (streak multipliers, tactical/knife bonuses), floor/wave clears, missions, achievements, daily login.
 - **Armory**: 17 guns, upgrades, attachments, kill-earned skins, 5 ammo types, smoke/claymore, armor, perks, pouches.
 - Kill streaks: UAV and airstrike. Power-up crates. New enemies: shield, sniper, rusher, boss.
+
+## v4 — First-person 3D
+- New default view: first-person 3D rendered with three.js r149 (`three.min.js`, MIT licence, stored locally so it works offline). Top-down view is still in Settings.
+- Same game logic, missions, Infinity, coins and Armory. Minimap, aim-down-sights (scope on the Hammer .50), damage direction, enemy alerts, objective markers.
+- Touch: left stick moves, drag right side to look, FIRE button in the bottom corner (hold to shoot, slide to keep turning), buttons in rings around it.
