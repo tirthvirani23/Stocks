@@ -81,7 +81,8 @@ const ACH = [
   { id: 'floor10', name: 'Skyscraper', desc: 'Reach floor 10 in Assault', reward: 500, test: s => s.bestFloor >= 10 },
   { id: 'arsenal', name: 'Arsenal', desc: 'Own 8 guns', reward: 500, test: () => GUN_ORDER.filter(owns).length >= 8 },
   { id: 'stars', name: 'Perfectionist', desc: 'All 9 campaign stars', reward: 1000, test: () => totalStars() >= 9 },
-  { id: 'spend', name: 'Big spender', desc: 'Spend 5,000 coins', reward: 500, test: s => s.spent >= 5000 }
+  { id: 'spend', name: 'Big spender', desc: 'Spend 5,000 coins', reward: 500, test: s => s.spent >= 5000 },
+  { id: 'head', name: 'Sharpshooter', desc: '50 headshot kills', reward: 500, test: s => (s.headshots || 0) >= 50 }
 ];
 const RANKS = [[0, 'Recruit'], [25, 'Private'], [75, 'Corporal'], [150, 'Sergeant'], [300, 'Staff Sergeant'], [500, 'Lieutenant'], [800, 'Captain'], [1200, 'Major'], [1800, 'Colonel'], [2500, 'General']];
 const DIFF = { react: [.8, .5, .32], spread: [.15, .1, .065], dmg: [6, 10, 15], hear: [.8, 1, 1.2] };
@@ -91,7 +92,7 @@ const DIFF = { react: [.8, .5, .32], spread: [.15, .1, .065], dmg: [6, 10, 15], 
    ============================================================ */
 const SAVE_KEY = 'breach-save-v1';
 function loadSave() { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || {}; } catch (e) { return {}; } }
-const save = Object.assign({ stars: [0, 0, 0], best: [0, 0, 0], diff: 1, aim: 1, snd: 1, mission: 0, ctl: 0, bsz: 1, lefty: 0, view: 0, look: 1 }, loadSave());
+const save = Object.assign({ stars: [0, 0, 0], best: [0, 0, 0], diff: 1, aim: 1, snd: 1, mission: 0, ctl: 0, bsz: 1, lefty: 0, view: 0, look: 1, fbMode: 0 }, loadSave());
 function persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {} }
 function gunSave(id) { save.guns = save.guns || {}; return save.guns[id] || (save.guns[id] = { own: false, up: [0, 0, 0, 0], att: {}, skin: '', kills: 0 }); }
 const owns = id => gunSave(id).own;
@@ -366,6 +367,7 @@ function snd(kind, x, y, vol = 1) {
     case 'empty': tone(o, t, .03, 'square', 1500, 1400, .12); break;
     case 'hit': tone(o, t, .04, 'square', 2200, 1800, .1); break;
     case 'ting': tone(o, t, .08, 'triangle', 2600, 2200, .2); break;
+    case 'head': tone(o, t, .09, 'triangle', 1900, 1900, .28); tone(o, t + .05, .12, 'triangle', 2850, 2850, .22); break;
     case 'kill': tone(o, t, .06, 'square', 1300, 900, .14); break;
     case 'hurt': tone(o, t, .15, 'sine', 120, 60, .6); nz(o, t, .08, 'lowpass', 800, 300, .4); break;
     case 'door': nz(o, t, .2, 'bandpass', 500, 300, .35); break;
@@ -697,6 +699,8 @@ function killEnemy(e, ang, src, wid) {
   let bonus = 0, tag = '';
   if (e.stun > 0) { bonus += 10; st.stunKills++; tag = 'Tactical'; }
   if (src === 'knife') { bonus += 15; st.knifeKills++; tag = 'Knife'; }
+  if (src === 'gun' && e.lastTag === 'head') { bonus += 15; st.headshots = (st.headshots || 0) + 1; tag = 'Headshot'; snd('head'); }
+  else if (src === 'gun' && e.lastTag === 'crit') { bonus += 5; tag = tag || 'Critical'; }
   if (src === 'boom') { bonus += 5; st.boomKills++; }
   if (e.kind === 'boss') st.bosses++;
   if (wid && src === 'gun') gunSave(wid).kills++;
@@ -736,7 +740,7 @@ function fireOne() {
   const spr = st.spread * (P.moving ? (st.grip ? 1.15 : 1.5) : 1) * (FPV() ? .8 - .45 * G.ads : 1);
   const dmg = st.dmg * (G.pw.dd > 0 ? 2 : 1), am = save.ammo;
   for (let i = 0; i < st.pellets; i++) {
-    const extra = { sid, wid: w.id, pierce: st.pierce, proj: st.proj, ap: am === 'ap', hp: am === 'hp', inc: am === 'inc', xp: am === 'exp' && !st.proj, hitSet: null };
+    const extra = { sid, wid: w.id, pierce: st.pierce, proj: st.proj, ap: am === 'ap', hp: am === 'hp', inc: am === 'inc', xp: am === 'exp' && !st.proj, hitSet: null, pel: st.pellets > 1, critC: WEAPONS[w.id].cls === 'Sniper' ? .15 : .07 };
     shoot(P, 'p', P.ang + rand(-spr, spr) + (st.pellets > 1 ? rand(-.03, .03) : 0), dmg, st.speed * rand(.95, 1.05), st.range * (st.pellets > 1 ? rand(.8, 1.1) : 1), extra);
   }
   P.mf = st.proj === 'bolt' ? 0 : .05; G.kick = st.kick * (st.grip ? .6 : 1); G.shake = Math.max(G.shake, st.kick * .6 * (st.grip ? .6 : 1));
@@ -788,7 +792,9 @@ function hurtEnemy(e, dmg, ang, sid, src = 'gun', b) {
   if (e.armor && !(b && b.ap)) dmg *= e.armor;
   if (b) { if (b.ap && e.armor) dmg *= 1.3; if (b.hp) dmg *= e.armor ? .8 : 1.25; if (b.inc) e.burn = 3; }
   e.hp -= dmg;
-  if (src !== 'burn') { blood(e.x, e.y, ang, 6); G.hitT = .15; snd('hit'); }
+  if (src !== 'burn') { blood(e.x, e.y, ang, 6); G.hitT = .15; G.hitHead = b && b.tag === 'head' ? .25 : 0; snd(G.hitHead ? 'head' : 'hit'); }
+  e.lastTag = b ? b.tag : null;
+  if (b && b.tag && !(G.tagSids || (G.tagSids = new Set())).has(b.sid)) { G.tagSids.add(b.sid); if (e.hp > 0) floatText(e.x, e.y - 10, b.tag === 'head' ? 'HEADSHOT' : 'CRIT', b.tag === 'head' ? '#ff5a5a' : '#ffa53a'); }
   if (sid !== undefined && !G.hitIds.has(sid)) { G.hitIds.add(sid); G.hits++; }
   if (e.state !== 'combat' && e.stun <= 0) { e.state = 'hunt'; e.alert = true; e.last = { x: G.p.x, y: G.p.y }; e.path = null; e.ang = Math.atan2(G.p.y - e.y, G.p.x - e.x); }
   if (e.hp <= 0) killEnemy(e, ang, src, b && b.wid);
@@ -1063,7 +1069,13 @@ function update(rdt) {
           if (b.hitSet && b.hitSet.has(e)) continue;
           if (e.kind === 'shield' && e.stun <= 0 && !b.ap && !b.proj && Math.abs(angDiff(e.ang, ang + Math.PI)) < 1.0) { b.dead = true; sparks(b.x, b.y, ang + Math.PI, 5, '#cfe3ff'); snd('ting', b.x, b.y, .6); break; }
           if (b.proj === 'gren') { b.dead = true; explode(b.x, b.y, 2.4 * T, 130, { self: .5, sid: b.sid }); break; }
-          hurtEnemy(e, b.dmg, ang, b.sid, 'gun', b);
+          { // headshot = shot lined up with the centre of the target; otherwise a small chance of a critical hit
+            const sp = Math.hypot(b.vx, b.vy) || 1, perp = Math.abs((e.x - b.x) * b.vy / sp - (e.y - b.y) * b.vx / sp);
+            let dm = b.dmg; b.tag = null;
+            if (!b.proj && perp < e.r * .36) { dm *= b.pel ? 1.4 : e.kind === 'boss' ? 1.5 : 2; b.tag = 'head'; }
+            else if (!b.proj && Math.random() < b.critC) { dm *= 1.5; b.tag = 'crit'; }
+            hurtEnemy(e, dm, ang, b.sid, 'gun', b);
+          }
           if (b.xp) explode(b.x, b.y, 1.1 * T, 22, { sid: b.sid });
           if (b.proj === 'bolt') G.picks.push({ kind: 'b', x: e.x, y: e.y, taken: false });
           if (b.pierce > 0) { b.pierce--; (b.hitSet = b.hitSet || new Set()).add(e); } else b.dead = true;
@@ -1095,7 +1107,7 @@ function update(rdt) {
   const tx = P.x + Math.cos(P.ang) * look - Math.cos(P.ang) * G.kick * 2, ty = P.y + Math.sin(P.ang) * look - Math.sin(P.ang) * G.kick * 2;
   const kk = 1 - Math.exp(-7 * rdt); G.cam.x += (tx - G.cam.x) * kk; G.cam.y += (ty - G.cam.y) * kk;
   G.kick = Math.max(0, G.kick - rdt * 30); G.shake = Math.max(0, G.shake - rdt * 40); G.hurt = Math.max(0, G.hurt - rdt * 1.2);
-  G.hitT = Math.max(0, G.hitT - rdt); G.killT = Math.max(0, G.killT - rdt);
+  G.hitT = Math.max(0, G.hitT - rdt); G.killT = Math.max(0, G.killT - rdt); G.hitHead = Math.max(0, (G.hitHead || 0) - rdt);
 }
 
 /* ============================================================
@@ -1266,7 +1278,7 @@ function render() {
   if (G.hitT > 0 && P.hp > 0) {
     const L = Math.min(ray(P.x, P.y, Math.cos(P.ang), Math.sin(P.ang), 6 * T, blocksBullet), 6 * T);
     const hx = (P.x + Math.cos(P.ang) * L - G.cam.x) * ZOOM + W / 2, hy = (P.y + Math.sin(P.ang) * L - G.cam.y) * ZOOM + H / 2;
-    ctx.strokeStyle = G.killT > 0 ? '#ff4a4a' : '#fff'; ctx.lineWidth = 2; ctx.beginPath();
+    ctx.strokeStyle = G.hitHead > 0 ? '#ffd23f' : G.killT > 0 ? '#ff4a4a' : '#fff'; ctx.lineWidth = 2; ctx.beginPath();
     for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { ctx.moveTo(hx + a * 5, hy + b * 5); ctx.lineTo(hx + a * 11, hy + b * 11); } ctx.stroke();
   }
   if (G.tapMark && G.tapMark.t > 0) { ctx.strokeStyle = `rgba(255,90,90,${Math.min(1, G.tapMark.t * 4)})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(G.tapMark.x, G.tapMark.y, 26, 0, TAU); ctx.stroke(); }
@@ -1678,11 +1690,11 @@ function r3Overlay(rdt, scoped) {
     c.fillStyle = '#ff3030'; c.beginPath(); c.arc(cx, cy, 2, 0, TAU); c.fill();
   } else if (P.hp > 0) {
     const spr = st.spread * (P.moving ? 1.5 : 1) * (.8 - .45 * G.ads), gap = 5 + spr * pxRad;
-    c.strokeStyle = `rgba(255,255,255,${.9 * (1 - G.ads)})`; c.lineWidth = 2; c.beginPath();
+    c.strokeStyle = G.onT ? `rgba(255,74,74,${.95 * (1 - G.ads * .6)})` : `rgba(255,255,255,${.9 * (1 - G.ads)})`; c.lineWidth = 2; c.beginPath();
     c.moveTo(cx - gap - 8, cy); c.lineTo(cx - gap, cy); c.moveTo(cx + gap, cy); c.lineTo(cx + gap + 8, cy); c.moveTo(cx, cy - gap - 8); c.lineTo(cx, cy - gap); c.moveTo(cx, cy + gap); c.lineTo(cx, cy + gap + 8); c.stroke();
-    c.fillStyle = G.autoT ? '#ff4a4a' : '#fff'; c.fillRect(cx - 1, cy - 1, 2, 2);
+    c.fillStyle = G.autoT || G.onT ? '#ff4a4a' : '#fff'; c.fillRect(cx - 1, cy - 1, 2, 2);
   }
-  if (G.hitT > 0 && P.hp > 0) { c.strokeStyle = G.killT > 0 ? '#ff4a4a' : '#fff'; c.lineWidth = 2.5; c.beginPath(); for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { c.moveTo(cx + a * 7, cy + b * 7); c.lineTo(cx + a * 15, cy + b * 15); } c.stroke(); }
+  if (G.hitT > 0 && P.hp > 0) { c.strokeStyle = G.hitHead > 0 ? '#ffd23f' : G.killT > 0 ? '#ff4a4a' : '#fff'; c.lineWidth = G.hitHead > 0 ? 3.5 : 2.5; c.beginPath(); for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { c.moveTo(cx + a * 7, cy + b * 7); c.lineTo(cx + a * 15, cy + b * 15); } c.stroke(); }
   /* damage direction */
   G.dmgDirs = G.dmgDirs.filter(d => (d.t -= rdt) > 0);
   for (const d of G.dmgDirs) { const a = angDiff(P.ang, d.a) - Math.PI / 2; c.strokeStyle = `rgba(255,40,40,${Math.min(1, d.t) * .85})`; c.lineWidth = 7; c.beginPath(); c.arc(cx, cy, Math.min(W, H) * .3, a - .28, a + .28); c.stroke(); }
@@ -1725,7 +1737,7 @@ function tdControl(P, mx, my, st, defusing, dt, rdt) {
     if (G.tapMark) G.tapMark.t -= rdt;
     let fbWide = false;
     if (inp.fb && !inp.mouse.on) {
-      fire = true;
+      fire = save.fbMode !== 1;
       if (inp.fb.drag) { aim = inp.fb.aim; aiming = true; }
       else if (ctl !== 2 && !aiming) { aim = P.moving ? Math.atan2(my, mx) : P.ang; aiming = true; fbWide = true; }
     }
@@ -1746,7 +1758,7 @@ function tdControl(P, mx, my, st, defusing, dt, rdt) {
     if (snap) P.ang = aim;
     else if (aiming) P.ang = P.ang + angDiff(P.ang, aim) * Math.min(1, rdt * (G.autoT ? 14 : 22));
     else if (P.moving) P.ang = P.ang + angDiff(P.ang, Math.atan2(my, mx)) * Math.min(1, rdt * 10);
-    if ((ctl === 1 || ctl === 2) && !inp.mouse.on && !fire && (inp.aiming || G.autoT) && onTarget(P, st)) fire = true;
+    if (((ctl === 1 || ctl === 2) && (inp.aiming || G.autoT)) || (inp.fb && save.fbMode === 1)) { if (!inp.mouse.on && !fire && onTarget(P, st)) fire = true; }
     return fire;
 }
 /* first-person movement, look and fire */
@@ -1758,7 +1770,8 @@ function fpvControl(P, st, defusing, dt, rdt) {
   if (k.ArrowLeft) P.ang -= 2.6 * rdt; if (k.ArrowRight) P.ang += 2.6 * rdt;
   P.ang += inp.lookDX; inp.lookDX = 0;
   G.ads += ((inp.adsOn ? 1 : 0) - G.ads) * Math.min(1, rdt * 12);
-  let fire = inp.fire || !!inp.fb || inp.mouse.down;
+  const smart = save.fbMode === 1;
+  let fire = inp.fire || (!!inp.fb && !smart) || inp.mouse.down;
   const a = P.ang, fwd = -my, str = mx;
   const vx = Math.cos(a) * fwd + Math.cos(a + Math.PI / 2) * str, vy = Math.sin(a) * fwd + Math.sin(a + Math.PI / 2) * str;
   const spd = 150 * st.move * P.spd * (1 - .35 * G.ads) * (fire ? .85 : 1) * (defusing ? 0 : 1) * (G.pw.spd > 0 ? 1.35 : 1);
@@ -1770,12 +1783,13 @@ function fpvControl(P, st, defusing, dt, rdt) {
     let best = null, bd = Math.min(st.range, 14 * T);
     for (const e of G.enemies) { if (e.dead) continue; const d = dist(e, P), ea = Math.atan2(e.y - P.y, e.x - P.x); if (d < bd && Math.abs(angDiff(P.ang, ea)) < 1.25 && eyesXY(P.x, P.y, e.x, e.y)) { bd = d; best = e; } }
     if (best) { G.autoT = best; P.ang += angDiff(P.ang, Math.atan2(best.y - P.y, best.x - P.x)) * Math.min(1, rdt * 7); }
-  } else if (save.aim && touchAim && (fire || G.ads > .5)) {
+  } else if (save.aim && touchAim && (fire || G.ads > .5 || inp.fb)) {
     let best = null, bd = G.ads > .5 ? .07 : .13;
     for (const e of G.enemies) { if (e.dead || dist(e, P) > 16 * T) continue; const df = Math.abs(angDiff(P.ang, Math.atan2(e.y - P.y, e.x - P.x))); if (df < bd && losXY(P.x, P.y, e.x, e.y)) { bd = df; best = e; } }
     if (best) P.ang += angDiff(P.ang, Math.atan2(best.y - P.y, best.x - P.x)) * Math.min(1, rdt * 6);
   }
-  if ((ctl === 1 || ctl === 2) && !fire && onTarget(P, st)) fire = true;
+  G.onT = onTarget(P, st);
+  if ((ctl === 1 || ctl === 2 || (inp.fb && smart)) && !fire && G.onT) fire = true;
   return fire;
 }
 const lookSens = () => [.0036, .0055, .0082][save.look] / (G && G.p ? 1 + (ADS_ZOOM(curW().id) - 1) * G.ads : 1);
@@ -2118,6 +2132,7 @@ function renderSet() {
   segSet('setDiff', save.diff, v => { save.diff = v; persist(); });
   segSet('setAim', save.aim, v => { save.aim = v; persist(); });
   segSet('setSnd', save.snd, v => { save.snd = v; persist(); });
+  segSet('setFb', save.fbMode, v => { save.fbMode = v; persist(); });
   const desc = () => { $('ctlDesc').textContent = (save.view ? CTL_DESC : CTL_DESC_FPV)[ctlMode()]; };
   segSet('setCtl', save.ctl, v => { save.ctl = v; persist(); applyControls(); desc(); }); desc();
   segSet('setBsz', save.bsz, v => { save.bsz = v; persist(); applyControls(); });
