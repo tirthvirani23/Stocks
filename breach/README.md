@@ -6,3 +6,9 @@ Top-down tactical shooter for iPhone (landscape). Plain HTML/JS, no libraries, w
 - Left thumb: move. Right thumb: aim, push to the edge to fire. Buttons: Breach/Defuse, Reload, Swap, Flash, Frag.
 - 3 missions: hostage rescue, HVT + extraction, timed bomb defusal. Stars, ranks and unlocks are saved on the device.
 - `sw.js` only manages caches named `breach-*`, so it doesn't affect the other apps on the site.
+
+## v2 — Infinity & Armory
+- **Infinity**: Assault (endless random floors, boss every 5th), Defend (endless waves), Daily challenge.
+- **Coins** from kills (streak multipliers, tactical/knife bonuses), floor/wave clears, missions, achievements, daily login.
+- **Armory**: 17 guns, upgrades, attachments, kill-earned skins, 5 ammo types, smoke/claymore, armor, perks, pouches.
+- Kill streaks: UAV and airstrike. Power-up crates. New enemies: shield, sniper, rusher, boss.
