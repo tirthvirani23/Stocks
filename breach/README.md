@@ -27,3 +27,13 @@ Top-down tactical shooter for iPhone (landscape). Plain HTML/JS, no libraries, w
 - Gun levels and challenges, new skins (Carbon, Crimson). Daily missions (3 a day). Bounty target in Infinity. Gun Game mode.
 - Per-gun sounds, indoor echo, magazine sounds, slow motion on the last kill, vibration where supported (Android; iPhone Safari doesn't allow it).
 - Graphics quality lowers itself if the phone can't keep up. One-minute tutorial on the first mission.
+
+## v6 — Graphics, stealth, gyro
+- Graphics setting: Auto / Low / Medium / High. High adds bloom, colour grading and flashlight shadows; Auto starts at Medium and adjusts to your phone's speed.
+- New look: textured floors and walls (carpet, tile, wood, concrete, brick, wallpaper), dark corners and soft shadows under people and objects, sky with stars, moon and skyline, sea around the oil rig. Outdoors: cars, fences, street lamps, dumpsters, pipes and a crane on the rig.
+- Breakable windows. Muzzle flashes, gun smoke, 3D shell casings, red mist on hits, rain splashes.
+- New soldier models with joints, a running animation and different gear for each enemy type. Gloves, red-dot and iron sights when aiming, and a magazine-swap reload animation.
+- Stealth: knife an unaware enemy for a takedown (+25); enemies who find a body raise the alarm; finish a mission undetected for the Ghost bonus (+250).
+- Night vision on night missions (pause menu, or N on a keyboard). Riot shield in the Armory (cuts frontal damage by 90%). Drones from Infinity floor 6.
+- Settings: gyro aim (Off / On / Inverted), aim-down-sights look speed, look acceleration, save backup (export / import file / paste code).
+- Awards tab has a Career section: time played, favourite gun, longest streak, takedowns, per-gun accuracy.

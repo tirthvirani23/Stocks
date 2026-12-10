@@ -291,12 +291,17 @@ h3{font-size:15px;margin:18px 0 8px;text-transform:uppercase;letter-spacing:1px;
     <div class="opt"><span>Difficulty</span><div class="seg" id="setDiff"><button data-v="0">Recruit</button><button data-v="1">Regular</button><button data-v="2">Veteran</button></div></div>
     <div class="opt"><span>View</span><div class="seg" id="setView"><button data-v="0">First person 3D</button><button data-v="1">Top-down</button></div></div>
     <div class="opt"><span>Look speed</span><div class="seg" id="setLook"><button data-v="0">Slow</button><button data-v="1">Normal</button><button data-v="2">Fast</button></div></div>
+    <div class="opt"><span>Aim-down-sights speed<small>How fast you turn while zoomed in</small></span><div class="seg" id="setAdsS"><button data-v="0">Slow</button><button data-v="1">Normal</button><button data-v="2">Fast</button></div></div>
+    <div class="opt"><span>Look acceleration<small>Quick swipes turn further, slow drags stay precise</small></span><div class="seg" id="setCurve"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
+    <div class="opt"><span>Gyro aim<small>First person: turn the phone to turn. If it turns the wrong way, pick Inverted</small></span><div class="seg" id="setGyro"><button data-v="0">Off</button><button data-v="1">On</button><button data-v="2">Inverted</button></div></div>
+    <div class="opt"><span>Graphics<small>High adds flashlight shadows and bloom. Auto adjusts to your phone</small></span><div class="seg" id="setGq"><button data-v="0">Auto</button><button data-v="1">Low</button><button data-v="2">Medium</button><button data-v="3">High</button></div></div>
     <div class="opt"><span>Controls<small id="ctlDesc"></small></span><div class="seg" id="setCtl"><button data-v="0">Standard</button><button data-v="1">Auto-fire</button><button data-v="2">Easy</button><button data-v="3">Classic</button></div></div>
     <div class="opt"><span>Button size</span><div class="seg" id="setBsz"><button data-v="0">S</button><button data-v="1">M</button><button data-v="2">L</button></div></div>
     <div class="opt"><span>Buttons on</span><div class="seg" id="setHand"><button data-v="0">Right</button><button data-v="1">Left</button></div></div>
     <div class="opt"><span>Aim assist</span><div class="seg" id="setAim"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
     <div class="opt"><span>FIRE button<small>Smart fire: drag to turn without shooting; it fires only while your aim is on an enemy.</small></span><div class="seg" id="setFb"><button data-v="0">Hold to fire</button><button data-v="1">Smart fire</button></div></div>
     <div class="opt"><span>Sound</span><div class="seg" id="setSnd"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
+    <div class="opt"><span>Save backup<small>Export saves a file and copies a code. Import or paste it on another phone</small></span><div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm" id="bkExport">Export</button><button class="btn sm" id="bkImport">Import file</button><button class="btn sm" id="bkPaste">Paste code</button><input type="file" id="bkFile" accept=".json,application/json,text/plain" style="display:none"></div></div>
     <div class="opt"><span>Reset all progress</span><button class="btn sm" id="resetBtn">Reset</button></div>
     <div class="row" style="margin-top:18px"><button class="btn pri" data-back="sMenu">Done</button></div>
   </div>
@@ -326,7 +331,13 @@ h3{font-size:15px;margin:18px 0 8px;text-transform:uppercase;letter-spacing:1px;
     <div class="opt"><span><b>? crates</b></span><span>Double damage, infinite ammo, speed or full health</span></div>
     <div class="opt"><span>Yellow, hands up</span><span>Hostage: don't shoot</span></div>
     <div class="opt"><span>Enemies</span><span>Shield: flank, flash or use AP ammo · Rusher: shoot before he reaches you · Sniper: watch for the red laser</span></div>
-    <div class="opt"><span>Keyboard</span><span>WASD, mouse, click · R Q F G E · V knife · H medkit · T streak · Esc</span></div>
+    <div class="opt"><span><b>Stealth</b></span><span>Knife an enemy who hasn't seen you, or from behind: takedown, +25 coins. Enemies who find a body raise the alarm. Win a mission without being spotted: Ghost bonus +250</span></div>
+    <div class="opt"><span><b>Windows</b></span><span>You can see and shoot through them; the glass breaks. Enemies outside can see in too</span></div>
+    <div class="opt"><span><b>Night vision</b> on night missions</span><span>On by default. Switch it in the pause menu (or N)</span></div>
+    <div class="opt"><span><b>Riot shield</b> (Armory, secondary)</span><span>Blocks 90% of damage from the front, pistol in the other hand, a little slower</span></div>
+    <div class="opt"><span><b>Drones</b> from floor / wave 6</span><span>Fly over cover, weak but fast. Listen for the buzz</span></div>
+    <div class="opt"><span><b>Gyro aim · graphics · backup</b></span><span>In Settings. Stats per gun are in Armory > Awards</span></div>
+    <div class="opt"><span>Keyboard</span><span>WASD, mouse, click · R Q F G E · V knife · H medkit · T streak · N night vision · Esc</span></div>
     <div class="row" style="margin-top:18px"><button class="btn pri" data-back="sMenu">Got it</button></div>
   </div>
 </section>
@@ -337,6 +348,7 @@ h3{font-size:15px;margin:18px 0 8px;text-transform:uppercase;letter-spacing:1px;
     <h2>Paused</h2>
     <div style="display:grid;gap:10px">
       <button class="btn pri" id="resume">Resume</button>
+      <button class="btn hide" id="nvBtn">Night vision: On</button>
       <button class="btn" id="restart">Restart</button>
       <button class="btn" id="quit">Quit</button>
     </div>
