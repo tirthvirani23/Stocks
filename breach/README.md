@@ -53,3 +53,10 @@ Top-down tactical shooter for iPhone (landscape). Plain HTML/JS, no libraries, w
 - Wet streets and puddles that reflect in the rain, sunlight shafts and dust through windows at dawn and dusk.
 - New home-screen icon and launch screens.
 - Fix: a mission ending could break the window list (a crash if a grenade went off afterwards).
+
+## v7.1 — Look up and down
+- First person now looks up and down: drag the right side (or the FIRE button) vertically, the controller's right stick, mouse, or tilt the phone with gyro aim on.
+- Where you aim vertically matters: aim at the head for headshots, shots over someone's head or into the floor miss, high shots clear low cover, grenades fly further when you aim up. Aim assist pulls toward the body; smart fire waits until you're on them.
+- Recoil kicks the view up briefly and settles back.
+- Crouch is now a double-tap on the right side (swipe down still works if Look up and down is off).
+- Settings: Look up and down — Off / On / Inverted.

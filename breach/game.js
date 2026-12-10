@@ -791,7 +791,7 @@ function snd(kind, x, y, vol = 1) {
    GAME STATE
    ============================================================ */
 let G = null, RUN = null, running = false, paused = false;
-const inp = { lookDX: 0, adsOn: false, mx: 0, my: 0, aim: 0, aiming: false, fire: false, interact: false, interactPress: false, keys: {}, mouse: { x: 0, y: 0, down: false, on: false } };
+const inp = { lookDX: 0, lookDY: 0, adsOn: false, mx: 0, my: 0, aim: 0, aiming: false, fire: false, interact: false, interactPress: false, keys: {}, mouse: { x: 0, y: 0, down: false, on: false } };
 
 function tile(x, y) { return (x < 0 || y < 0 || x >= G.w || y >= G.h) ? '#' : G.g[y][x]; }
 function doorAt(x, y) { return G.doors.get(y * G.w + x); }
@@ -991,7 +991,7 @@ function setupLevel(map) {
   rainSound(G.wx === 'rain');
   G.mapImg = prerender();
   G.decal = document.createElement('canvas'); G.decal.width = G.w * T; G.decal.height = G.h * T; G.dctx = G.decal.getContext('2d');
-  inp.adsOn = false; inp.lookDX = 0;
+  inp.adsOn = false; inp.lookDX = 0; inp.lookDY = 0;
   if (FPV()) {
     const d = G.dctx; for (const m of ['fill', 'fillRect', 'stroke', 'drawImage']) { const f = d[m].bind(d); d[m] = (...a) => { G.dd = 1; return f(...a); }; }
     r3Build(); R3.canvas.style.display = 'block'; document.body.classList.add('fpv');
@@ -1293,6 +1293,22 @@ function shoot(o, team, ang, dmg, speed, range, extra) {
     vx: Math.cos(ang) * speed, vy: Math.sin(ang) * speed, life: range / speed, dmg, team, dead: false, ox: o.x, oy: o.y, own: team === 'e' ? o : null }, extra));
 }
 const curW = () => G.p.w[G.p.wi];
+/* looking up and down: on in first person unless switched off in Settings */
+const pitchOn = () => FPV() && (save.pitch ?? 1) !== 0;
+const pitchSign = () => save.pitch === 2 ? -1 : 1;
+const eyeH = P => EYE - (P.slideT > 0 ? .72 : P.crouch ? .5 : 0);
+/* how tall a target is, in metres: [feet, head bottom, top] */
+function tBand(e) {
+  if (e.fly) return [1.75, 9, 2.35];
+  if (e.dog) return [0, 9, .75];
+  const k = clamp(e.r / 11, .9, 1.6) * (e.crouch || e.surr ? .68 : 1);
+  return [0, 1.46 * k, 1.9 * k];
+}
+/* how tall each kind of cover is: a high shot clears a desk but not a truck */
+const COVER_H = { desk: 1.1, shelf: 1.5, sofa: .85, plant: 1.15, barrel: .95, xbarrel: .95, truck: 2.5, wreck: 2.1 };
+const coverH = (tx, ty) => COVER_H[furn(tx, ty)] || 1.12;
+const bHt = (b, x = b.x, y = b.y) => b.h0 + b.tp * Math.hypot(x - b.ox, y - b.oy) * U;
+const aimPitch = (P, e) => { const [lo, , top] = tBand(e); return Math.atan2((e.fly || e.dog ? (lo + top) / 2 : top * .7) - eyeH(P), Math.max(8, dist(P, e)) * U); };
 function fireOne() {
   const P = G.p, w = curW(), st = w.st;
   if (!(G.pw.inf > 0)) w.mag--;
@@ -1301,9 +1317,11 @@ function fireOne() {
   const dmg = st.dmg * (G.pw.dd > 0 ? 2 : 1), am = save.ammo;
   for (let i = 0; i < st.pellets; i++) {
     const extra = { sid, wid: w.id, pen: (WEAPONS[w.id].cls === 'Sniper' || WEAPONS[w.id].cls === 'LMG' || am === 'ap' || st.pierce > 0) ? 1 : 0, pierce: st.pierce, proj: st.proj, ap: am === 'ap', hp: am === 'hp', inc: am === 'inc', xp: am === 'exp' && !st.proj, hitSet: null, pel: st.pellets > 1, critC: WEAPONS[w.id].cls === 'Sniper' ? .15 : .07 };
+    if (pitchOn()) { extra.tp = Math.tan((P.pitch || 0) + (P.rcl || 0) + rand(-spr, spr) * .7 + (st.pellets > 1 ? rand(-.03, .03) : 0)); extra.h0 = eyeH(P) - .06; }
     shoot(P, 'p', P.ang + rand(-spr, spr) + (st.pellets > 1 ? rand(-.03, .03) : 0), dmg, st.speed * rand(.95, 1.05), st.range * (st.pellets > 1 ? rand(.8, 1.1) : 1), extra);
   }
   rumble(Math.min(.8, .12 + st.kick * .05), .35, st.pellets > 1 || st.dmg > 50 ? 110 : 55);
+  if (pitchOn()) P.rcl = Math.min(.08, (P.rcl || 0) + st.kick * .004 * (st.grip ? .6 : 1) * (1 - .35 * G.ads) * (P.crouch ? .75 : 1));   /* recoil kicks the aim up, then it settles back */
   P.mf = st.proj === 'bolt' ? 0 : .05; G.kick = st.kick * (st.grip ? .6 : 1); G.shake = Math.max(G.shake, st.kick * .6 * (st.grip ? .6 : 1));
   if (!st.proj) { const a = P.ang + 1.57; part({ k: 'c', x: P.x + Math.cos(P.ang) * 8, y: P.y + Math.sin(P.ang) * 8, vx: Math.cos(a) * rand(60, 120), vy: Math.sin(a) * rand(60, 120), life: .6, max: .6, rot: rand(0, 6) }); }
   const cls = WEAPONS[w.id].cls;
@@ -1332,7 +1350,8 @@ function throwNade(which) {
   P[nkey]--;
   if (kind === 'clay') { G.mines.push({ x: P.x + Math.cos(P.ang) * 20, y: P.y + Math.sin(P.ang) * 20, ang: P.ang, arm: 1 }); snd('bounce'); radio('Claymore placed'); return; }
   snd('throw');
-  G.nades.push({ kind, x: P.x + Math.cos(P.ang) * 14, y: P.y + Math.sin(P.ang) * 14, vx: Math.cos(P.ang) * 330, vy: Math.sin(P.ang) * 330, t: kind === 'flash' ? 1.3 : kind === 'smoke' ? 1.2 : kind === 'fire' ? 1.1 : 2.0, rot: 0 });
+  const tv = 330 * (pitchOn() ? clamp(1 + (P.pitch || 0) * 1.1, .4, 1.55) : 1);
+  G.nades.push({ kind, x: P.x + Math.cos(P.ang) * 14, y: P.y + Math.sin(P.ang) * 14, vx: Math.cos(P.ang) * tv, vy: Math.sin(P.ang) * tv, t: kind === 'flash' ? 1.3 : kind === 'smoke' ? 1.2 : kind === 'fire' ? 1.1 : 2.0, rot: 0 });
   radio({ flash: 'Flashbang out!', frag: 'Frag out!', smoke: 'Smoke out!', fire: 'Fire in the hole!' }[kind]);
 }
 function knife() {
@@ -1841,9 +1860,13 @@ function update(rdt) {
     b.px = b.x; b.py = b.y;
     for (let i = 0; i < steps && !b.dead; i++) {
       b.x += sx; b.y += sy;
+      if (b.tp !== undefined && !b.proj) { const h = bHt(b); if (h < .02 || h > WALL - .03) { b.dead = true;
+        if (h < .02) { G.dctx.fillStyle = 'rgba(15,15,15,.55)'; G.dctx.fillRect(b.x - 1.5, b.y - 1.5, 3, 3); G.dd = 1; }
+        for (let k = 0; k < 3; k++) part({ k: 'u', x: b.x, y: b.y, h: clamp(h, .05, WALL - .1), vx: rand(-40, 40), vy: rand(-40, 40), life: .5, max: .5 });
+        sparks(b.x, b.y, ang + Math.PI, 2, '#ffe7a8'); if (b.xp) explode(b.x, b.y, 1.1 * T, 22, { sid: b.sid }); break; } }
       const tx = Math.floor(b.x / T), ty = Math.floor(b.y / T), tc = tile(tx, ty);
       if (tc === 'W') { const wi = G.win.get(ty * G.w + tx); if (wi && !wi.broken) breakGlass(wi, ang); }
-      if (blocksBullet(tx, ty) && (ty * G.w + tx) !== b.passK && !(b.ap && tc === 'D') && !(tc === 'c' && overCover(b, tx, ty))) {
+      if (blocksBullet(tx, ty) && (ty * G.w + tx) !== b.passK && !(b.ap && tc === 'D') && !(tc === 'c' && (overCover(b, tx, ty) || (b.tp !== undefined && bHt(b) > coverH(tx, ty))))) {
         const hx = b.x - sx, hy = b.y - sy;
         if (tc === 'c' && !b.proj) propHit(tx, ty, b.dmg * (b.team === 'p' ? 1 : .4), ang);
         if (tc === '#' && !b.proj && b.team === 'p' && wallThing(tx, ty, hx, hy)) { b.dead = true; break; }
@@ -1856,7 +1879,7 @@ function update(rdt) {
         if (b.proj === 'gren') explode(hx, hy, 2.4 * T, 130, { self: .5, sid: b.sid });
         else if (b.proj === 'bolt') { G.picks.push({ kind: 'b', x: hx, y: hy, taken: false }); sparks(hx, hy, ang + Math.PI, 3, '#d8a060'); }
         else {
-          const hh = tc === 'c' ? rand(.5, 1.05) : b.team === 'p' ? 1.42 + rand(-.22, .16) : 1.36 + rand(-.3, .2);
+          const hh = b.tp !== undefined ? clamp(bHt(b, hx, hy), tc === 'c' ? .1 : .05, tc === 'c' ? 1.05 : WALL - .05) : tc === 'c' ? rand(.5, 1.05) : b.team === 'p' ? 1.42 + rand(-.22, .16) : 1.36 + rand(-.3, .2);
           sparks(hx, hy, ang + Math.PI, 4, tc === '#' ? '#ffe7a8' : '#d8a060'); G.dctx.fillStyle = 'rgba(15,15,15,.6)'; G.dctx.fillRect(hx - 1.5, hy - 1.5, 3, 3);
           if (b.team === 'p' || Math.random() < .5) { wallMark(b.x, b.y, hx, hy, hh); for (let k = 0; k < 2; k++) part({ k: 'u', x: hx, y: hy, h: hh, vx: Math.cos(ang + Math.PI + rand(-.8, .8)) * rand(20, 60), vy: Math.sin(ang + Math.PI + rand(-.8, .8)) * rand(20, 60), life: rand(.5, .9), max: .9, size: rand(3, 6) }); }
           if (b.xp) explode(hx, hy, 1.1 * T, 22, { sid: b.sid });
@@ -1867,13 +1890,14 @@ function update(rdt) {
         for (const e of G.enemies) {
           if (e.dead || Math.hypot(e.x - b.x, e.y - b.y) >= e.r + 2) continue;
           if (b.hitSet && b.hitSet.has(e)) continue;
+          if (b.tp !== undefined && !b.proj) { const h = bHt(b), [lo, , top] = tBand(e); if (h < lo - .05 || h > top + .06) continue; }
           if (e.kind === 'flamer' && !b.proj && Math.abs(angDiff(e.ang, ang)) < .85 && Math.random() < .3) { b.dead = true; msg('Tank hit!', .8); e.tankHit = true; hurtEnemy(e, 9999, ang, b.sid, 'gun', b); explode(e.x, e.y, 2.3 * T, 110, { self: 1, sid: b.sid }); break; }
           if (e.kind === 'shield' && e.stun <= 0 && !b.ap && !b.proj && Math.abs(angDiff(e.ang, ang + Math.PI)) < 1.0) { b.dead = true; sparks(b.x, b.y, ang + Math.PI, 5, '#cfe3ff'); snd('ting', b.x, b.y, .6); break; }
           if (b.proj === 'gren') { b.dead = true; explode(b.x, b.y, 2.4 * T, 130, { self: .5, sid: b.sid }); break; }
           { // headshot = shot lined up with the centre of the target; otherwise a small chance of a critical hit
             const sp = Math.hypot(b.vx, b.vy) || 1, perp = Math.abs((e.x - b.x) * b.vy / sp - (e.y - b.y) * b.vx / sp);
             let dm = b.dmg; b.tag = null;
-            if (!b.proj && !e.fly && perp < e.r * .36) { dm *= b.pel ? 1.4 : e.kind === 'boss' ? 1.5 : 2; b.tag = 'head'; }
+            if (!b.proj && !e.fly && (b.tp !== undefined ? (bHt(b) >= tBand(e)[1] && perp < e.r * .6) : perp < e.r * .36)) { dm *= b.pel ? 1.4 : e.kind === 'boss' ? 1.5 : 2; b.tag = 'head'; }
             else if (!b.proj && Math.random() < b.critC) { dm *= 1.5; b.tag = 'crit'; }
             hurtEnemy(e, dm, ang, b.team === 'p' ? b.sid : undefined, b.team === 'p' ? 'gun' : 'ally', b);
           }
@@ -3065,7 +3089,7 @@ function r3Render(rdt) {
   R3.baseFov = (R3.baseFov || 62) + (fovT - (R3.baseFov || 62)) * Math.min(1, rdt * 6);
   if (G.blurT > 0) { G.blurT -= rdt; R3.renderer.domElement.style.filter = G.blurT > 0 ? `blur(${(G.blurT * 5).toFixed(1)}px)` : ''; }
   if (P.hp <= 0) { R3.deathT += rdt; cam.position.y = Math.max(.35, EYE - R3.deathT * 2.4); roll = Math.min(.6, R3.deathT * 1.5); }
-  cam.rotation.set(G.kick * .009 + (P.hp <= 0 ? -Math.min(.4, R3.deathT) : 0), -P.ang - Math.PI / 2, roll);
+  cam.rotation.set(G.kick * .009 + (P.hp <= 0 ? -Math.min(.4, R3.deathT) : pitchOn() ? (P.pitch || 0) + (P.rcl || 0) : 0), -P.ang - Math.PI / 2, roll);
   if (P.hp <= 0 && !R3.pBody) { const b = r3Soldier({ r: 11, col: '#3a5566', vest: '#22333d', head: '#5c7a61', gun: 20, kind: 'grunt' }); b.position.set(P.x * U, .12, P.y * U); b.rotation.set(0, -P.ang, Math.PI / 2 * .98); b.userData.blob.visible = false; R3.pBody = b; }
   const kc = P.hp <= 0 && G.killer && R3.deathT > 1.1 ? G.killer : null;
   if (kc) {   /* kill cam: look over the killer's shoulder at where you went down */
@@ -3186,7 +3210,7 @@ function r3Render(rdt) {
     const pl = b.team === 'p', x0 = b.px ?? b.x, y0 = b.py ?? b.y, bh = b.own && b.own.fly ? 1.9 : 1.36;
     if (pl && Math.hypot(x0 - P.x, y0 - P.y) < 20) continue;
     if (b.proj === 'bolt') seg(x0, 1.4, y0, b.x, 1.4, b.y, .6, .45, .25);
-    else if (pl) seg(x0, 1.42, y0, b.x, 1.42, b.y, 1, b.inc ? .55 : .9, b.inc ? .2 : .55);
+    else if (pl) { const h0 = b.tp !== undefined ? bHt(b, x0, y0) : 1.42, h1 = b.tp !== undefined ? bHt(b) : 1.42; seg(x0, h0, y0, b.x, h1, b.y, 1, b.inc ? .55 : .9, b.inc ? .2 : .55); }
     else seg(x0, bh, y0, b.x, bh, b.y, 1, .45, .3);
   }
   for (const e of G.enemies) if (!e.dead && e.kind === 'sniper' && e.aimT > 0) {
@@ -3459,6 +3483,7 @@ function fpvControl(P, st, defusing, dt, rdt) {
   const ml = Math.hypot(mx, my); if (ml > 1) { mx /= ml; my /= ml; }
   if (k.ArrowLeft) P.ang -= 2.6 * rdt; if (k.ArrowRight) P.ang += 2.6 * rdt;
   P.ang += inp.lookDX; inp.lookDX = 0;
+  if (pitchOn()) P.pitch = clamp((P.pitch || 0) + inp.lookDY, -1.05, .85); else P.pitch = 0; inp.lookDY = 0; P.rcl = (P.rcl || 0) * Math.exp(-rdt * 7);
   G.ads += (((inp.adsOn || pad.ads) && !G.carry ? 1 : 0) - G.ads) * Math.min(1, rdt * 12);
   const smart = save.fbMode === 1;
   let fire = inp.fire || (!!inp.fb && !smart) || inp.mouse.down || pad.fire;
@@ -3479,11 +3504,12 @@ function fpvControl(P, st, defusing, dt, rdt) {
   if (ctl === 2) {
     let best = null, bd = Math.min(st.range, 14 * T);
     for (const e of G.enemies) { if (e.dead || e.surr) continue; const d = dist(e, P), ea = Math.atan2(e.y - P.y, e.x - P.x); if (d < bd && Math.abs(angDiff(P.ang, ea)) < 1.25 && eyesXY(P.x, P.y, e.x, e.y)) { bd = d; best = e; } }
-    if (best) { G.autoT = best; P.ang += angDiff(P.ang, Math.atan2(best.y - P.y, best.x - P.x)) * Math.min(1, rdt * 7); }
+    if (best) { G.autoT = best; P.ang += angDiff(P.ang, Math.atan2(best.y - P.y, best.x - P.x)) * Math.min(1, rdt * 7); if (pitchOn()) P.pitch += (aimPitch(P, best) - P.pitch) * Math.min(1, rdt * 7); }
   } else if (save.aim && touchAim && (fire || G.ads > .5 || inp.fb) && (!pad.on || G.ads > .5)) {
     let best = null, bd = G.ads > .5 ? .07 : .13;
     for (const e of G.enemies) { if (e.dead || e.surr || dist(e, P) > 16 * T) continue; const df = Math.abs(angDiff(P.ang, Math.atan2(e.y - P.y, e.x - P.x))); if (df < bd && losXY(P.x, P.y, e.x, e.y)) { bd = df; best = e; } }
-    if (best) P.ang += angDiff(P.ang, Math.atan2(best.y - P.y, best.x - P.x)) * Math.min(1, rdt * 6);
+    if (best) { P.ang += angDiff(P.ang, Math.atan2(best.y - P.y, best.x - P.x)) * Math.min(1, rdt * 6); if (pitchOn()) { const tp = aimPitch(P, best), [, hb, top] = tBand(best), eh = eyeH(P), d = dist(P, best) * U, h = eh + Math.tan(P.pitch) * d;
+      if (h < hb - .02 || h > top) P.pitch += (tp - P.pitch) * Math.min(1, rdt * 4); } }   /* pulls toward the body; leaves you alone once you're on the head */
   }
   G.onT = onTarget(P, st);
   if ((ctl === 1 || ctl === 2 || (inp.fb && smart)) && !fire && G.onT) fire = true;
@@ -3507,6 +3533,9 @@ function onGyro(ev) {
   if (ev.alpha == null || ev.beta == null) return;
   const r = Math.PI / 180, a = ev.alpha * r, b = ev.beta * r, g = (ev.gamma || 0) * r;
   const wx = -Math.sin(g) * Math.cos(a) - Math.cos(g) * Math.sin(b) * Math.sin(a), wy = -Math.sin(g) * Math.sin(a) + Math.cos(g) * Math.sin(b) * Math.cos(a);
+  const el = Math.asin(clamp(-Math.cos(b) * Math.cos(g), -1, 1));
+  if (gyro.el != null && running && !paused && G && FPV() && save.gyro && pitchOn()) { const de = el - gyro.el; if (Math.abs(de) < .5) inp.lookDY += de * (save.gyro === 2 ? -1 : 1) * pitchSign() / (1 + (ADS_ZOOM(curW().id) - 1) * G.ads * .5); }
+  gyro.el = el;
   if (Math.hypot(wx, wy) < .3) { gyro.h = null; return; }
   const h = Math.atan2(wy, wx);
   if (gyro.h === null) { gyro.h = h; return; }
@@ -3843,6 +3872,7 @@ function padPoll(rdt) {
       /* aim slow-down when the crosshair crosses an enemy, like on console */
       const slow = G.onT ? .55 : 1;
       inp.lookDX += sx * sens * slow * rdt * (Math.abs(rx) > .97 ? 1.35 : 1);
+      if (pitchOn()) inp.lookDY -= Math.sign(ry) * Math.pow(Math.abs(ry), 1.7) * sens * .7 * slow * rdt * pitchSign();
       pad.aiming = false;
     } else {
       pad.aiming = Math.hypot(rx, ry) > .35;
@@ -3958,19 +3988,21 @@ function stickEnd(side) {
   sticks[side] = null; stickEl(side).style.display = 'none';
   if (side === 'l') { inp.mx = inp.my = 0; } else { inp.aiming = false; inp.fire = false; stickEl('r').classList.remove('fire'); }
 }
-function releaseAll() { looks.clear(); inp.lookDX = 0; if (inp.fb) fbEnd(); stickEnd('l'); stickEnd('r'); shots.clear(); inp.tapShot = null; inp.aiming = false; inp.fire = false; }
+function releaseAll() { looks.clear(); inp.lookDX = 0; inp.lookDY = 0; if (inp.fb) fbEnd(); stickEnd('l'); stickEnd('r'); shots.clear(); inp.tapShot = null; inp.aiming = false; inp.fire = false; }
 addEventListener('pointermove', e => {
   for (const s of ['l', 'r']) if (sticks[s] && sticks[s].id === e.pointerId) stickMove(s, e.clientX, e.clientY);
   if (shots.has(e.pointerId)) shots.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (inp.fb && inp.fb.id === e.pointerId) fbMove(e.clientX, e.clientY);
   if (looks.has(e.pointerId)) { const dx = e.clientX - looks.get(e.pointerId); inp.lookDX += dx * lookSens() * lookCurve(dx); looks.set(e.pointerId, e.clientX);
+    if (pitchOn()) { const ly = lookY.get(e.pointerId); if (ly) { const dy = e.clientY - (ly.py ?? ly.y); ly.py = e.clientY; inp.lookDY -= dy * lookSens() * .85 * lookCurve(dy) * pitchSign(); if (Math.hypot(e.clientX - ly.x, e.clientY - ly.y) > 12) ly.moved = true; } }
     const s0 = lookY.get(e.pointerId);
-    if (s0 && !s0.done && G && running && !paused && performance.now() - s0.t < 380) { const vy = e.clientY - s0.y, hx = Math.abs(e.clientX - s0.x); if (Math.abs(vy) > 70 && Math.abs(vy) > hx * 1.6) { s0.done = true; const P = G.p; if (vy > 0) { if (!P.crouch || P.sprint) crouchPress(); } else if (P.crouch) crouchPress(); } } }
-  if (document.pointerLockElement === cv && e.pointerType === 'mouse') inp.lookDX += (e.movementX || 0) * lookSens() * .4;
+    if (s0 && !s0.done && !pitchOn() && G && running && !paused && performance.now() - s0.t < 380) { const vy = e.clientY - s0.y, hx = Math.abs(e.clientX - s0.x); if (Math.abs(vy) > 70 && Math.abs(vy) > hx * 1.6) { s0.done = true; const P = G.p; if (vy > 0) { if (!P.crouch || P.sprint) crouchPress(); } else if (P.crouch) crouchPress(); } } }
+  if (document.pointerLockElement === cv && e.pointerType === 'mouse') { inp.lookDX += (e.movementX || 0) * lookSens() * .4; if (pitchOn()) inp.lookDY -= (e.movementY || 0) * lookSens() * .4 * pitchSign(); }
   if (e.pointerType === 'mouse') { inp.mouse.x = e.clientX; inp.mouse.y = e.clientY; if (running) inp.mouse.on = true; }
 }, { passive: true });
 const lookY = new Map();
-const endPtr = e => { lookY.delete(e.pointerId); for (const s of ['l', 'r']) if (sticks[s] && sticks[s].id === e.pointerId) stickEnd(s); shots.delete(e.pointerId); looks.delete(e.pointerId); if (inp.fb && inp.fb.id === e.pointerId) fbEnd(); if (e.pointerType === 'mouse' && inp.mouse.down) { inp.mouse.down = false; inp.fire = false; } };
+let lastLookTap = 0;
+const endPtr = e => { const lq = lookY.get(e.pointerId); if (lq && pitchOn() && !lq.moved && performance.now() - lq.t < 240 && G && running && !paused) { const now = performance.now(); if (now - lastLookTap < 450) { lastLookTap = 0; crouchPress(); } else lastLookTap = now; } lookY.delete(e.pointerId); for (const s of ['l', 'r']) if (sticks[s] && sticks[s].id === e.pointerId) stickEnd(s); shots.delete(e.pointerId); looks.delete(e.pointerId); if (inp.fb && inp.fb.id === e.pointerId) fbEnd(); if (e.pointerType === 'mouse' && inp.mouse.down) { inp.mouse.down = false; inp.fire = false; } };
 addEventListener('pointerup', endPtr); addEventListener('pointercancel', endPtr);
 /* buttons sit in two arcs around the Breach button in the bottom corner */
 function applyControls() {
@@ -3996,13 +4028,15 @@ function applyControls() {
   ha.style[side] = `calc(var(${sv}) + ${Math.round(c + 290 * kk)}px)`;
   ha.textContent = fp ? (ctlMode() === 2 ? 'Drag to look · auto aim' : 'Drag to look') : ['Tap or hold to shoot', 'Drag to aim · auto-fire', 'Auto aim & fire', 'Aim · push to fire'][ctlMode()];
 }
-const CTL_DESC_FPV = ['Drag the right side to look around. Hold FIRE to shoot; slide your thumb on it to keep turning.', 'Like Standard, and it also fires by itself when your crosshair is on an enemy.', 'Turns toward the nearest enemy in front of you and fires by itself. You move and look around.', 'Same as Standard in first person.'];
+const CTL_DESC_FPV = ['Drag the right side to look around and up or down; aim at the head for headshots. Hold FIRE to shoot; slide your thumb on it to keep aiming. Double-tap the right side to crouch.', 'Like Standard, and it also fires by itself when your crosshair is on an enemy.', 'Turns toward the nearest enemy in front of you and fires by itself. You move and look around.', 'Same as Standard in first person.'];
 const CTL_DESC = ['Tap or hold where you want to shoot.', 'Drag to aim. Fires by itself when the aim is on an enemy.', 'Aims at the nearest enemy and fires by itself. You just move.', 'Twin sticks: push the right stick to the edge to fire.'];
 function onTarget(P, st) {
   const R = Math.min(st.range, 14 * T); let best = Infinity, ok = false;
   for (const e of G.enemies) {
     if (e.dead || e.surr) continue; const d = dist(e, P); if (d > R || d > best) continue;
-    if (Math.abs(angDiff(P.ang, Math.atan2(e.y - P.y, e.x - P.x))) < Math.atan2(e.r + 5, d) + .03 && eyesXY(P.x, P.y, e.x, e.y)) { best = d; ok = true; }
+    if (Math.abs(angDiff(P.ang, Math.atan2(e.y - P.y, e.x - P.x))) < Math.atan2(e.r + 5, d) + .03 && eyesXY(P.x, P.y, e.x, e.y)) {
+      if (pitchOn()) { const h = eyeH(P) + Math.tan(P.pitch || 0) * d * U, [lo, , top] = tBand(e); if (h < lo || h > top + .03) continue; }
+      best = d; ok = true; }
   }
   if (ok) for (const c of G.civs) {   // never auto-fire through a hostage
     if (c.carried) continue;
@@ -4019,13 +4053,13 @@ function toggleMore(v = !moreOpen) { moreOpen = v; }
     e.preventDefault(); e.stopPropagation(); initAudio();
     if (!running || paused || !G || inp.fb) return;
     const r = el.getBoundingClientRect();
-    inp.fb = { id: e.pointerId, cx: r.left + r.width / 2, cy: r.top + r.height / 2, R: r.width / 2, drag: false, aim: 0, lx: e.clientX };
+    inp.fb = { id: e.pointerId, cx: r.left + r.width / 2, cy: r.top + r.height / 2, R: r.width / 2, drag: false, aim: 0, lx: e.clientX, ly: e.clientY };
     el.classList.add('dn'); fbMove(e.clientX, e.clientY);
   });
 })();
 function fbMove(x, y) {
   const f = inp.fb, dx = x - f.cx, dy = y - f.cy, l = Math.hypot(dx, dy);
-  if (FPV()) { inp.lookDX += (x - f.lx) * lookSens() * lookCurve(x - f.lx); f.lx = x; }
+  if (FPV()) { inp.lookDX += (x - f.lx) * lookSens() * lookCurve(x - f.lx); f.lx = x; if (pitchOn()) { inp.lookDY -= (y - (f.ly ?? y)) * lookSens() * .85 * pitchSign(); f.ly = y; } }
   else if (l > f.R * .3) { f.drag = true; f.aim = Math.atan2(dy, dx); }
   const m = Math.min(l, f.R * .45), knob = $('bFire').firstElementChild;
   knob.style.transform = l ? `translate(${dx / l * m}px,${dy / l * m}px)` : '';
@@ -4288,6 +4322,7 @@ function renderSet() {
   segSet('setHand', save.lefty, v => { save.lefty = v; persist(); applyControls(); });
   segSet('setView', save.view, v => { save.view = v; persist(); applyControls(); desc(); });
   segSet('setLook', save.look, v => { save.look = v; persist(); });
+  segSet('setPitch', save.pitch ?? 1, v => { save.pitch = v; persist(); });
   segSet('setAdsS', save.adsS ?? 1, v => { save.adsS = v; persist(); });
   segSet('setCurve', save.curve | 0, v => { save.curve = v; persist(); });
   segSet('setGyro', save.gyro | 0, v => { save.gyro = v; persist(); if (v) gyroStart(true); });
