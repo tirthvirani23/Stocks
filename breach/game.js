@@ -91,7 +91,7 @@ const DIFF = { react: [.8, .5, .32], spread: [.15, .1, .065], dmg: [6, 10, 15], 
    ============================================================ */
 const SAVE_KEY = 'breach-save-v1';
 function loadSave() { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || {}; } catch (e) { return {}; } }
-const save = Object.assign({ stars: [0, 0, 0], best: [0, 0, 0], diff: 1, aim: 1, snd: 1, mission: 0 }, loadSave());
+const save = Object.assign({ stars: [0, 0, 0], best: [0, 0, 0], diff: 1, aim: 1, snd: 1, mission: 0, ctl: 0, bsz: 1, lefty: 0 }, loadSave());
 function persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {} }
 function gunSave(id) { save.guns = save.guns || {}; return save.guns[id] || (save.guns[id] = { own: false, up: [0, 0, 0, 0], att: {}, skin: '', kills: 0 }); }
 const owns = id => gunSave(id).own;
@@ -974,23 +974,36 @@ function update(rdt) {
     const spd = 150 * st.move * P.spd * (inp.fire ? .82 : 1) * (defusing ? 0 : 1) * (G.pw.spd > 0 ? 1.35 : 1);
     P.moving = ml > .15;
     move(P, mx * spd * dt, my * spd * dt);
-    if (inp.mouse.on) { const sx = (P.x - G.cam.x) * ZOOM + W / 2, sy = (P.y - G.cam.y) * ZOOM + H / 2; inp.aim = Math.atan2(inp.mouse.y - sy, inp.mouse.x - sx); }
-    let aim = inp.aim;
-    if (save.aim && !inp.mouse.on && (inp.aiming || inp.fire)) {
-      let best = null, bd = .26;
+    const psx = (P.x - G.cam.x) * ZOOM + W / 2, psy = (P.y - G.cam.y) * ZOOM + H / 2, toScr = q => Math.atan2(q.y - psy, q.x - psx);
+    if (inp.mouse.on) inp.aim = toScr(inp.mouse);
+    const ctl = ctlMode();
+    let aim = inp.aim, aiming = inp.aiming || inp.mouse.on, fire = inp.fire, snap = false;
+    G.autoT = null;
+    if (shots.size && !inp.mouse.on) { let q; for (q of shots.values()); aim = toScr(q); aiming = fire = snap = true; G.tapMark = { x: q.x, y: q.y, t: .25 }; }
+    if (inp.tapShot) { aim = toScr(inp.tapShot); aiming = fire = snap = true; G.tapMark = { x: inp.tapShot.x, y: inp.tapShot.y, t: .3 }; inp.tapShot = null; }
+    if (G.tapMark) G.tapMark.t -= rdt;
+    if (ctl === 2 && !aiming) {
+      let bd = Math.min(st.range, 13 * T);
+      for (const e of G.enemies) { if (e.dead) continue; const d = dist(e, P); if (d < bd && eyesXY(P.x, P.y, e.x, e.y)) { bd = d; G.autoT = e; } }
+      if (G.autoT) { aim = Math.atan2(G.autoT.y - P.y, G.autoT.x - P.x); aiming = true; }
+    }
+    if (save.aim && !inp.mouse.on && aiming && !G.autoT) {
+      let best = null, bd = snap ? .3 : .26;
       for (const e of G.enemies) {
         if (e.dead || dist(e, P) > 12 * T) continue;
         const a = Math.atan2(e.y - P.y, e.x - P.x), df = Math.abs(angDiff(aim, a));
         if (df < bd && losXY(P.x, P.y, e.x, e.y)) { bd = df; best = a; }
       }
-      if (best !== null) aim = aim + angDiff(aim, best) * .7;
+      if (best !== null) aim = aim + angDiff(aim, best) * (snap ? .85 : .7);
     }
-    if (inp.aiming || inp.mouse.on) P.ang = P.ang + angDiff(P.ang, aim) * Math.min(1, rdt * 22);
+    if (snap) P.ang = aim;
+    else if (aiming) P.ang = P.ang + angDiff(P.ang, aim) * Math.min(1, rdt * (G.autoT ? 14 : 22));
     else if (P.moving) P.ang = P.ang + angDiff(P.ang, Math.atan2(my, mx)) * Math.min(1, rdt * 10);
+    if ((ctl === 1 || ctl === 2) && !inp.mouse.on && !fire && (inp.aiming || G.autoT) && onTarget(P, st)) fire = true;
     P.cd -= dt; P.mf = Math.max(0, P.mf - dt); P.knifeCd -= dt; P.knifeT = Math.max(0, P.knifeT - dt);
     if (P.reloadT > 0) { P.reloadT -= dt; if (P.reloadT <= 0) { const w = curW(), take = Math.min(w.st.mag - w.mag, w.res); w.mag += take; w.res -= take; P.reloadT = 0; } }
     if (P.burstLeft > 0) { P.burstT -= dt; if (P.burstT <= 0) { if (curW().mag > 0 || G.pw.inf > 0) fireOne(); P.burstLeft--; P.burstT = st.bd; if (P.burstLeft <= 0) { P.cd = st.rate; if (curW().mag <= 0) startReload(); } } }
-    else if (inp.fire && !defusing) pTrigger();
+    else if (fire && !defusing) pTrigger();
     G.near = null;
     let bestD = 1.45 * T;
     for (const d of G.doors.values()) { if (d.open) continue; const dd = Math.hypot(d.x * T + T / 2 - P.x, d.y * T + T / 2 - P.y); if (dd < bestD) { bestD = dd; G.near = d; } }
@@ -1278,6 +1291,13 @@ function render() {
     ctx.strokeStyle = G.killT > 0 ? '#ff4a4a' : '#fff'; ctx.lineWidth = 2; ctx.beginPath();
     for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { ctx.moveTo(hx + a * 5, hy + b * 5); ctx.lineTo(hx + a * 11, hy + b * 11); } ctx.stroke();
   }
+  if (G.tapMark && G.tapMark.t > 0) { ctx.strokeStyle = `rgba(255,90,90,${Math.min(1, G.tapMark.t * 4)})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(G.tapMark.x, G.tapMark.y, 26, 0, TAU); ctx.stroke(); }
+  if (G.autoT && !G.autoT.dead) {
+    const ex = (G.autoT.x - G.cam.x) * ZOOM + W / 2, ey = (G.autoT.y - G.cam.y) * ZOOM + H / 2, r = (G.autoT.r + 7) * ZOOM;
+    ctx.strokeStyle = 'rgba(255,80,80,.85)'; ctx.lineWidth = 2; ctx.beginPath();
+    for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { ctx.moveTo(ex + a * r, ey + b * r * .5); ctx.lineTo(ex + a * r, ey + b * r); ctx.lineTo(ex + a * r * .5, ey + b * r); }
+    ctx.stroke();
+  }
   if (G.slowT > 0) { ctx.fillStyle = 'rgba(0,0,0,.9)'; const bh = Math.min(1, G.slowT * 4) * H * .07; ctx.fillRect(0, 0, W, bh); ctx.fillRect(0, H - bh, W, bh); }
   if (P.hp > 0 && P.hp < P.maxhp * .35) G.hurt = Math.max(G.hurt, .25 + Math.sin(G.real * 5) * .1);
   if (G.hurt > 0) { const g = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * .3, W / 2, H / 2, Math.max(W, H) * .7); g.addColorStop(0, 'rgba(160,0,0,0)'); g.addColorStop(1, `rgba(160,0,0,${G.hurt * .7})`); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); }
@@ -1316,41 +1336,89 @@ function updHud() {
   setTxt('bBreach', nearBomb ? 'DEFUSE' : 'BREACH');
   setCls('bBreach', 'off', !(nearBomb || G.near));
   setCls('bTac', 'off', P.tacN <= 0); setCls('bLeth', 'off', P.lethN <= 0); setCls('bMed', 'off', P.meds <= 0 || P.hp >= P.maxhp);
-  setCls('bStreak', 'hide', !(P.air > 0 || P.uav > 0)); setTxt('lStreak', P.air > 0 ? 'AIRSTRIKE' : 'UAV'); setTxt('nStreak', String(P.air > 0 ? P.air : P.uav));
+  const hasStreak = P.air > 0 || P.uav > 0;
+  setCls('bMed', 'hide', !moreOpen); setCls('bStreak', 'hide', !moreOpen); setCls('bStreak', 'off', !hasStreak);
+  setCls('bMore', 'on', moreOpen); setCls('bMore', 'alert', hasStreak && !moreOpen); setTxt('lStreak', P.air > 0 ? 'AIRSTRIKE' : 'UAV'); setTxt('nStreak', String(P.air > 0 ? P.air : P.uav));
 }
 
 /* ============================================================
    INPUT
    ============================================================ */
-const sticks = { l: null, r: null };
+const sticks = { l: null, r: null };   // l = move stick, r = aim stick
 const STICK_R = 55;
+const shots = new Map();                // tap-to-shoot fingers: pointerId -> screen point
+let moreOpen = false;
+const ctlMode = () => save.ctl | 0;     // 0 tap to shoot, 1 auto-fire stick, 2 easy auto-aim, 3 classic
 const stickEl = s => $(s === 'l' ? 'sl' : 'sr');
-function bindZone(side) {
-  $(side === 'l' ? 'zl' : 'zr').addEventListener('pointerdown', e => {
-    e.preventDefault(); initAudio(); if (sticks[side]) return;
-    sticks[side] = { id: e.pointerId, ox: e.clientX, oy: e.clientY };
-    const el = stickEl(side); el.style.display = 'block'; el.style.left = e.clientX + 'px'; el.style.top = e.clientY + 'px'; el.firstElementChild.style.transform = '';
-  });
+function startStick(side, e) {
+  sticks[side] = { id: e.pointerId, ox: e.clientX, oy: e.clientY, sx: e.clientX, sy: e.clientY, t: performance.now(), moved: false };
+  const el = stickEl(side); el.style.display = 'block'; el.style.left = e.clientX + 'px'; el.style.top = e.clientY + 'px'; el.firstElementChild.style.transform = '';
 }
-bindZone('l'); bindZone('r');
+function zoneDown(zid, e) {
+  e.preventDefault(); initAudio();
+  const moveSide = (zid === 'zl') !== !!save.lefty;
+  if (moveSide && !sticks.l) { startStick('l', e); return; }
+  if (ctlMode() === 0) { shots.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (running && !paused) inp.tapShot = { x: e.clientX, y: e.clientY }; return; }
+  if (!moveSide && !sticks.r) startStick('r', e);
+}
+['zl', 'zr'].forEach(z => $(z).addEventListener('pointerdown', e => zoneDown(z, e)));
 function stickMove(side, x, y) {
   const s = sticks[side]; let dx = x - s.ox, dy = y - s.oy, l = Math.hypot(dx, dy);
+  if (Math.hypot(x - s.sx, y - s.sy) > 12) s.moved = true;
   if (l > STICK_R * 1.6) { const k = (l - STICK_R * 1.6) / l; s.ox += dx * k; s.oy += dy * k; dx = x - s.ox; dy = y - s.oy; l = Math.hypot(dx, dy); const el = stickEl(side); el.style.left = s.ox + 'px'; el.style.top = s.oy + 'px'; }
   const m = Math.min(1, l / STICK_R), kx = l ? dx / l : 0, ky = l ? dy / l : 0;
   stickEl(side).firstElementChild.style.transform = `translate(${kx * m * STICK_R}px,${ky * m * STICK_R}px)`;
   if (side === 'l') { const dz = m < .12 ? 0 : m; inp.mx = kx * dz; inp.my = ky * dz; }
-  else { if (l > 10) { inp.aim = Math.atan2(dy, dx); inp.aiming = true; } inp.fire = m > .62; stickEl('r').classList.toggle('fire', inp.fire); }
+  else { if (l > 10) { inp.aim = Math.atan2(dy, dx); inp.aiming = true; } inp.fire = m > (ctlMode() === 3 ? .62 : .93); stickEl('r').classList.toggle('fire', inp.fire); }
 }
 function stickEnd(side) {
+  const s = sticks[side]; if (!s) return;
+  if (side === 'l' && ctlMode() === 0 && !s.moved && performance.now() - s.t < 250 && running && !paused) inp.tapShot = { x: s.sx, y: s.sy };
   sticks[side] = null; stickEl(side).style.display = 'none';
   if (side === 'l') { inp.mx = inp.my = 0; } else { inp.aiming = false; inp.fire = false; stickEl('r').classList.remove('fire'); }
 }
+function releaseAll() { stickEnd('l'); stickEnd('r'); shots.clear(); inp.tapShot = null; inp.aiming = false; inp.fire = false; }
 addEventListener('pointermove', e => {
   for (const s of ['l', 'r']) if (sticks[s] && sticks[s].id === e.pointerId) stickMove(s, e.clientX, e.clientY);
+  if (shots.has(e.pointerId)) shots.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (e.pointerType === 'mouse') { inp.mouse.x = e.clientX; inp.mouse.y = e.clientY; if (running) inp.mouse.on = true; }
 }, { passive: true });
-const endPtr = e => { for (const s of ['l', 'r']) if (sticks[s] && sticks[s].id === e.pointerId) stickEnd(s); if (e.pointerType === 'mouse' && inp.mouse.down) { inp.mouse.down = false; inp.fire = false; } };
+const endPtr = e => { for (const s of ['l', 'r']) if (sticks[s] && sticks[s].id === e.pointerId) stickEnd(s); shots.delete(e.pointerId); if (e.pointerType === 'mouse' && inp.mouse.down) { inp.mouse.down = false; inp.fire = false; } };
 addEventListener('pointerup', endPtr); addEventListener('pointercancel', endPtr);
+/* buttons sit in two arcs around the Breach button in the bottom corner */
+function applyControls() {
+  const k = [.82, 1, 1.2][save.bsz] || 1, L = !!save.lefty, side = L ? 'left' : 'right', oth = L ? 'right' : 'left', sv = L ? '--sl' : '--sr', ov = L ? '--sr' : '--sl';
+  $('touch').style.setProperty('--k', k);
+  const bs = 54 * k, big = 80 * k, c = 16 * k + big / 2;
+  const put = (id, deg, r, size) => {
+    const a = deg * Math.PI / 180, ex = c + Math.cos(a) * r * k, ey = c + Math.sin(a) * r * k, el = $(id);
+    el.style[side] = `calc(var(${sv}) + ${(ex - size / 2).toFixed(1)}px)`; el.style[oth] = 'auto';
+    el.style.top = 'auto'; el.style.bottom = `calc(var(--sb) + ${(ey - size / 2).toFixed(1)}px)`;
+  };
+  put('bBreach', 0, 0, big);
+  put('bReload', 0, 84, bs); put('bSwap', 45, 84, bs); put('bKnife', 90, 84, bs);
+  put('bLeth', 12, 150, bs); put('bTac', 51, 150, bs); put('bMore', 90, 150, bs);
+  put('bMed', 15, 216, bs); put('bStreak', 48, 216, bs);
+  const hm = $('hintMove'), ha = $('hintAct');
+  for (const h of [hm, ha]) { h.style.left = h.style.right = 'auto'; }
+  hm.style[oth] = `calc(var(${ov}) + 24px)`;
+  ha.style[side] = `calc(var(${sv}) + ${Math.round(c + 230 * k)}px)`;
+  ha.textContent = ['Tap / hold to shoot', 'Drag to aim · auto-fire', 'Auto aim & fire', 'Aim · push to fire'][ctlMode()];
+}
+const CTL_DESC = ['Tap or hold where you want to shoot.', 'Drag to aim. Fires by itself when the aim is on an enemy.', 'Aims at the nearest enemy and fires by itself. You just move.', 'Twin sticks: push the right stick to the edge to fire.'];
+function onTarget(P, st) {
+  const R = Math.min(st.range, 14 * T); let best = Infinity, ok = false;
+  for (const e of G.enemies) {
+    if (e.dead) continue; const d = dist(e, P); if (d > R || d > best) continue;
+    if (Math.abs(angDiff(P.ang, Math.atan2(e.y - P.y, e.x - P.x))) < Math.atan2(e.r + 5, d) + .03 && eyesXY(P.x, P.y, e.x, e.y)) { best = d; ok = true; }
+  }
+  if (ok) for (const c of G.civs) {   // never auto-fire through a hostage
+    if (c.dead) continue; const d = dist(c, P);
+    if (d < best && Math.abs(angDiff(P.ang, Math.atan2(c.y - P.y, c.x - P.x))) < Math.atan2(c.r + 6, d) + .03) return false;
+  }
+  return ok;
+}
+function toggleMore(v = !moreOpen) { moreOpen = v; }
 cv.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && running) { initAudio(); inp.mouse.on = true; inp.mouse.down = true; inp.fire = true; } });
 function tbtn(id, down, up) {
   const el = $(id);
@@ -1363,8 +1431,9 @@ tbtn('bSwap', () => swapW());
 tbtn('bTac', () => throwNade('tac'));
 tbtn('bLeth', () => throwNade('leth'));
 tbtn('bKnife', () => knife());
-tbtn('bMed', () => useMed());
-tbtn('bStreak', () => useStreak());
+tbtn('bMed', () => { useMed(); toggleMore(false); });
+tbtn('bMore', () => toggleMore());
+tbtn('bStreak', () => { useStreak(); toggleMore(false); });
 tbtn('bBreach', () => { inp.interact = true; inp.interactPress = true; }, () => { inp.interact = false; });
 addEventListener('keydown', e => {
   if (e.repeat) return;
@@ -1396,10 +1465,10 @@ function showScreen(id) {
 function leaveGame() {
   running = false; paused = false; G = null;
   $('hud').classList.add('hide'); $('touch').classList.add('hide'); $('rot').classList.remove('need');
-  stickEnd('l'); stickEnd('r'); if (ringGain) ringGain.gain.value = 0;
+  releaseAll(); moreOpen = false; if (ringGain) ringGain.gain.value = 0;
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height);
 }
-function pause() { if (!running) return; paused = true; showScreen('sPause'); stickEnd('l'); stickEnd('r'); inp.interact = false; inp.fire = false; $('quit').textContent = RUN.mode === 'campaign' ? 'Quit mission' : 'End run'; }
+function pause() { if (!running) return; paused = true; showScreen('sPause'); releaseAll(); inp.interact = false; inp.fire = false; $('quit').textContent = RUN.mode === 'campaign' ? 'Quit mission' : 'End run'; }
 function resume() { paused = false; showScreen(null); last = performance.now(); }
 const starStr = n => '★'.repeat(n) + '<i>' + '★'.repeat(3 - n) + '</i>';
 function renderMenu() { $('rankPill').innerHTML = `Rank <b>${rankName()}</b> · ${fmtN(save.stats.kills)} kills · ${totalStars()}/9 stars`; }
@@ -1535,6 +1604,10 @@ function renderSet() {
   segSet('setDiff', save.diff, v => { save.diff = v; persist(); });
   segSet('setAim', save.aim, v => { save.aim = v; persist(); });
   segSet('setSnd', save.snd, v => { save.snd = v; persist(); });
+  const desc = () => { $('ctlDesc').textContent = CTL_DESC[ctlMode()]; };
+  segSet('setCtl', save.ctl, v => { save.ctl = v; persist(); applyControls(); desc(); }); desc();
+  segSet('setBsz', save.bsz, v => { save.bsz = v; persist(); applyControls(); });
+  segSet('setHand', save.lefty, v => { save.lefty = v; persist(); applyControls(); });
 }
 let resetArm = 0;
 $('resetBtn').onclick = () => {
@@ -1628,7 +1701,7 @@ function resize() {
   cv.width = fog.width = Math.round(W * DPR); cv.height = fog.height = Math.round(H * DPR);
   ZOOM = clamp(Math.min(W, H) / 350, .85, 2.2);
 }
-addEventListener('resize', resize); resize();
+addEventListener('resize', resize); resize(); applyControls();
 let last = performance.now();
 function frame(now) {
   requestAnimationFrame(frame);
@@ -1638,5 +1711,5 @@ function frame(now) {
 requestAnimationFrame(frame);
 showScreen('sMenu');
 (function dailyLogin() { const d = today(); if (save.lastLogin !== d) { const first = !save.lastLogin; save.lastLogin = d; addCoins(first ? 250 : 100); persist(); setTimeout(() => toast(first ? 'Welcome bonus +250 coins' : 'Daily bonus +100 coins'), 600); } })();
-window.__breach = { get G() { return G; }, get RUN() { return RUN; }, save, startCampaign, startInfinity, genLevel, inp, persist };
+window.__breach = { get G() { return G; }, get RUN() { return RUN; }, shots, applyControls, save, startCampaign, startInfinity, genLevel, inp, persist };
 })();
