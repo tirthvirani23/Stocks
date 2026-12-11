@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Breach &amp; Clear</title>
+<meta name="description" content="Top-down tactical shooter: breach doors, throw flashbangs, rescue hostages, endless Infinity mode and a gun shop. Works offline.">
+<meta name="theme-color" content="#0d1014">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Breach">
+<meta name="format-detection" content="telephone=no">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-startup-image" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: landscape)" href="splash/s-2796x1290.png">
+<link rel="apple-touch-startup-image" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: landscape)" href="splash/s-2556x1179.png">
+<link rel="apple-touch-startup-image" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: landscape)" href="splash/s-2532x1170.png">
+<link rel="apple-touch-startup-image" media="(device-width: 360px) and (device-height: 780px) and (-webkit-device-pixel-ratio: 3) and (orientation: landscape)" href="splash/s-2340x1080.png">
+<link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: landscape)" href="splash/s-1792x828.png">
+<link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3) and (orientation: landscape)" href="splash/s-2688x1242.png">
+<link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: landscape)" href="splash/s-2436x1125.png">
+<link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 736px) and (-webkit-device-pixel-ratio: 3) and (orientation: landscape)" href="splash/s-2208x1242.png">
+<link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: landscape)" href="splash/s-1334x750.png">
+<link rel="apple-touch-startup-image" media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: landscape)" href="splash/s-2778x1284.png">
+<link rel="apple-touch-startup-image" media="(device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: landscape)" href="splash/s-2622x1206.png">
+<link rel="apple-touch-startup-image" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: landscape)" href="splash/s-2868x1320.png">
+<link rel="apple-touch-startup-image" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/p-1290x2796.png">
+<link rel="apple-touch-startup-image" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/p-1179x2556.png">
+<link rel="apple-touch-startup-image" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/p-1170x2532.png">
+<link rel="apple-touch-startup-image" media="(device-width: 360px) and (device-height: 780px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/p-1080x2340.png">
+<link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="splash/p-828x1792.png">
+<link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/p-1242x2688.png">
+<link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/p-1125x2436.png">
+<link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 736px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/p-1242x2208.png">
+<link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="splash/p-750x1334.png">
+<link rel="apple-touch-startup-image" media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/p-1284x2778.png">
+<link rel="apple-touch-startup-image" media="(device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/p-1206x2622.png">
+<link rel="apple-touch-startup-image" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/p-1320x2868.png">
+<style>
+:root{--bg:#0d1014;--panel:#161b21;--panel2:#1d242c;--line:#2a323b;--ink:#e9edf1;--mute:#8b96a3;--acc:#f2b632;--red:#e5484d;--grn:#46c37b;--blue:#4aa8d8;
+  --st:env(safe-area-inset-top);--sb:env(safe-area-inset-bottom);--sl:env(safe-area-inset-left);--sr:env(safe-area-inset-right)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);overscroll-behavior:none;touch-action:none;
+  font:15px/1.35 "Avenir Next Condensed","Arial Narrow",-apple-system,"Segoe UI",Roboto,sans-serif}
+#cv,#gl{position:fixed;inset:0;width:100%;height:100%;display:block}
+#gl{display:none}
+.fpv .radio{top:calc(var(--st) + 206px)}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+.hide{display:none!important}
+.cn{display:inline-block;width:.9em;height:.9em;border-radius:50%;background:radial-gradient(circle at 35% 35%,#ffe28a,#f2b632 55%,#b98510);vertical-align:-.1em;box-shadow:inset 0 0 0 1.5px #a8770c}
+
+/* ---------- screens ---------- */
+.scr{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;overflow-y:auto;touch-action:pan-y;-webkit-overflow-scrolling:touch;
+  padding:calc(var(--st) + 18px) calc(var(--sr) + 20px) calc(var(--sb) + 18px) calc(var(--sl) + 20px);
+  background:radial-gradient(120% 90% at 80% 0%,#1d2630 0%,#0d1014 60%)}
+.scr.dim{background:rgba(8,10,13,.88);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
+.wrap{width:100%;max-width:900px;margin:auto}
+.wrap.top{margin-top:0}
+h1{font-size:clamp(44px,9vw,78px);line-height:.92;margin:0;letter-spacing:1px;font-weight:800;text-transform:uppercase}
+h1 em{font-style:normal;color:var(--acc)}
+h2{font-size:28px;margin:0 0 12px;text-transform:uppercase;letter-spacing:.5px}
+h3{font-size:15px;margin:18px 0 8px;text-transform:uppercase;letter-spacing:1px;color:var(--mute)}
+.sub{color:var(--mute);margin:8px 0 18px;max-width:52ch}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.btn{min-height:46px;padding:11px 20px;border-radius:12px;background:var(--panel);border:1px solid var(--line);font-weight:700;
+  font-size:16px;text-transform:uppercase;letter-spacing:.5px}
+.btn.pri{background:var(--acc);color:#141414;border-color:var(--acc)}
+.btn.sm{min-height:38px;padding:7px 14px;font-size:14px;border-radius:10px}
+.btn:active{transform:scale(.97)}
+.btn[disabled]{opacity:.35}
+.pill{display:inline-flex;gap:8px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:6px 14px;color:var(--mute)}
+.pill b{color:var(--ink)}
+.title-art{display:flex;gap:28px;align-items:center}
+.title-art>div{flex:1;min-width:0}
+@media (orientation:portrait){.title-art{flex-wrap:wrap}}
+.title-art svg{width:min(220px,28vw);height:auto;flex:none}
+@media (max-height:460px){h1{font-size:clamp(36px,7.5vw,60px)}.title-art .sub{margin:6px 0 8px}}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin:4px 0 16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;text-align:left;display:flex;flex-direction:column;gap:5px}
+.card.sel{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
+.card.lock{opacity:.45}
+.card .k{color:var(--acc);font-size:12px;text-transform:uppercase;letter-spacing:1px;font-weight:700}
+.card b{font-size:19px;text-transform:uppercase}
+.card p{margin:0;color:var(--mute);font-size:14px}
+.card .tag{align-self:flex-start;font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:1px;padding:3px 8px;border-radius:6px;background:var(--panel2);color:var(--mute)}
+.card .tag.own{color:var(--grn)}.card .tag.eq{background:var(--acc);color:#141414}
+.stars{color:var(--acc);font-size:20px;letter-spacing:2px}
+.stars i{font-style:normal;color:#3a434d}
+.stat{display:grid;grid-template-columns:78px 1fr;gap:8px;align-items:center;font-size:13px;color:var(--mute)}
+.bar{height:6px;background:#262e36;border-radius:3px;overflow:hidden}.bar span{display:block;height:100%;background:var(--ink)}
+.opt{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:11px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.opt small{color:var(--mute);display:block}
+.seg{display:flex;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:3px;gap:2px}
+.seg button{padding:8px 13px;border-radius:8px;font-weight:700;min-height:38px}
+.seg button.on{background:var(--acc);color:#141414}
+.seg button[disabled]{opacity:.3}
+.tabs{display:flex;gap:6px;overflow-x:auto;margin:0 0 12px;padding-bottom:2px}
+.tabs button{flex:none;padding:9px 16px;border-radius:999px;background:var(--panel);border:1px solid var(--line);font-weight:700;text-transform:uppercase;font-size:14px}
+.tabs button.on{background:var(--ink);color:#111}
+.hscroll{display:flex;gap:10px;overflow-x:auto;padding-bottom:4px;margin-bottom:6px;touch-action:pan-x pan-y}
+.hscroll .card{flex:none;width:200px}
+.pips{display:flex;gap:3px}.pips i{width:16px;height:8px;border-radius:2px;background:#2c343d}.pips i.on{background:var(--acc)}
+.res{display:grid;grid-template-columns:1fr auto;gap:5px 30px;max-width:440px;margin:12px 0 16px;font-size:17px}
+.res span:nth-child(even){text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+.big-stars{font-size:50px;letter-spacing:6px;color:var(--acc);line-height:1}
+.big-stars i{font-style:normal;color:#2c343d}
+.unlock{color:var(--grn);font-weight:700;margin:-6px 0 14px}
+.hdr{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap;padding-right:110px}
+.hdr h2{margin:0}
+.rot{position:fixed;inset:0;z-index:60;background:var(--bg);display:none;align-items:center;justify-content:center;text-align:center;padding:30px;flex-direction:column;gap:14px}
+.rot svg{width:90px}
+#coinPill{position:fixed;z-index:40;right:calc(var(--sr) + 16px);top:calc(var(--st) + 12px);font-weight:800;font-size:17px;color:var(--ink)}
+#toast{position:fixed;z-index:70;left:50%;bottom:calc(var(--sb) + 20px);transform:translateX(-50%) translateY(20px);background:#1f2830;border:1px solid var(--acc);
+  color:var(--ink);padding:10px 18px;border-radius:12px;font-weight:700;opacity:0;transition:.25s;pointer-events:none;text-align:center;max-width:90vw}
+#toast.on{opacity:1;transform:translateX(-50%)}
+
+/* ---------- HUD ---------- */
+#hud{position:fixed;inset:0;z-index:10;pointer-events:none}
+.hp{position:absolute;left:calc(var(--sl) + 14px);top:calc(var(--st) + 10px);width:170px}
+.hp .bar{height:9px;margin-top:4px;background:rgba(255,255,255,.12)}
+.hp .bar span{background:var(--grn);transition:width .15s}
+.hp .bar.ar span{background:var(--blue)}
+.hp small{font-size:12px;color:#c7d0d9;text-transform:uppercase;letter-spacing:1px}
+.hcoin{margin-top:6px;font-weight:800;font-size:16px;text-shadow:0 1px 3px #000}
+.hcoin em{font-style:normal;color:var(--acc);margin-left:6px}
+.pw{font-size:12px;font-weight:800;letter-spacing:1px;color:#7fd3ff;text-shadow:0 1px 3px #000;margin-top:3px}
+.obj{position:absolute;left:50%;transform:translateX(-50%);top:calc(var(--st) + 8px);text-align:center;font-weight:700;
+  font-size:15px;text-transform:uppercase;letter-spacing:1px;text-shadow:0 1px 3px #000;white-space:nowrap}
+.obj small{display:block;font-size:18px;color:var(--acc);font-variant-numeric:tabular-nums}
+.boss{width:220px;margin:6px auto 0}.boss .bar{height:8px;background:rgba(255,255,255,.15)}.boss .bar span{background:var(--red)}
+.boss small{font-size:11px;color:#ff9a9a}
+.ammo{position:absolute;right:calc(var(--sr) + 16px);top:calc(var(--st) + 10px);text-align:right;text-shadow:0 1px 3px #000;margin-right:56px}
+.ammo b{font-size:30px;font-variant-numeric:tabular-nums}
+.ammo span{color:#c7d0d9}
+.ammo small{display:block;text-transform:uppercase;letter-spacing:1px;font-size:12px;color:#c7d0d9}
+.msg{position:absolute;left:50%;top:30%;transform:translateX(-50%);font-size:26px;font-weight:800;letter-spacing:2px;text-transform:uppercase;
+  color:var(--acc);text-shadow:0 2px 6px #000;opacity:0;transition:opacity .25s;white-space:nowrap}
+.msg.on{opacity:1}
+.radio{position:absolute;left:calc(var(--sl) + 14px);top:calc(var(--st) + 112px);font-size:14px;color:#9fe0b4;text-shadow:0 1px 3px #000;
+  text-transform:uppercase;letter-spacing:1px;opacity:0;transition:opacity .3s}
+.radio.on{opacity:1}
+#tut{position:fixed;z-index:13;left:50%;top:calc(var(--st) + 64px);transform:translateX(-50%);max-width:min(560px,80vw);background:rgba(16,21,27,.9);border:1px solid var(--acc);
+  border-radius:14px;padding:10px 16px;text-align:center;font-weight:700;font-size:15px;display:none;pointer-events:auto}
+#tut.on{display:block}
+#tut b{color:var(--acc);margin-right:8px}
+#tut small{display:block;font-size:11px;color:var(--mute);font-weight:600;margin-top:4px;text-transform:uppercase;letter-spacing:1px}
+.ccard{display:flex;align-items:center;gap:12px;border-radius:12px;padding:8px 12px;min-height:58px;color:#fff;border:1px solid rgba(255,255,255,.14);box-shadow:inset 0 0 0 999px rgba(0,0,0,.18);text-align:left}
+.ccard.mini{min-height:34px;padding:0;margin:-2px 0 8px;box-shadow:none}
+.cc-l{display:grid;place-items:center;min-width:46px;height:46px;border-radius:50%;background:rgba(0,0,0,.45);border:2px solid var(--acc);line-height:1}
+.cc-l b{font-size:19px}.cc-l small{font-size:8px;letter-spacing:1px;color:var(--acc)}
+.cc-m{flex:1;display:grid;gap:3px;min-width:0}.cc-m span{font-weight:800;font-size:16px;text-shadow:0 1px 3px #000}.cc-m em{font-style:normal;font-size:12px;opacity:.85;text-shadow:0 1px 2px #000;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cc-m i{display:block;height:4px;border-radius:3px;background:rgba(0,0,0,.45)}.cc-m u{display:block;height:100%;border-radius:3px;background:var(--acc)}
+.pres{color:#f2b632;margin-right:6px;letter-spacing:-1px}
+.seg.wrapseg{flex-wrap:wrap}.sw{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px;border:1px solid rgba(255,255,255,.25)}
+.oprow{display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin:6px 0}#opPrev{border-radius:14px;border:1px solid var(--line);width:160px;height:189px}
+.daily hr{border:0;border-top:1px solid var(--line);margin:6px 0}
+#medalPop{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 62px);transform:translate(-50%,0) scale(.6);opacity:0;pointer-events:none;z-index:30;text-align:center;background:linear-gradient(135deg,rgba(242,182,50,.92),rgba(180,110,20,.92));color:#111;border-radius:12px;padding:6px 18px;box-shadow:0 6px 24px rgba(0,0,0,.5)}
+#medalPop b{display:block;font-size:17px;letter-spacing:1px;text-transform:uppercase}#medalPop small{font-size:11px;font-weight:700}
+#medalPop.on{animation:mpop 1.8s ease forwards}
+@keyframes mpop{0%{opacity:0;transform:translate(-50%,0) scale(.6)}12%{opacity:1;transform:translate(-50%,0) scale(1.08)}20%{transform:translate(-50%,0) scale(1)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-14px) scale(1)}}
+#splash{position:fixed;inset:0;z-index:200;background:radial-gradient(ellipse at 50% 40%,#1e2731,#0b0e12 70%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;transition:opacity .45s;pointer-events:none}
+#splash img{width:96px;height:96px;border-radius:22px;box-shadow:0 10px 40px rgba(0,0,0,.6)}#splash b{font-size:28px;font-weight:900;letter-spacing:.04em;color:#fff}#splash em{font-style:normal;color:var(--acc)}#splash.off{opacity:0}
+.daily{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 14px;margin:0 0 14px;display:grid;gap:3px;font-size:14px;max-width:520px}
+.daily b{color:var(--acc);text-transform:uppercase;letter-spacing:1px;font-size:12px}
+.daily span em{font-style:normal;color:var(--mute);margin-left:6px}
+.daily span.dn{color:#9fe0b4}
+.daily small{color:var(--mute);font-size:12px}
+#pause{position:absolute;right:calc(var(--sr) + 10px);top:calc(var(--st) + 8px);width:44px;height:44px;border-radius:12px;
+  background:rgba(22,27,33,.7);border:1px solid var(--line);pointer-events:auto;display:grid;place-items:center}
+
+/* ---------- touch controls ---------- */
+#touch{position:fixed;inset:0;z-index:11;pointer-events:none}
+body.padmode #touch,body.padmode #hintMove,body.padmode #hintAct{display:none!important}
+.pf{outline:3px solid var(--acc)!important;outline-offset:3px}
+#touch .zone,#touch .tb{pointer-events:auto}
+.zone{position:absolute;top:0;bottom:0;width:50%}
+.zone.l{left:0}.zone.r{right:0}
+.stick{position:absolute;width:130px;height:130px;margin:-65px 0 0 -65px;border-radius:50%;border:2px solid rgba(255,255,255,.22);
+  background:rgba(255,255,255,.05);pointer-events:none;display:none}
+.stick i{position:absolute;left:50%;top:50%;width:56px;height:56px;margin:-28px 0 0 -28px;border-radius:50%;background:rgba(255,255,255,.35)}
+.stick.fire{border-color:rgba(229,72,77,.6)}.stick.fire i{background:rgba(229,72,77,.6)}
+.hint{position:absolute;bottom:calc(var(--sb) + 18px);font-size:12px;color:rgba(255,255,255,.35);text-transform:uppercase;letter-spacing:1px;pointer-events:none}
+.hint.l{left:calc(var(--sl) + 24px)}.hint.r{right:calc(var(--sr) + 24px)}
+.tb{position:absolute;width:calc(54px*var(--k,1));height:calc(54px*var(--k,1));border-radius:50%;background:rgba(22,27,33,.72);border:1.5px solid rgba(255,255,255,.22);
+  font-weight:800;font-size:calc(10px*var(--k,1));letter-spacing:.3px;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.1}
+.tb b{font-size:calc(17px*var(--k,1))}
+.tb:active,.tb.dn{background:rgba(242,182,50,.45)}
+.tb.off{opacity:.3}
+#bBreach{width:calc(68px*var(--k,1));height:calc(68px*var(--k,1));font-size:calc(12px*var(--k,1));background:rgba(242,182,50,.85);color:#141414;border-color:var(--acc)}
+#bBreach.dn{background:#fff}
+#bFire{width:calc(100px*var(--k,1));height:calc(100px*var(--k,1));font-size:calc(13px*var(--k,1));background:rgba(229,72,77,.5);border:2px solid rgba(255,138,138,.9);touch-action:none}
+#bFire.dn{background:rgba(229,72,77,.8)}
+#bFire .knob{position:absolute;left:32%;top:32%;width:36%;height:36%;border-radius:50%;background:rgba(255,255,255,.28);pointer-events:none}
+#bFire span{position:relative;pointer-events:none;margin-top:58%}
+#bStreak,#bMore.alert{background:rgba(229,72,77,.75);border-color:#ff8a8a}
+#bMore.on{background:rgba(242,182,50,.45)}
+@media (pointer:fine){#touch .zone,#touch .hint{display:none}}
+@media (orientation:portrait) and (pointer:coarse){.rot.need{display:flex}}
+@media (max-height:460px){h2{font-size:23px;margin-bottom:6px}.big-stars{font-size:36px}.res{font-size:15px;margin:8px 0 10px;gap:2px 30px}
+  .scr{padding-top:calc(var(--st) + 10px)}.sub{margin:6px 0 12px}h3{margin:12px 0 6px}}
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+
+<div id="hud" class="hide">
+  <div class="hp"><small>Health</small><div class="bar"><span id="hpBar"></span></div><div class="bar ar"><span id="arBar"></span></div>
+    <div class="hcoin"><i class="cn"></i> <span id="cRun">0</span><em id="cMult"></em></div><div class="pw" id="pw"></div></div>
+  <div class="obj"><span id="objT"></span><small id="objS"></small><div class="boss hide" id="bossBox"><small>BOSS</small><div class="bar"><span id="bossBar"></span></div></div></div>
+  <div class="ammo"><b id="amMag">30</b> <span id="amRes">/ 120</span><small id="amW">AR</small></div>
+  <div class="msg" id="msg"></div>
+  <div class="radio" id="radio"></div>
+  <button id="pause" aria-label="Pause"><svg width="18" height="18" viewBox="0 0 18 18"><rect x="3" y="2" width="4" height="14" rx="1" fill="#fff"/><rect x="11" y="2" width="4" height="14" rx="1" fill="#fff"/></svg></button>
+</div>
+
+<div id="touch" class="hide">
+  <div class="zone l" id="zl"></div><div class="zone r" id="zr"></div>
+  <div class="stick" id="sl"><i></i></div><div class="stick" id="sr"><i></i></div>
+  <div class="hint" id="hintMove">Move</div><div class="hint" id="hintAct">Tap to shoot</div>
+  <div class="tb" id="bFire"><i class="knob"></i><span>FIRE</span></div>
+  <button class="tb" id="bReload"><b>R</b>RELOAD</button>
+  <button class="tb" id="bSwap"><b>⇄</b>SWAP</button>
+  <button class="tb" id="bTac"><b id="nTac">2</b><span id="lTac">FLASH</span></button>
+  <button class="tb" id="bLeth"><b id="nLeth">1</b><span id="lLeth">FRAG</span></button>
+  <button class="tb off" id="bBreach">BREACH</button>
+  <button class="tb" id="bKnife"><b>⟋</b>KNIFE</button>
+  <button class="tb hide" id="bAds"><b>◎</b>AIM</button>
+  <button class="tb" id="bMore"><b>⋯</b>MORE</button>
+  <button class="tb hide" id="bMed"><b id="nMed">0</b>MEDKIT</button>
+  <button class="tb hide" id="bStreak"><b id="nStreak">!</b><span id="lStreak">UAV</span></button>
+</div>
+
+<div id="coinPill" class="pill"><i class="cn"></i><b id="coinVal">0</b></div>
+<div id="toast"></div>
+<div id="medalPop"></div>
+<div id="tut"></div>
+
+<!-- MAIN MENU -->
+<div id="splash"><img src="icon-192.png" alt=""><b>BREACH <em>&amp; CLEAR</em></b></div>
+<section class="scr" id="sMenu">
+  <div class="wrap">
+    <div class="title-art">
+      <svg viewBox="0 0 200 200" aria-hidden="true">
+        <rect x="20" y="20" width="160" height="160" rx="10" fill="#1b2229" stroke="#36414c" stroke-width="4"/>
+        <rect x="70" y="20" width="60" height="10" fill="#0d1014"/>
+        <path d="M70 26 L112 60" stroke="#8b6a3e" stroke-width="10" stroke-linecap="round"/>
+        <circle cx="100" cy="120" r="30" fill="#2f3d33"/><circle cx="100" cy="120" r="17" fill="#3e5244"/>
+        <rect x="95" y="62" width="10" height="44" rx="3" fill="#111"/>
+        <path d="M60 60 L100 120 L140 60 Z" fill="#f2b632" opacity=".18"/>
+        <circle cx="150" cy="150" r="9" fill="#e5484d"/><circle cx="52" cy="152" r="9" fill="#e5484d"/>
+      </svg>
+      <div>
+        <h1>Breach<br><em>&amp; Clear</em></h1>
+        <p class="sub">Kick doors, flash rooms, clear the building. Earn coins with every kill and build your arsenal.</p>
+        <div id="rankPill" style="margin-bottom:14px;max-width:520px"></div>
+        <div class="daily" id="dailyBox"></div>
+        <div class="row">
+          <button class="btn pri" id="goPlay">Campaign</button>
+          <button class="btn pri" id="goInf">Infinity</button>
+          <button class="btn" id="goArm">Armory</button>
+          <button class="btn" id="goSet">Settings</button>
+          <button class="btn" id="goHow">How to play</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- CAMPAIGN MISSIONS -->
+<section class="scr hide" id="sMissions">
+  <div class="wrap">
+    <h2>Campaign</h2>
+    <div class="cards" id="mCards"></div>
+    <div class="row"><button class="btn" data-back="sMenu">Back</button><button class="btn pri" id="goLoad">Loadout</button></div>
+  </div>
+</section>
+
+<!-- INFINITY -->
+<section class="scr hide" id="sInf">
+  <div class="wrap">
+    <h2>Infinity</h2>
+    <p class="sub">Endless play. It gets harder every round, with a boss every 5th. Spend coins on supplies between rounds. Every coin you earn is kept.</p>
+    <div class="cards" id="iCards"></div>
+    <div class="daily" id="dailyBox2"></div>
+    <div class="row"><button class="btn" data-back="sMenu">Back</button><button class="btn pri" id="goLoad2">Loadout</button></div>
+  </div>
+</section>
+
+<!-- LOADOUT -->
+<section class="scr hide" id="sLoad">
+  <div class="wrap top">
+    <div class="hdr"><h2>Loadout</h2><div class="row"><button class="btn sm" id="loadArm">Armory</button></div></div>
+    <h3>Primary</h3><div class="hscroll" id="lPrim"></div>
+    <h3>Secondary</h3><div class="hscroll" id="lSec"></div>
+    <div class="opt"><span>Ammo</span><div class="seg" id="lAmmo"></div></div>
+    <div class="opt"><span>Tactical</span><div class="seg" id="lTac"></div></div>
+    <div class="opt"><span>Lethal</span><div class="seg" id="lLeth"></div></div>
+    <div class="opt"><span>Armor</span><div class="seg" id="lArmor"></div></div>
+    <div class="opt"><span>Perks <small>Pick up to 2</small></span><div class="seg" id="lPerks"></div></div>
+    <div class="row" style="margin-top:16px"><button class="btn" id="loadBack">Back</button><button class="btn pri" id="deploy">Deploy</button></div>
+  </div>
+</section>
+
+<!-- ARMORY -->
+<section class="scr hide" id="sArm">
+  <div class="wrap top">
+    <div class="hdr"><h2>Armory</h2></div>
+    <div class="tabs" id="armTabs"><button data-t="guns" class="on">Guns</button><button data-t="ammo">Ammo</button><button data-t="gear">Gear</button><button data-t="perks">Perks</button><button data-t="op">Operator</button><button data-t="awards">Awards</button></div>
+    <div id="armBody"></div>
+    <div class="row" style="margin-top:10px"><button class="btn" id="armBack">Back</button></div>
+  </div>
+</section>
+
+<!-- GUN DETAIL -->
+<section class="scr hide" id="sGun">
+  <div class="wrap top" style="max-width:640px" id="gunBody"></div>
+</section>
+
+<!-- RUN SHOP -->
+<section class="scr dim hide" id="sShop">
+  <div class="wrap" style="max-width:700px">
+    <h2 id="shopT">Supply drop</h2>
+    <p class="sub" id="shopSub"></p>
+    <div class="cards" id="shopCards"></div>
+    <div class="row"><button class="btn pri" id="shopGo">Continue</button></div>
+  </div>
+</section>
+
+<!-- SETTINGS -->
+<section class="scr hide" id="sSet">
+  <div class="wrap" style="max-width:560px">
+    <h2>Settings</h2>
+    <div class="opt"><span>Difficulty</span><div class="seg" id="setDiff"><button data-v="0">Recruit</button><button data-v="1">Regular</button><button data-v="2">Veteran</button></div></div>
+    <div class="opt"><span>View</span><div class="seg" id="setView"><button data-v="0">First person 3D</button><button data-v="1">Top-down</button></div></div>
+    <div class="opt"><span>Look up and down<small>Drag up and down to aim at heads, over cover or at the floor. Double-tap the right side to crouch</small></span><div class="seg" id="setPitch"><button data-v="0">Off</button><button data-v="1">On</button><button data-v="2">Inverted</button></div></div>
+    <div class="opt"><span>Look speed</span><div class="seg" id="setLook"><button data-v="0">Slow</button><button data-v="1">Normal</button><button data-v="2">Fast</button></div></div>
+    <div class="opt"><span>Aim-down-sights speed<small>How fast you turn while zoomed in</small></span><div class="seg" id="setAdsS"><button data-v="0">Slow</button><button data-v="1">Normal</button><button data-v="2">Fast</button></div></div>
+    <div class="opt"><span>Look acceleration<small>Quick swipes turn further, slow drags stay precise</small></span><div class="seg" id="setCurve"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
+    <div class="opt"><span>AI teammate<small>Bravo follows you, stacks up on doors and goes in when you breach. Tap the minimap to send him somewhere; B / d-pad right: hold or follow</small></span><div class="seg" id="setBuddy"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
+    <div class="opt"><span>Auto-sprint<small>Push the move stick all the way forward to sprint. Double-tap the right side to crouch (swipe down if Look up and down is off); crouch while sprinting to slide</small></span><div class="seg" id="setSprint"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
+    <div class="opt"><span>Controller vibration<small>PS5, PS4 and Xbox controllers over Bluetooth</small></span><div class="seg" id="setRumble"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
+    <div class="opt"><span>Screen pulse<small>iPhone can't vibrate in Safari, so the screen edge flashes on hits and blasts instead</small></span><div class="seg" id="setPulse"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
+    <div class="opt"><span>Gyro aim<small>First person: turn and tilt the phone to aim. If it turns the wrong way, pick Inverted</small></span><div class="seg" id="setGyro"><button data-v="0">Off</button><button data-v="1">On</button><button data-v="2">Inverted</button></div></div>
+    <div class="opt"><span>Graphics<small>High adds flashlight shadows and bloom. Auto adjusts to your phone</small></span><div class="seg" id="setGq"><button data-v="0">Auto</button><button data-v="1">Low</button><button data-v="2">Medium</button><button data-v="3">High</button></div></div>
+    <div class="opt"><span>Controls<small id="ctlDesc"></small></span><div class="seg" id="setCtl"><button data-v="0">Standard</button><button data-v="1">Auto-fire</button><button data-v="2">Easy</button><button data-v="3">Classic</button></div></div>
+    <div class="opt"><span>Button size</span><div class="seg" id="setBsz"><button data-v="0">S</button><button data-v="1">M</button><button data-v="2">L</button></div></div>
+    <div class="opt"><span>Buttons on</span><div class="seg" id="setHand"><button data-v="0">Right</button><button data-v="1">Left</button></div></div>
+    <div class="opt"><span>Aim assist</span><div class="seg" id="setAim"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
+    <div class="opt"><span>FIRE button<small>Smart fire: drag to turn without shooting; it fires only while your aim is on an enemy.</small></span><div class="seg" id="setFb"><button data-v="0">Hold to fire</button><button data-v="1">Smart fire</button></div></div>
+    <div class="opt"><span>Sound</span><div class="seg" id="setSnd"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
+    <div class="opt"><span>Music<small>Builds up when a fight starts</small></span><div class="seg" id="setMusic"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
+    <div class="opt"><span>Radio voice<small>Radio calls are spoken out loud</small></span><div class="seg" id="setVoice"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
+    <div class="opt"><span>Save backup<small>Export saves a file and copies a code. Import or paste it on another phone</small></span><div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm" id="bkExport">Export</button><button class="btn sm" id="bkImport">Import file</button><button class="btn sm" id="bkPaste">Paste code</button><input type="file" id="bkFile" accept=".json,application/json,text/plain" style="display:none"></div></div>
+    <div class="opt"><span>Reset all progress</span><button class="btn sm" id="resetBtn">Reset</button></div>
+    <div class="row" style="margin-top:18px"><button class="btn pri" data-back="sMenu">Done</button></div>
+  </div>
+</section>
+
+<!-- HOW TO -->
+<section class="scr hide" id="sHow">
+  <div class="wrap" style="max-width:680px">
+    <h2>How to play</h2>
+    <div class="opt"><span><b>Left thumb</b> anywhere on the left half</span><span>Move</span></div>
+    <div class="opt"><span><b>First person</b> (default)</span><span>Left thumb moves. Drag anywhere on the right to look around. Hold FIRE to shoot and slide on it to keep turning. AIM zooms in (scope on the Hammer .50)</span></div>
+    <div class="opt"><span><b>Minimap</b> top left</span><span>Red: enemies you can see · yellow: hostages · green: stairs</span></div>
+    <div class="opt"><span><b>Top-down view</b> in Settings</span><span>FIRE button: hold to shoot where you face, drag it to aim</span></div>
+    <div class="opt"><span><b>Tap to shoot</b> (default)</span><span>Tap or hold anywhere on the right half: you shoot at your finger. Drag to sweep. While moving, a second finger on the left also shoots; a quick tap on the left shoots too</span></div>
+    <div class="opt"><span><b>Other controls</b> in Settings</span><span>Auto-fire: drag to aim, fires when on target · Easy: aims and fires by itself · Classic: push stick to the edge</span></div>
+    <div class="opt"><span><b>⋯ More</b> button</span><span>Medkit and kill streaks. Turns red when a streak is ready</span></div>
+    <div class="opt"><span><b>Breach</b> lights up next to a closed door</span><span>Kicks it in: stuns enemies behind it, slows time</span></div>
+    <div class="opt"><span><b>Tactical / Lethal</b></span><span>Flash or smoke · frag or claymore, thrown where you aim</span></div>
+    <div class="opt"><span><b>Knife</b></span><span>Silent instant kill up close</span></div>
+    <div class="opt"><span><b>Headshots</b>: line the crosshair up with the centre of an enemy</span><span>Double damage, +15 coins on a headshot kill · random critical hits do 1.5×</span></div>
+    <div class="opt"><span><b>Cover</b>: crates and furniture are waist high</span><span>Stand right behind one to shoot over it. Enemies crouch behind cover, reload and peek out: shoot them when they stand up, or flank them</span></div>
+    <div class="opt"><span><b>Listen</b></span><span>You can hear enemy footsteps and their shouts: "Reloading!" is your chance, "Grenade!" means move. A red circle marks an enemy grenade</span></div>
+    <div class="opt"><span><b>Surrender</b></span><span>A stunned enemy with no friends nearby may put his hands up. Walk up to him to arrest him: +40 coins</span></div>
+    <div class="opt"><span><b>Bounty</b> (Infinity)</span><span>One enemy per floor or wave is marked in gold. Kill him for a big coin bonus</span></div>
+    <div class="opt"><span><b>Gun levels</b></span><span>Guns earn XP from kills. Levels and challenges unlock skins and coins. Daily missions on the main menu pay 150 coins each</span></div>
+    <div class="opt"><span><b>Kill streaks</b>: chain kills fast</span><span>x2 / x3 coins · 3 = UAV · 5 = airstrike</span></div>
+    <div class="opt"><span><b>? crates</b></span><span>Double damage, infinite ammo, speed or full health</span></div>
+    <div class="opt"><span>Yellow, hands up</span><span>Hostage: don't shoot</span></div>
+    <div class="opt"><span>Enemies</span><span>Shield: flank, flash or use AP ammo · Rusher: shoot before he reaches you · Sniper: watch for the red laser</span></div>
+    <div class="opt"><span><b>Stealth</b></span><span>Knife an enemy who hasn't seen you, or from behind: takedown, +25 coins. Enemies who find a body raise the alarm. Win a mission without being spotted: Ghost bonus +250</span></div>
+    <div class="opt"><span><b>Windows</b></span><span>You can see and shoot through them; the glass breaks. Enemies outside can see in too</span></div>
+    <div class="opt"><span><b>Night vision</b> on night missions</span><span>On by default. Switch it in the pause menu (or N)</span></div>
+    <div class="opt"><span><b>Riot shield</b> (Armory, secondary)</span><span>Blocks 90% of damage from the front, pistol in the other hand, a little slower</span></div>
+    <div class="opt"><span><b>Drones</b> from floor / wave 6</span><span>Fly over cover, weak but fast. Listen for the buzz</span></div>
+    <div class="opt"><span><b>Gyro aim · graphics · backup</b></span><span>In Settings. Stats per gun are in Armory > Awards</span></div>
+    <div class="opt"><span>Keyboard</span><span>WASD, mouse, click · Shift sprint · C crouch/slide · R Q F G E · V knife · H medkit · T streak · N night vision · Esc</span></div>
+    <div class="opt"><span>PS5 controller<small>Pair it in iPhone Settings &gt; Bluetooth (hold PS + Create until it flashes), then open the game</small></span><span>Left stick move · L3 sprint · right stick look · R2 fire · L2 aim · ✕ breach/use · ○ crouch/slide · □ reload · △ swap · L1 flash · R1 frag · R3 knife · ↑ medkit · ↓ streak · ← night vision · → teammate order · Options pause. Menus: d-pad and ✕, ○ back</span></div>
+    <div class="opt"><span>Stealth</span><span>Cut the power at the grey fuse box (walk up and tap Breach, or shoot it): the building goes dark and they can barely see you. Shoot cameras before they spot you. Stop anyone running for the red alarm panel, or reinforcements arrive. Crouch (swipe down) to stay hidden</span></div>
+    <div class="opt"><span>Destruction</span><span>Crates and furniture break apart. Red barrels explode. Snipers, LMGs and AP rounds go through thin walls</span></div>
+    <div class="opt"><span>Peeking</span><span>Aim down sights while standing at the edge of a wall and you lean out around the corner</span></div>
+    <div class="row" style="margin-top:18px"><button class="btn pri" data-back="sMenu">Got it</button></div>
+  </div>
+</section>
+
+<!-- PAUSE -->
+<section class="scr dim hide" id="sPause">
+  <div class="wrap" style="max-width:420px;text-align:center">
+    <h2>Paused</h2>
+    <div style="display:grid;gap:10px">
+      <button class="btn pri" id="resume">Resume</button>
+      <button class="btn hide" id="nvBtn">Night vision: On</button>
+      <button class="btn" id="restart">Restart</button>
+      <button class="btn" id="quit">Quit</button>
+    </div>
+  </div>
+</section>
+
+<!-- RESULTS -->
+<section class="scr dim hide" id="sRes">
+  <div class="wrap" style="max-width:560px">
+    <h2 id="resT">Mission complete</h2>
+    <div class="big-stars" id="resStars"></div>
+    <div id="resCard" style="margin:0 auto 10px;max-width:420px"></div>
+    <div class="res" id="resList"></div>
+    <div class="unlock" id="resUnlock"></div>
+    <div id="resRp" class="hide" style="margin:6px auto 10px;max-width:420px"><div id="resRpL" style="font-size:12px;font-weight:700;color:var(--acc);letter-spacing:.5px;margin-bottom:4px;text-transform:uppercase"></div><canvas id="resReplay" style="width:100%;height:170px;border-radius:12px;border:1px solid var(--line);display:block"></canvas></div>
+    <div class="row">
+      <button class="btn" id="resMenu">Menu</button>
+      <button class="btn" id="resArm">Armory</button>
+      <button class="btn" id="resRetry">Retry</button>
+      <button class="btn pri" id="resNext">Next mission</button>
+    </div>
+  </div>
+</section>
+
+<div class="rot" id="rot">
+  <svg viewBox="0 0 90 90"><rect x="28" y="12" width="34" height="62" rx="6" fill="none" stroke="#f2b632" stroke-width="4"/><path d="M14 64 a34 34 0 0 0 30 18" fill="none" stroke="#8b96a3" stroke-width="3"/><path d="M40 78 l6 4 -6 5" fill="none" stroke="#8b96a3" stroke-width="3"/></svg>
+  <b style="font-size:20px;text-transform:uppercase">Turn your phone sideways</b>
+  <span style="color:var(--mute)">Breach &amp; Clear plays in landscape.</span>
+</div>
+
+<script src="three.min.js"></script>
+<script src="game.js"></script>
+<script>
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+</script>
+</body>
+</html>

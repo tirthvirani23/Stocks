@@ -1,7 +1,7 @@
 // Iris & Bloom: study, food, water, sleep, mood and weight tracker for Vandana.
 import { TOPICS, topicById, FLAGS, READS, BOOKS, REVISION_GAPS, DEFAULT_RHYTHM, MOODS, BADGES } from './data.js';
 import * as st from './store.js';
-import { analyseFood, readPage, makeQuiz, testKey } from './ai.js';
+import { analyseFood, readPage, makeQuiz, testKey, onUsage } from './ai.js';
 
 const { today, addDays, parseKey, daysBetween, weekStart, uid, fmtDate, fmtMin } = st;
 
@@ -224,6 +224,20 @@ function checkBadges() {
     const b = BADGES.find((x) => x.id === fresh[0]);
     setTimeout(() => { toast(`${b.emoji} New badge: ${b.name}!`); confetti(); }, 400);
   }
+}
+
+// ---------- AI cost (pay per use) ----------
+const PRICE = { opus: [4, 20], sonnet: [2, 10], haiku: [0.1, 0.5] }; // $ per million input / output tokens
+const INR = 85; // approximate rupees per dollar
+function useCost(u) { const [pi, po] = PRICE[(u.model.match(/opus|sonnet|haiku/) || ['sonnet'])[0]]; return ((u.input * pi + u.output * po) / 1e6) * INR; }
+const fmtRs = (r) => (r < 1 ? `₹${r.toFixed(2)}` : `₹${r.toFixed(r < 10 ? 1 : 0)}`);
+onUsage((u) => { if (!S) return; const cost = useCost(u); S.aiUsage.push({ date: today(), ...u, cost: Math.round(cost * 1000) / 1000 }); save(); if (u.kind !== 'test') setTimeout(() => toast(`✨ This used about ${fmtRs(cost)} of credit`), 3200); });
+function usageCard() {
+  const t = today(), month = t.slice(0, 7);
+  const label = { food: '📸 Meal photos', mcq: '🧠 MCQ sets', page: '📷 Page readings', test: '🔑 Key tests', other: 'Other' };
+  const rows = (list) => { const g = {}; for (const u of list) { (g[u.kind] ||= { n: 0, c: 0 }); g[u.kind].n++; g[u.kind].c += u.cost || 0; } return g; };
+  const block = (title, list) => { const g = rows(list); const total = sum(list, (u) => u.cost || 0); return `<h3>${title}</h3>${list.length ? Object.entries(g).map(([k, v]) => `<div class="set"><span>${label[k] || k} × ${v.n}</span><b>${fmtRs(v.c)}</b></div>`).join('') + `<div class="set"><span><b>Total</b></span><b>${fmtRs(total)}</b></div>` : '<p class="small muted">No AI used. ₹0 🎉</p>'}`; };
+  return `<div class="card"><h2>✨ AI usage (pay per use)</h2><p class="small muted">There's no monthly fee. Credit is only used when you tap ✨ Make MCQs, ✨ Analyse or ✨ Read pages. Days without them cost ₹0.</p>${block('Today', S.aiUsage.filter((u) => u.date === t))}${block('This month', S.aiUsage.filter((u) => u.date.startsWith(month)))}<p class="small muted">Approximate, at about ₹${INR} per $. The exact amount is in the Anthropic console.</p></div>`;
 }
 
 // ---------- weekly report ----------
@@ -683,6 +697,7 @@ function viewMore() {
   const e = earnedBadges();
   h += `<div class="card"><div class="row between"><h2>🏅 Badges</h2><span class="pill">${e.size}/${BADGES.length}</span></div><div class="badges">${BADGES.map((b) => `<button class="badge ${e.has(b.id) ? 'got' : ''}" data-act="tip" data-tip="${esc(b.name + ': ' + b.desc)}"><span>${b.emoji}</span><small>${esc(b.name)}</small></button>`).join('')}</div></div>`;
   h += `<div class="card"><h2>💾 Backup</h2><p class="small">${S.lastBackup ? `Last backup: ${esc(fmtDate(S.lastBackup.slice(0, 10)))}` : 'No backup yet.'} Everything lives only on this phone, so back up every week. Choose <b>Save to Files → iCloud Drive</b>.</p><label class="row gap small"><input type="checkbox" id="bkPhotos" checked> Include photos (bigger file)</label><div class="row gap"><button class="btn" data-act="backupNow">Back up now</button><button class="btn ghost" data-act="restore">Restore…</button></div></div>`;
+  h += usageCard();
   h += settingsCard();
   h += `<p class="small muted center">Iris & Bloom 🌸 made with love for Vandana</p>`;
   return h;
@@ -723,7 +738,7 @@ function settingsCard() {
   ${s.periodTracker ? field('Usual cycle length (days)', 'cycleLength') : ''}
   <h3>✨ Claude AI (food photos & MCQs)</h3>
   <label class="set"><span>API key</span><input type="password" data-set="apiKey" value="${esc(s.apiKey)}" placeholder="sk-ant-…" autocomplete="off"></label>
-  <label class="set"><span>Model</span><select data-set="model">${[['claude-opus-5-5', 'Opus 5.5 (best)'], ['claude-sonnet-5-5', 'Sonnet 5.5 (cheaper)'], ['claude-haiku-5-5', 'Haiku 5.5 (cheapest)']].map(([k, l]) => `<option value="${k}" ${s.model === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+  <label class="set"><span>Model</span><select data-set="model">${[['claude-sonnet-5-5', 'Sonnet 5.5 (recommended)'], ['claude-opus-5-5', 'Opus 5.5 (best, 2× cost)'], ['claude-haiku-5-5', 'Haiku 5.5 (cheapest)']].map(([k, l]) => `<option value="${k}" ${s.model === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
   <button class="btn ghost sm" data-act="testKey">Test the key</button>
   <p class="small muted">The key stays on this phone and is not included in backups.</p></div>`;
 }
