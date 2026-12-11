@@ -138,11 +138,46 @@
     if (d) { d.log = d.log || {}; d.cardio = d.cardio || []; d.proof = d.proof || {}; }
     return d;
   }
+  // ---------- rest days per week (1 = weekly schedule, 2 = rotation) ----------
+  // S.settings.restPlan is a history of {from, n, d2, start}, so changing it never rewrites past days.
+  const WEEK = [1, 2, 3, 4, 5, 6, 0];
+  const restPlans = () => S.settings.restPlan || [];
+  function restPlanFor(k) { let r = null; for (const p of restPlans()) if (p.from <= k) r = p; return r && r.n === 2 ? r : null; }
+  const restDaysNow = () => (restPlanFor(todayKey()) ? 2 : 1);
+  function rotCycle() { const c = []; for (const dw of WEEK) { const id = S.schedule[dw]; if (id && S.workouts[id] && !c.includes(id)) c.push(id); } return c; }
+  function restSet(p) { const r = new Set(WEEK.filter((dw) => !(S.schedule[dw] && S.workouts[S.schedule[dw]]))); r.add(p.d2); return r; }
+  function weeklyWo(k) { const id = S.schedule[dateOf(k).getDay()]; return id && S.workouts[id] ? id : null; }
+  function schedWo(k) {
+    const p = restPlanFor(k);
+    if (!p) return weeklyWo(k);
+    const cyc = rotCycle(), rest = restSet(p), dw = dateOf(k).getDay();
+    if (!cyc.length || rest.has(dw)) return null;
+    // training days from p.from up to (not incl.) k
+    const days = Math.round((dateOf(k) - dateOf(p.from)) / 864e5), train = 7 - rest.size;
+    let n = Math.floor(days / 7) * train;
+    for (let i = 0, d0 = dateOf(p.from).getDay(); i < days % 7; i++) if (!rest.has((d0 + i) % 7)) n++;
+    return cyc[(p.start + n) % cyc.length];
+  }
+  function setRestDays(n, d2) {
+    const k = todayKey(), cur = restPlanFor(k);
+    d2 = d2 ?? (cur ? cur.d2 : 3);
+    const plans = restPlans().filter((p) => p.from < k);
+    const prev = plans.length ? plans[plans.length - 1] : null;
+    const entry = { from: k, n, d2 };
+    if (n === 2) {
+      // keep today's workout the same where possible, so switching mid-week isn't a jump
+      const want = schedWo(k) || weeklyWo(k), cyc = rotCycle();
+      entry.start = 0;
+      if (want && cyc.includes(want)) { entry.start = cyc.indexOf(want); }
+      // start is the index on 'from'; if today itself is a rest day the next training day gets it
+    }
+    if (!prev && n === 1) { S.settings.restPlan = plans; } else S.settings.restPlan = plans.concat([entry]);
+    save();
+  }
   function plannedWo(k) {
     const d = S.days[k];
     if (d && d.wo !== undefined) return d.wo === 'rest' ? null : (S.workouts[d.wo] ? d.wo : null);
-    const id = S.schedule[dateOf(k).getDay()];
-    return id && S.workouts[id] ? id : null;
+    return schedWo(k);
   }
   const punSets = (e) => Math.ceil(e.sets * S.settings.punishSetMult);
   // pun: undefined = decide automatically, true/false = force punishment rules on/off
@@ -1728,7 +1763,15 @@ Judge only what is visible; never invent details. In "reason", speak to the user
         <button class="btn block" data-act="new-ex" style="margin-top:10px">＋ Add exercise</button>
       </div>
       <button class="btn block danger" data-act="del-wo">Delete ${esc(w.name)}</button>` : ''}
-      <div class="h2">Weekly schedule</div>
+      <div class="h2">Rest days per week</div>
+      <div class="card">
+        <div class="chips" style="margin:0">${[1, 2].map((n) => `<button class="chip ${restDaysNow() === n ? 'on' : ''}" data-act="rest-n" data-v="${n}">${n} rest day${n === 1 ? '' : 's'}</button>`).join('')}</div>
+        ${restDaysNow() === 2 ? `<div class="field" style="margin:12px 0 0"><label>Second rest day</label><select class="input" data-act-change="rest-d2">${WEEK.filter((dw) => !restSet({ d2: -1 }).has(dw)).map((dw) => `<option value="${dw}" ${restPlanFor(todayKey()).d2 === dw ? 'selected' : ''}>${DAYS[dw]}</option>`).join('')}</select></div>
+        <div class="muted small" style="margin-top:10px;line-height:1.5">Training days rotate through ${rotCycle().map((id) => esc(S.workouts[id].name.replace(/^Workout\s*/i, '') || id)).join(' → ') || 'your workouts'}, so no workout gets skipped. Next 7 days:</div>
+        <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px">${[0, 1, 2, 3, 4, 5, 6].map((i) => { const k2 = addDays(todayKey(), i), id = plannedWo(k2); return `<span class="chip" style="cursor:default${id ? `;background:${S.workouts[id].color};color:#fff;border-color:transparent` : ''}">${DAYS[dateOf(k2).getDay()].slice(0, 3)} ${id ? esc(S.workouts[id].name.replace(/^Workout\s*/i, '') || id) : '💤'}</span>`; }).join('')}</div>`
+        : `<div class="muted small" style="margin-top:10px;line-height:1.5">1 rest day suits most people on this plan. Pick 2 if you're new to lifting, sleep badly, are cutting hard, or feel run down. Changing this only affects today onwards.</div>`}
+      </div>
+      <div class="h2">${restDaysNow() === 2 ? 'Workouts and main rest day' : 'Weekly schedule'}</div>
       <div class="card">${sched}</div>
       <div class="h2">Daily goals</div>
       <div class="card">
@@ -2017,7 +2060,7 @@ Judge only what is visible; never invent details. In "reason", speak to the user
       case 'set-wo': {
         ev.stopPropagation();
         const d = day(k, true), v = t.dataset.v;
-        const sched = S.schedule[dateOf(k).getDay()] || 'rest';
+        const sched = schedWo(k) || 'rest';
         if (v === sched) delete d.wo; else d.wo = v;
         d.finished = false; ui.open = null;
         save(); render(); celebrate(before); break;
@@ -2219,6 +2262,12 @@ Judge only what is visible; never invent details. In "reason", speak to the user
         save(); refreshEx(e.id); break;
       }
       case 'exc-new': excuseModal(ui.date); break;
+      case 'rest-n': {
+        const n = +t.dataset.v; if (n === restDaysNow()) break;
+        setRestDays(n); render();
+        toast('💤', n === 2 ? '2 rest days a week. Workouts now rotate so none are skipped' : 'Back to 1 rest day a week');
+        break;
+      }
       case 'exc-type': {
         ui.exc.type = t.dataset.v; $$('[data-act="exc-type"]').forEach((c) => c.classList.toggle('on', c === t));
         $('#exc-ex').textContent = `For example: ${EXC_TYPES[ui.exc.type].ex}.`; break;
@@ -2274,7 +2323,8 @@ Judge only what is visible; never invent details. In "reason", speak to the user
     else if (t.dataset.proof) handleProofFile(t);
     else if (t.id === 'import-file' && t.files[0]) importData(t.files[0]);
     else if (t.id === 'c-type') { ui.cardioType = t.value; updateEst(); }
-    else if (t.dataset.sched !== undefined) { S.schedule[t.dataset.sched] = t.value || null; save(); }
+    else if (t.dataset.sched !== undefined) { S.schedule[t.dataset.sched] = t.value || null; save(); if (restDaysNow() === 2) render(); }
+    else if (t.dataset.actChange === 'rest-d2') { setRestDays(2, +t.value); render(); toast('💤', `Second rest day: ${DAYS[+t.value]}`); }
     else if (t.dataset.setting) {
       const nm = t.dataset.setting;
       if (nm === 'bodyWeight') {
@@ -2314,5 +2364,5 @@ Judge only what is visible; never invent details. In "reason", speak to the user
   // mark badges already earned (e.g. after an import) without a flood of toasts
   if (!Object.keys(S.seenBadges).length) { badgeState().list.forEach((b) => { if (b.got) S.seenBadges[b.id] = todayKey(); }); save(); }
 
-  window.__LS = { get S() { return S; }, allStreaks, dayStatus, render }; // for debugging
+  window.__LS = { get S() { return S; }, allStreaks, dayStatus, render, plannedWo }; // for debugging
 })();
