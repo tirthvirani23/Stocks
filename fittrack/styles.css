@@ -306,3 +306,15 @@ select.input { appearance: none; -webkit-appearance: none; }
 .cstats div { background: var(--card2); border-radius: 12px; padding: 10px 4px; display: flex; flex-direction: column; }
 .cstats b { font-size: 18px; }
 .cstats span { font-size: 11px; color: var(--muted); }
+
+/* excused days */
+.exc-card { margin-top: 12px; border-color: #b18cff66; background: linear-gradient(135deg, #8b4cf622, var(--card) 70%); }
+.exc-card.pending { border-style: dashed; }
+.exc-link { margin-top: 18px; color: var(--muted); }
+.exc-photos { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.exc-ph { position: relative; width: 84px; height: 84px; border-radius: 12px; overflow: hidden; background: var(--card2); }
+.exc-ph img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.exc-ph .x { position: absolute; top: 4px; right: 4px; }
+.exc-row { width: 100%; text-align: left; background: none; color: inherit; }
+.box-ai { background: var(--card2); border-radius: 12px; padding: 10px 12px; margin: 4px 0 10px; font-size: 14px; line-height: 1.5; }
+textarea.input { resize: none; font: inherit; }

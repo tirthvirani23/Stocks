@@ -32,7 +32,7 @@
       v: 2,
       created: todayKey(),
       profile: { name: '' },
-      settings: { unit: 'kg', cardioCal: 200, cardioMin: 20, proteinGlasses: 1, restCompound: 90, restIsolation: 60, graceDays: 1, requireProof: true, punishCardioMin: 30, punishSetMult: 1.5, progressSessions: 2, bodyWeight: 0, cardioProof: true, cardioProofFrom: todayKey() },
+      settings: { unit: 'kg', cardioCal: 200, cardioMin: 20, proteinGlasses: 1, restCompound: 90, restIsolation: 60, graceDays: 1, requireProof: true, punishCardioMin: 30, punishSetMult: 1.5, progressSessions: 2, bodyWeight: 0, cardioProof: true, cardioProofFrom: todayKey(), excuseMonth: 5, aiKey: '' },
       workouts: {
         A: { id: 'A', name: 'Workout A', subtitle: 'Chest Emphasis', color: '#2f7cf6', exercises: [
           ex('Barbell Bench Press', 3, 8, 10, 'compound', 'bench'),
@@ -225,7 +225,9 @@
       }
     };
     const reset = () => { run = 0; used = {}; forgiven = []; pending = null; };
+    const exc = excusedSet(), excused = [];
     for (let x = first; x <= today; x = addDays(x, 1)) {
+      if (exc.has(x) && fn(x) !== 'done') { excused.push(x); endDay(x); continue; }
       if (pending) {
         const ok = opts.punish(x);
         pun[x] = { miss: pending, state: ok ? 'done' : x === today ? 'pending' : 'failed', streak: run };
@@ -249,7 +251,7 @@
     return {
       cur: run, best, bank, perfectWeeks, pun, atRisk: !!(pun[today] && pun[today].state === 'pending'),
       graceDays: forgiven.map((f) => f[0]), bankDays: forgiven.filter((f) => f[1] === 'bank').map((f) => f[0]),
-      punDays: forgiven.filter((f) => f[1] === 'punish').map((f) => f[0]),
+      punDays: forgiven.filter((f) => f[1] === 'punish').map((f) => f[0]), excused,
       usedThisWeek: forgiven.filter((f) => f[1] === 'week' && weekStart(f[0]) === wk).length
     };
   }
@@ -445,7 +447,7 @@
 
     // week strip
     const ws = weekStart(k);
-    const graceSet = new Set(perfect.graceDays), bankSet = new Set(perfect.bankDays), punSet = new Set(perfect.punDays);
+    const graceSet = new Set(perfect.graceDays), bankSet = new Set(perfect.bankDays), punSet = new Set(perfect.punDays), excSet = excusedSet();
     let week = '';
     for (let i = 0; i < 7; i++) {
       const dk = addDays(ws, i), s2 = dayStatus(dk), wo = plannedWo(dk), pi = punishInfo(dk);
@@ -454,7 +456,7 @@
         .map((c) => `<i style="${c ? 'background:' + c : ''}"></i>`).join('');
       week += `<button class="d ${dk === todayKey() ? 'today' : ''} ${dk === k ? 'sel' : ''} ${s2.full ? 'full' : ''}" data-act="pick-date" data-k="${dk}" ${future ? 'disabled style="opacity:.45"' : ''}>
         <div class="n">${'MTWTFSS'[i]}</div>
-        <div class="w" style="color:${wo ? S.workouts[wo].color : 'var(--muted)'}">${pi ? '⚔️' : s2.full ? '🔥' : punSet.has(dk) ? '🩹' : bankSet.has(dk) ? '🛡️' : graceSet.has(dk) ? '💤' : wo ? esc(wo) : '–'}</div>
+        <div class="w" style="color:${wo ? S.workouts[wo].color : 'var(--muted)'}">${pi ? '⚔️' : s2.full ? '🔥' : excSet.has(dk) ? '🧾' : punSet.has(dk) ? '🩹' : bankSet.has(dk) ? '🛡️' : graceSet.has(dk) ? '💤' : wo ? esc(wo) : '–'}</div>
         <div class="dots">${dots}</div></button>`;
     }
 
@@ -568,9 +570,11 @@
           <div class="grow"><div class="bold">Time to back up</div><div class="muted small">${backupAge()}. Save a copy to ${CLOUD}.</div></div></div>
         <div class="grid2" style="margin:12px 0 0"><button class="btn primary" data-act="export">Back up now</button><button class="btn" data-act="backup-later">Later</button></div>
       </div>` : ''}
+      ${excuseCard(k)}
       <div class="h2">Lifting</div>${liftCard}
       <div class="h2">Cardio</div>${cardioCard}
       <div class="h2">Protein</div>${proteinCard}
+      ${excuseFor(k) ? '' : `<button class="btn block exc-link" data-act="exc-new">🧾 Can't train? Add a genuine reason with proof</button>`}
     `;
   }
   function punishCard(k) {
@@ -1123,6 +1127,215 @@
       </div>`;
   }
 
+  // ---------- EXCUSED DAYS: genuine reasons with proof ----------
+  const EXC_TYPES = {
+    emergency: { ico: '🚨', nm: 'Serious emergency', max: 7, ex: 'hospital or clinic papers, an ER or ambulance receipt, a police report, or a photo at the hospital' },
+    travel: { ico: '✈️', nm: 'Out of town', max: 14, ex: 'a ticket or boarding pass, a hotel booking, or a photo at the place you are visiting' },
+    illness: { ico: '🤒', nm: 'Illness or injury', max: 7, ex: "a doctor's note, a prescription, a test result, or a photo of the injury" },
+    other: { ico: '📝', nm: 'Other genuine reason', max: 3, ex: 'any document that shows it: a funeral notice, an exam hall ticket, a work roster, and so on' }
+  };
+  const EXC_BACK = 7, EXC_AHEAD = 30; // how far back / ahead an excuse may be filed
+  const excList = () => (S.excuses = S.excuses || []);
+  function excusedSet() {
+    const s = new Set();
+    for (const e of excList()) if (e.status === 'approved') for (let x = e.from; x <= e.to; x = addDays(x, 1)) s.add(x);
+    return s;
+  }
+  const excuseFor = (k) => excList().find((e) => e.status !== 'rejected' && k >= e.from && k <= e.to) || null;
+  const daysIn = (a, b) => Math.round((dateOf(b) - dateOf(a)) / 864e5) + 1;
+  function excDaysInMonth(ym, skipId) {
+    let n = 0;
+    for (const e of excList()) {
+      if (e.status === 'rejected' || e.id === skipId || e.type === 'travel') continue;
+      for (let x = e.from; x <= e.to; x = addDays(x, 1)) if (x.slice(0, 7) === ym) n++;
+    }
+    return n;
+  }
+  const fmtD = (k) => { const d = dateOf(k); return `${d.getDate()} ${MONTHS[d.getMonth()]}`; };
+  const fmtRange = (e) => (e.from === e.to ? fmtD(e.from) : `${fmtD(e.from)} – ${fmtD(e.to)}`);
+  const EXC_STATUS = {
+    approved: (e) => (e.ai ? '✅ Approved by AI check' : '✅ Accepted (honour system)'),
+    pending: () => '⏳ Waiting for AI check',
+    rejected: () => '❌ Not accepted'
+  };
+
+  function excuseModal(k) {
+    ui.exc = { type: ui.exc && ui.exc.type || 'travel', photos: [] };
+    const t0 = EXC_TYPES[ui.exc.type];
+    showModal(`<h3>🧾 Genuine reason</h3>
+      <p class="muted" style="margin-top:-6px">Couldn't train because of an emergency, a trip or illness? Add proof and the day is <b>paused, not broken</b>: your streak carries on afterwards.</p>
+      <div class="chips" style="margin:0 0 12px">${Object.entries(EXC_TYPES).map(([id, x]) => `<button class="chip ${id === ui.exc.type ? 'on' : ''}" data-act="exc-type" data-v="${id}">${x.ico} ${x.nm}</button>`).join('')}</div>
+      <div class="grid2">
+        <div class="field"><label>From</label><input class="input" type="date" id="exc-from" value="${k}" min="${addDays(todayKey(), -EXC_BACK)}" max="${addDays(todayKey(), EXC_AHEAD)}"></div>
+        <div class="field"><label>To</label><input class="input" type="date" id="exc-to" value="${k}" min="${addDays(todayKey(), -EXC_BACK)}" max="${addDays(todayKey(), EXC_AHEAD)}"></div>
+      </div>
+      <div class="field" style="margin-bottom:10px"><label>What happened?</label><textarea class="input" id="exc-note" rows="2" placeholder="e.g. Flying to Mumbai for my cousin's wedding"></textarea></div>
+      <div class="muted tiny bold" style="margin:0 2px 6px">PROOF PHOTOS (1–3)</div>
+      <div class="muted small" id="exc-ex" style="margin:0 2px 8px">For example: ${t0.ex}.</div>
+      <div id="exc-photos" class="exc-photos"></div>
+      <div class="grid2">
+        <label class="btn">📷 Camera<input type="file" accept="image/*" capture="environment" hidden data-exc-photo="1"></label>
+        <label class="btn">🖼 Library<input type="file" accept="image/*" hidden data-exc-photo="1"></label>
+      </div>
+      <p class="muted tiny" style="line-height:1.5">${S.settings.aiKey ? '🤖 Claude will check that the photos really support your reason before the day is excused.' : '🤝 Honour system: no AI key is set, so the excuse is accepted with your photos. Add a key under More → AI proof check to have Claude verify proof.'}
+        Photos must be taken between 7 days before and 3 days after the dates. Up to ${S.settings.excuseMonth} excused days a month (trips don't count towards this).</p>
+      <button class="btn primary block" data-act="exc-submit" id="exc-submit">Submit</button>
+      <button class="btn block" data-act="close-modal" style="margin-top:8px">Cancel</button>`);
+  }
+  function renderExcPhotos() {
+    const box = $('#exc-photos'); if (!box) return;
+    box.innerHTML = ui.exc.photos.map((p, i) => `<div class="exc-ph"><img src="${p.url}" alt=""><button class="x" data-act="exc-photo-del" data-i="${i}">✕</button></div>`).join('');
+  }
+  async function handleExcPhoto(input) {
+    const file = input.files && input.files[0];
+    input.value = '';
+    if (!file || !ui.exc) return;
+    if (ui.exc.photos.length >= 3) { toast('🧾', 'Up to 3 photos'); return; }
+    const from = $('#exc-from').value, to = $('#exc-to').value;
+    const taken = readExifDate(await file.slice(0, 256 * 1024).arrayBuffer()) || (file.lastModified ? keyOf(new Date(file.lastModified)) : null);
+    if (taken && (taken < addDays(from, -7) || taken > addDays(to, 3))) { toast('⛔', `That photo is from ${taken}, too far from these dates`); return; }
+    const blob = await compress(file);
+    ui.exc.photos.push({ blob, url: URL.createObjectURL(blob), taken });
+    renderExcPhotos();
+  }
+  const blobToB64 = (b) => new Promise((res) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.readAsDataURL(b); });
+
+  // Claude reads the proof photos and decides whether they support the stated reason.
+  const EXC_SCHEMA = {
+    type: 'object',
+    properties: {
+      verdict: { type: 'string', enum: ['approve', 'reject', 'unsure'] },
+      reason: { type: 'string' },
+      proof_seen: { type: 'string' }
+    },
+    required: ['verdict', 'reason', 'proof_seen'],
+    additionalProperties: false
+  };
+  const EXC_SYSTEM = `You check proof for a fitness streak app. The user missed (or will miss) training for a reason and has uploaded photos as tangible proof. Decide whether the photos plausibly support the stated reason and dates.
+- approve: the photos clearly fit the reason, e.g. a ticket, boarding pass or hotel booking for the dates; hospital, clinic or pharmacy paperwork; a doctor's note; a clearly relevant scene. Ordinary real-world proof is enough; do not demand perfection.
+- reject: the photos are unrelated to the reason, show dates that clearly don't match, or show nothing that supports it (a selfie at home, a blank or random image, a gym photo).
+- unsure: the photos are relevant but too blurry, cropped or ambiguous to judge.
+Judge only what is visible; never invent details. In "reason", speak to the user in one or two short, kind sentences. Do not repeat sensitive medical or personal details beyond what is needed. In "proof_seen", name what the photos show in a few words.`;
+  async function aiCheckExcuse(e, blobs) {
+    const { default: Anthropic } = await import('./vendor/anthropic.js');
+    const client = new Anthropic({ apiKey: S.settings.aiKey.trim(), dangerouslyAllowBrowser: true });
+    const imgs = [];
+    for (const b of blobs) imgs.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: await blobToB64(b) } });
+    const t = EXC_TYPES[e.type];
+    const content = [...imgs, { type: 'text', text: `Reason type: ${t.nm}\nDates excused: ${e.from} to ${e.to} (${daysIn(e.from, e.to)} day(s))\nToday's date: ${todayKey()}\nUser's explanation: ${e.note}\nNumber of proof photos: ${imgs.length}` }];
+    let msg;
+    try {
+      msg = await client.beta.messages.stream({
+        model: 'claude-opus-5-5',
+        max_tokens: 16000,
+        betas: ['server-side-fallback-2026-07-01'],
+        fallbacks: 'default',
+        system: EXC_SYSTEM,
+        messages: [{ role: 'user', content }],
+        output_config: { effort: 'medium', format: { type: 'json_schema', schema: EXC_SCHEMA } }
+      }).finalMessage();
+    } catch (err) {
+      if (err instanceof Anthropic.AuthenticationError) throw new Error('The API key was not accepted. Check it under More → AI proof check.');
+      if (err instanceof Anthropic.PermissionDeniedError) throw new Error('This API key is not allowed to use the model.');
+      if (err instanceof Anthropic.RateLimitError) throw new Error('Too many requests right now. Try again in a minute.');
+      if (err instanceof Anthropic.BadRequestError) throw new Error(/credit/i.test(err.message) ? 'Your Anthropic account is out of credit.' : 'The request was rejected: ' + err.message);
+      if (err instanceof Anthropic.APIConnectionError) throw new Error('No internet connection. Try again when you are online.');
+      if (err instanceof Anthropic.APIError) throw new Error('Claude had a problem (' + (err.status || '') + '). Try again.');
+      throw err;
+    }
+    if (msg.stop_reason === 'refusal') return { verdict: 'unsure', reason: 'The check could not look at these photos. Try a different photo of your proof.', proof_seen: '' };
+    if (msg.stop_reason === 'max_tokens') throw new Error('The answer was cut off. Try again.');
+    const text = msg.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
+    try { return JSON.parse(text); } catch (x) { throw new Error("Could not read Claude's answer. Try again."); }
+  }
+  async function runExcCheck(e) {
+    const blobs = [];
+    for (const key of e.photos) { const b = await Photos.get(key); if (b) blobs.push(b); }
+    const before = snapshot();
+    try {
+      const r = await aiCheckExcuse(e, blobs);
+      e.ai = { verdict: r.verdict, reason: r.reason, seen: r.proof_seen, at: Date.now() };
+      e.status = r.verdict === 'approve' ? 'approved' : r.verdict === 'reject' ? 'rejected' : 'pending';
+      save(); render(); celebrate(before);
+      showModal(`<h3>${r.verdict === 'approve' ? '✅ Excuse approved' : r.verdict === 'reject' ? '❌ Not accepted' : '🤔 Not sure yet'}</h3>
+        <p>${esc(r.reason)}</p>
+        ${r.proof_seen ? `<p class="muted small">Seen: ${esc(r.proof_seen)}</p>` : ''}
+        <p class="muted small">${r.verdict === 'approve' ? `${fmtRange(e)} won't break your streak.` : r.verdict === 'reject' ? 'You can submit again with clearer proof.' : 'Add a clearer photo and check again, from Streaks → Excused days.'}</p>
+        <button class="btn primary block" data-act="close-modal">OK</button>`);
+    } catch (err) {
+      e.status = 'pending'; save(); render();
+      showModal(`<h3>⏳ Check not finished</h3><p>${esc(err.message)}</p><p class="muted small">The excuse is saved as waiting. Try again from Streaks → Excused days.</p>
+        <button class="btn primary block" data-act="close-modal">OK</button>`);
+    }
+  }
+  async function submitExcuse() {
+    const from = $('#exc-from').value, to = $('#exc-to').value, note = $('#exc-note').value.trim(), type = ui.exc.type, t = EXC_TYPES[type];
+    if (!from || !to || to < from) { toast('📅', 'Check the dates'); return; }
+    if (from < addDays(todayKey(), -EXC_BACK)) { toast('📅', `Excuses can go back ${EXC_BACK} days at most`); return; }
+    if (to > addDays(todayKey(), EXC_AHEAD)) { toast('📅', `Plan at most ${EXC_AHEAD} days ahead`); return; }
+    if (daysIn(from, to) > t.max) { toast('📅', `${t.nm}: up to ${t.max} days at a time`); return; }
+    if (note.length < 8) { toast('✍️', 'Say briefly what happened'); return; }
+    if (!ui.exc.photos.length) { toast('📸', 'Add at least one proof photo'); return; }
+    const clash = excList().find((e) => e.status !== 'rejected' && !(to < e.from || from > e.to));
+    if (clash) { toast('🧾', `Those dates already have an excuse (${fmtRange(clash)})`); return; }
+    if (type !== 'travel') {
+      const add = {};
+      for (let x = from; x <= to; x = addDays(x, 1)) add[x.slice(0, 7)] = (add[x.slice(0, 7)] || 0) + 1;
+      for (const ym in add) if (excDaysInMonth(ym) + add[ym] > S.settings.excuseMonth) { toast('🧾', `Only ${S.settings.excuseMonth} excused days a month (trips aside)`); return; }
+    }
+    const e = { id: uid(), type, from, to, note, photos: [], created: Date.now(), status: S.settings.aiKey ? 'pending' : 'approved', ai: null };
+    for (let i = 0; i < ui.exc.photos.length; i++) { const key = `exc:${e.id}:${i}`; await Photos.put(key, ui.exc.photos[i].blob); e.photos.push(key); }
+    const before = snapshot();
+    excList().push(e); save();
+    if (!S.settings.aiKey) { closeModal(); render(); celebrate(before); toast('🧾', `${fmtRange(e)} excused. Your streak is safe`); return; }
+    const btn = $('#exc-submit'); if (btn) { btn.disabled = true; btn.textContent = '🤖 Claude is checking your proof…'; }
+    await runExcCheck(e);
+  }
+  function excuseCard(k) {
+    const e = excuseFor(k);
+    if (!e) return '';
+    const t = EXC_TYPES[e.type];
+    return `<div class="card exc-card ${e.status}">
+      <div class="row"><div style="font-size:30px">${t.ico}</div>
+        <div class="grow"><div class="bold">${e.status === 'approved' ? 'Excused' : 'Excuse waiting'}: ${t.nm}</div>
+          <div class="muted small">${fmtRange(e)} · ${EXC_STATUS[e.status](e)}</div></div>
+        <button class="btn sm" data-act="exc-view" data-id="${e.id}">View</button></div>
+      <div class="small" style="margin-top:8px">${e.status === 'approved' ? 'Your streak is paused, not broken. Anything you still log counts as normal.' : 'Until it is checked, this day counts as normal.'}</div>
+    </div>`;
+  }
+  function excuseView(id) {
+    const e = excList().find((x) => x.id === id); if (!e) return;
+    const t = EXC_TYPES[e.type];
+    showModal(`<h3>${t.ico} ${t.nm}</h3>
+      <p class="muted" style="margin-top:-6px">${fmtRange(e)} · ${EXC_STATUS[e.status](e)}</p>
+      <p>${esc(e.note)}</p>
+      <div class="exc-photos">${e.photos.map((p) => `<div class="exc-ph"><img data-photo="${p}" alt=""></div>`).join('')}</div>
+      ${e.ai ? `<div class="box-ai"><b>🤖 Claude:</b> ${esc(e.ai.reason)}${e.ai.seen ? `<div class="muted tiny" style="margin-top:4px">Seen: ${esc(e.ai.seen)}</div>` : ''}</div>` : ''}
+      ${e.status === 'pending' && S.settings.aiKey ? `<button class="btn primary block" data-act="exc-recheck" data-id="${e.id}" id="exc-recheck">🤖 Check again</button>` : ''}
+      <button class="btn block danger" data-act="exc-del" data-id="${e.id}" style="margin-top:8px">Delete this excuse</button>
+      <button class="btn block" data-act="close-modal" style="margin-top:8px">Close</button>`);
+  }
+  function excuseSection() {
+    const list = excList().slice().sort((a, b) => (a.from < b.from ? 1 : -1)).slice(0, 8);
+    const ym = todayKey().slice(0, 7);
+    return `<div class="h2"><span>🧾 Excused days</span><button class="btn sm" data-act="exc-new">＋ Add</button></div>
+      <div class="card">
+        <div class="muted small" style="margin-bottom:${list.length ? 8 : 0}px">Emergencies, trips and illness with proof pause your streak instead of breaking it. This month: <b>${excDaysInMonth(ym)}/${S.settings.excuseMonth}</b> days used (trips don't count).</div>
+        ${list.length ? `<div class="cardio-list">${list.map((e) => `<button class="entry exc-row" data-act="exc-view" data-id="${e.id}"><span>${EXC_TYPES[e.type].ico} ${fmtRange(e)} <span class="muted tiny">${esc(EXC_TYPES[e.type].nm)}</span></span><span class="tiny">${EXC_STATUS[e.status](e)}</span></button>`).join('')}</div>` : ''}
+      </div>`;
+  }
+  async function aiKeyTest() {
+    const out = $('#ai-test-out'); if (out) out.textContent = 'Testing…';
+    try {
+      const { default: Anthropic } = await import('./vendor/anthropic.js');
+      const client = new Anthropic({ apiKey: S.settings.aiKey.trim(), dangerouslyAllowBrowser: true });
+      const msg = await client.messages.create({ model: 'claude-opus-5-5', max_tokens: 2000, output_config: { effort: 'low' }, messages: [{ role: 'user', content: 'Reply with just: OK' }] });
+      if (out) out.textContent = msg.stop_reason === 'refusal' ? '⚠️ Key works, but the test was declined.' : '✅ Key works';
+    } catch (e) {
+      if (out) out.textContent = '⛔ ' + (e && e.status === 401 ? 'Key not accepted' : e && e.message ? e.message.slice(0, 120) : 'Failed');
+    }
+  }
+
   // rest timer
   let audioCtx;
   function beep() {
@@ -1260,14 +1473,14 @@
     const now = dateOf(todayKey());
     const y = ui.calY ?? now.getFullYear(), m = ui.calM ?? now.getMonth();
     const first = new Date(y, m, 1), lead = (first.getDay() + 6) % 7, nd = new Date(y, m + 1, 0).getDate();
-    const graceSet = new Set(s.perfect.graceDays), bankSet = new Set(s.perfect.bankDays), punSet = new Set(s.perfect.punDays);
+    const graceSet = new Set(s.perfect.graceDays), bankSet = new Set(s.perfect.bankDays), punSet = new Set(s.perfect.punDays), excSet = excusedSet();
     let cal = '';
     for (let i = 0; i < lead; i++) cal += '<div class="c empty"></div>';
     for (let dd = 1; dd <= nd; dd++) {
       const k = keyOf(new Date(y, m, dd)), st = dayStatus(k);
       const future = k > todayKey();
       const cls = future ? '' : st.full ? 'full' : st.count >= 2 ? 'p2' : st.count ? 'p1' : '';
-      cal += `<button class="c ${cls} ${k === todayKey() ? 'today' : ''}" data-act="cal-day" data-k="${k}" ${future ? 'disabled' : ''}>${s.perfect.pun[k] ? '⚔️' : punSet.has(k) ? '🩹' : bankSet.has(k) ? '🛡️' : graceSet.has(k) ? '💤' : dd}</button>`;
+      cal += `<button class="c ${cls} ${k === todayKey() ? 'today' : ''}" data-act="cal-day" data-k="${k}" ${future ? 'disabled' : ''}>${s.perfect.pun[k] ? '⚔️' : excSet.has(k) && !st.full ? '🧾' : punSet.has(k) ? '🩹' : bankSet.has(k) ? '🛡️' : graceSet.has(k) ? '💤' : dd}</button>`;
     }
 
     return `
@@ -1292,8 +1505,9 @@
         <div class="streak"><div class="lbl">📊 Totals</div>
           <div class="small" style="margin-top:8px;line-height:1.6">${t.workouts} workouts<br>${Math.round(t.cal).toLocaleString()} kcal<br>${Math.round(t.volume).toLocaleString()} kg lifted</div></div>
       </div>
-      <div class="muted tiny" style="margin:8px 4px;line-height:1.5">💤 = missed day covered by your ${g} free rest day${g === 1 ? '' : 's'} per week (Mon–Sun). 🛡️ = covered by a banked rest day. A perfect week (all 7 days) banks 1 extra, up to ${BANK_MAX}. ⚔️ = punishment day (after a day that would break the streak: ${S.settings.punishCardioMin} min cardio, ×${S.settings.punishSetMult} sets). 🩹 = missed day saved by a punishment day.</div>
+      <div class="muted tiny" style="margin:8px 4px;line-height:1.5">💤 = missed day covered by your ${g} free rest day${g === 1 ? '' : 's'} per week (Mon–Sun). 🛡️ = covered by a banked rest day. A perfect week (all 7 days) banks 1 extra, up to ${BANK_MAX}. ⚔️ = punishment day (after a day that would break the streak: ${S.settings.punishCardioMin} min cardio, ×${S.settings.punishSetMult} sets). 🩹 = missed day saved by a punishment day. 🧾 = excused with proof (emergency, trip or illness): paused, not broken.</div>
       ${cardioProgress()}
+      ${excuseSection()}
       ${(() => { const p = allPRs().slice(-5).reverse(); return p.length ? `<div class="h2">Recent PRs</div><div class="card">${p.map(([k, n, w, r2]) => `<div class="cardio-list"><div class="entry"><span>🏆 ${esc(n)}</span><span><b>${w} ${S.settings.unit} × ${r2}</b> <span class="muted tiny">${dateOf(k).getDate()} ${MONTHS[dateOf(k).getMonth()]}</span></span></div></div>`).join('')}</div>` : ''; })()}
       <div class="h2"><span>${MONTHS[m]} ${y}</span><span class="row" style="gap:6px">
         <button class="btn sm" data-act="cal-nav" data-v="-1">‹</button><button class="btn sm" data-act="cal-nav" data-v="1">›</button></span></div>
@@ -1532,6 +1746,9 @@
         </div>
         <div class="grid2">
           <div class="field"><label>Sessions at top reps before adding weight</label><input class="input" inputmode="numeric" data-setting="progressSessions" value="${S.settings.progressSessions}"></div>
+          <div class="field"><label>Excused days per month</label><input class="input" inputmode="numeric" data-setting="excuseMonth" value="${S.settings.excuseMonth}"></div>
+        </div>
+        <div class="grid2">
           <div class="field"><label>Bodyweight (${S.settings.unit}) for cardio kcal</label><input class="input" inputmode="decimal" data-setting="bodyWeight" placeholder="e.g. ${isMi() ? 165 : 75}" value="${S.settings.bodyWeight ? Math.round(S.settings.bodyWeight * (isMi() ? 2.20462 : 1)) : ''}"></div>
         </div>
         <div class="grid2" style="margin:0">
@@ -1697,6 +1914,12 @@
         ${S.settings.requireProof ? `<div class="row" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line)"><div class="grow"><div class="bold">Cardio photo</div><div class="muted small">Treadmill screen, watch summary or you on your walk</div></div>
           <button class="check ${S.settings.cardioProof ? 'on' : ''}" data-act="toggle-cproof">${CHECK_SVG}</button></div>` : ''}
       </div>
+      <div class="h2">🤖 AI proof check (optional)</div>
+      <div class="card">
+        <div class="muted small" style="margin-bottom:10px;line-height:1.5">With your own Anthropic API key, Claude checks the proof photos for excused days before accepting them. Without a key, excuses use the honour system. The key stays on this phone and is not included in backups; each check costs a few cents on your Anthropic account.</div>
+        <div class="field" style="margin-bottom:10px"><label>Anthropic API key</label><input class="input" type="password" id="ai-key" autocomplete="off" placeholder="sk-ant-…" value="${esc(S.settings.aiKey)}"></div>
+        <div class="row" style="gap:8px"><button class="btn sm primary" data-act="ai-save">Save key</button>${S.settings.aiKey ? '<button class="btn sm" data-act="ai-test">Test</button><button class="btn sm danger" data-act="ai-clear">Remove</button>' : ''}<span class="muted tiny" id="ai-test-out"></span></div>
+      </div>
       ${standalone ? '' : IS_IOS ? `<div class="h2">Add to iPhone home screen</div>
       <div class="card small" style="line-height:1.6">1. Open this page in <b>Safari</b><br>2. Tap the <b>Share</b> button (square with arrow)<br>3. Tap <b>Add to Home Screen</b> → <b>Add</b><br>
       <span class="muted">Data saved in the home-screen app is separate from Safari, so start logging from the app icon.</span></div>` : `<div class="h2">Add to home screen</div>
@@ -1721,7 +1944,8 @@
       const b = await Photos.get(k);
       photos[k] = await new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(b); });
     }
-    const blob = new Blob([JSON.stringify({ app: 'liftstreak', state: S, photos })], { type: 'application/json' });
+    const state = Object.assign({}, S, { settings: Object.assign({}, S.settings, { aiKey: '' }) });
+    const blob = new Blob([JSON.stringify({ app: 'liftstreak', state, photos })], { type: 'application/json' });
     ui.backupFile = new File([blob], `liftstreak-backup-${todayKey()}.json`, { type: 'application/json' });
     const mb = (blob.size / 1048576).toFixed(1);
     showModal(`<h3>☁️ Backup ready</h3>
@@ -1756,7 +1980,8 @@
       const data = JSON.parse(await file.text());
       if (!data.state || !data.state.workouts) throw new Error('bad file');
       if (!confirm('Replace everything on this phone with this backup?')) return;
-      S = data.state; save();
+      const key = S.settings.aiKey;
+      S = data.state; S.settings = Object.assign({}, S.settings, { aiKey: key }); save();
       for (const k in data.photos || {}) {
         const blob = await (await fetch(data.photos[k])).blob();
         await Photos.put(k, blob);
@@ -1993,6 +2218,28 @@
         } else d.recs[e.id] = 'skipped';
         save(); refreshEx(e.id); break;
       }
+      case 'exc-new': excuseModal(ui.date); break;
+      case 'exc-type': {
+        ui.exc.type = t.dataset.v; $$('[data-act="exc-type"]').forEach((c) => c.classList.toggle('on', c === t));
+        $('#exc-ex').textContent = `For example: ${EXC_TYPES[ui.exc.type].ex}.`; break;
+      }
+      case 'exc-photo-del': { const ph = ui.exc.photos.splice(+t.dataset.i, 1)[0]; if (ph) URL.revokeObjectURL(ph.url); renderExcPhotos(); break; }
+      case 'exc-submit': await submitExcuse(); break;
+      case 'exc-view': excuseView(t.dataset.id); break;
+      case 'exc-recheck': {
+        const e = excList().find((x) => x.id === t.dataset.id); if (!e) break;
+        t.disabled = true; t.textContent = '🤖 Claude is checking…';
+        await runExcCheck(e); break;
+      }
+      case 'exc-del': {
+        if (!confirm('Delete this excuse? If its days were missed, they count as missed again.')) break;
+        const e = excList().find((x) => x.id === t.dataset.id);
+        for (const key of (e && e.photos) || []) await Photos.del(key);
+        S.excuses = excList().filter((x) => x.id !== t.dataset.id); save(); closeModal(); render(); break;
+      }
+      case 'ai-save': S.settings.aiKey = $('#ai-key').value.trim(); save(); render(); toast('🤖', S.settings.aiKey ? 'Key saved on this phone' : 'Key removed'); break;
+      case 'ai-clear': S.settings.aiKey = ''; save(); render(); toast('🤖', 'Key removed'); break;
+      case 'ai-test': aiKeyTest(); break;
       case 'recap-ok': S.recapSeen = weekStart(todayKey()); save(); render(); break;
       case 'backup-later': S.backupSnooze = todayKey(); save(); render(); break;
       case 'reset-plan': {
@@ -2023,7 +2270,8 @@
   });
   document.addEventListener('change', (ev) => {
     const t = ev.target;
-    if (t.dataset.proof) handleProofFile(t);
+    if (t.dataset.excPhoto) handleExcPhoto(t);
+    else if (t.dataset.proof) handleProofFile(t);
     else if (t.id === 'import-file' && t.files[0]) importData(t.files[0]);
     else if (t.id === 'c-type') { ui.cardioType = t.value; updateEst(); }
     else if (t.dataset.sched !== undefined) { S.schedule[t.dataset.sched] = t.value || null; save(); }
