@@ -28,7 +28,7 @@ Photos must be taken on the day they prove. The app reads each photo's date and 
 - A strength chart for every exercise and 🏆 personal-record alerts.
 - Recommended weight and reps for each exercise, using double progression: add reps until every set hits the top of the range for 2 sessions, then add weight (+2.5 kg compound, +2 kg isolation) and start again at the bottom of the range. Tap *Apply* to fill in your sets.
 - A weekly recap every Monday comparing last week with the week before.
-- Streaks (perfect days, workouts, cardio, protein), XP levels, 32 badges and a calendar.
+- Streaks (perfect days, workouts, cardio, protein), XP levels, 57 badges and a calendar. **Rewards:** coins for every perfect day, workout, PR, perfect week and badge; a shop with streak freezes, colour themes and fire confetti; flame tiers (Spark → Bronze → Silver → Gold → Diamond → Legendary) as your streak grows; and your own real rewards (e.g. new shoes at a 30-day streak) with progress bars and an unlock celebration.
 - **Share**: makes a streak image (optionally with today's photo), or a **progress link** that opens a read-only page with your streaks, calendar, badges and recent workouts as of that moment.
 - A reminder every 7 days to back up to iCloud Drive (two taps), plus import to restore (More tab).
 

@@ -251,7 +251,8 @@
     opts = opts || {};
     const grace = S.settings.graceDays;
     const today = todayKey(), first = firstKey();
-    let run = 0, best = 0, used = {}, forgiven = [], bank = 0, perfectWeeks = 0, weekDone = 0, pending = null;
+    let run = 0, best = 0, used = {}, forgiven = [], bank = 0, perfectWeeks = 0, weekDone = 0, pending = null, hadBreak = false, comeback = false, fz = 0;
+    const frz = (opts.freezes || []).slice().sort();
     const pun = {};
     const endDay = (x) => {
       if (dateOf(x).getDay() === 0) { // Sunday closes the week
@@ -259,24 +260,25 @@
         weekDone = 0;
       }
     };
-    const reset = () => { run = 0; used = {}; forgiven = []; pending = null; };
+    const reset = () => { if (run >= 3) hadBreak = true; run = 0; used = {}; forgiven = []; pending = null; };
     const exc = excusedSet(), excused = [];
     for (let x = first; x <= today; x = addDays(x, 1)) {
       if (exc.has(x) && fn(x) !== 'done') { excused.push(x); endDay(x); continue; }
       if (pending) {
         const ok = opts.punish(x);
         pun[x] = { miss: pending, state: ok ? 'done' : x === today ? 'pending' : 'failed', streak: run };
-        if (ok) { forgiven.push([pending, 'punish']); run++; best = Math.max(best, run); weekDone++; pending = null; endDay(x); continue; }
+        if (ok) { forgiven.push([pending, 'punish']); run++; best = Math.max(best, run); if (hadBreak && run >= 7) comeback = true; weekDone++; pending = null; endDay(x); continue; }
         if (x === today) { endDay(x); continue; } // still time today
         reset(); // punishment failed: the streak breaks; judge this day on its own below
       }
       const st0 = fn(x);
       const st = x === today && st0 !== 'done' ? 'skip' : st0; // today is still in progress
-      if (st === 'done') { run++; best = Math.max(best, run); weekDone++; }
+      if (st === 'done') { run++; best = Math.max(best, run); if (hadBreak && run >= 7) comeback = true; weekDone++; }
       else if (st === 'miss') {
         const w = weekStart(x);
         if (run > 0 && (used[w] || 0) < grace) { used[w] = (used[w] || 0) + 1; forgiven.push([x, 'week']); }
         else if (run > 0 && opts.bank && bank > 0) { bank--; forgiven.push([x, 'bank']); }
+        else if (run > 0 && fz < frz.length && frz[fz] <= x) { fz++; forgiven.push([x, 'freeze']); }
         else if (run > 0 && opts.punish) pending = x;
         else reset();
       }
@@ -287,6 +289,7 @@
       cur: run, best, bank, perfectWeeks, pun, atRisk: !!(pun[today] && pun[today].state === 'pending'),
       graceDays: forgiven.map((f) => f[0]), bankDays: forgiven.filter((f) => f[1] === 'bank').map((f) => f[0]),
       punDays: forgiven.filter((f) => f[1] === 'punish').map((f) => f[0]), excused,
+      freezeDays: forgiven.filter((f) => f[1] === 'freeze').map((f) => f[0]), freezesLeft: frz.length - fz, comeback,
       usedThisWeek: forgiven.filter((f) => f[1] === 'week' && weekStart(f[0]) === wk).length
     };
   }
@@ -301,7 +304,7 @@
     const key = ver + '|' + todayKey();
     if (streakCache && streakCache.key === key) return streakCache.o;
     const o = {};
-    for (const n in STREAK_FNS) o[n] = streak(STREAK_FNS[n], n === 'perfect' ? { bank: true, punish: (k) => dayStatus(k, true).full } : {});
+    for (const n in STREAK_FNS) o[n] = streak(STREAK_FNS[n], n === 'perfect' ? { bank: true, punish: (k) => dayStatus(k, true).full, freezes: (S.shop && S.shop.freezes) || [] } : {});
     streakCache = { key, o };
     return o;
   }
@@ -322,6 +325,13 @@
       t.prs += Object.keys(d.prs || {}).length;
       for (const id in d.log) for (const st of d.log[id].sets) if (st.done) t.volume += num(st.w) * num(st.r) * toKg;
     }
+    const types = new Set();
+    t.weekends = 0;
+    for (const k in S.days) {
+      for (const c of S.days[k].cardio || []) types.add(c.type);
+      if (dateOf(k).getDay() === 6 && S.days[addDays(k, 1)] && dayStatus(k).full && dayStatus(addDays(k, 1)).full) t.weekends++;
+    }
+    t.cTypes = types.size;
     const cs = cardioStats();
     t.km = cs.km; t.longest = cs.longest ? cs.longest[1] : 0; t.bestWeekCal = cs.bestWeek ? cs.bestWeek[1] : 0;
     return t;
@@ -366,7 +376,32 @@
     { id: 'long60', ico: '⏱️', nm: 'Hour of Power', ds: '60-minute cardio session', v: (t) => t.longest, need: 60 },
     { id: 'km42', ico: '🎽', nm: 'Marathon Total', ds: '42 km of cardio', v: (t) => t.km, need: 42 },
     { id: 'km100', ico: '🛣️', nm: '100 km Club', ds: '100 km of cardio', v: (t) => t.km, need: 100 },
-    { id: 'wr', ico: '🎓', nm: 'Walk-to-Run Grad', ds: 'Finish the walk-to-run plan', v: () => (S.wr && S.wr.grad ? 1 : 0), need: 1 }
+    { id: 'wr', ico: '🎓', nm: 'Walk-to-Run Grad', ds: 'Finish the walk-to-run plan', v: () => (S.wr && S.wr.grad ? 1 : 0), need: 1 },
+    { id: 's50', ico: '🎖️', nm: 'Half Century', ds: '50-day streak', v: (t, s) => s.perfect.best, need: 50 },
+    { id: 's200', ico: '🌠', nm: 'Double Century', ds: '200-day streak', v: (t, s) => s.perfect.best, need: 200 },
+    { id: 'comeback', ico: '🔁', nm: 'Comeback', ds: '7-day streak after a break', v: (t, s) => (s.perfect.comeback ? 1 : 0), need: 1 },
+    { id: 'redeem', ico: '⚔️', nm: 'Redemption', ds: 'Complete a punishment day', v: (t, s) => s.perfect.punDays.length, need: 1 },
+    { id: 'redeem5', ico: '🗡️', nm: 'No Excuses', ds: '5 punishment days done', v: (t, s) => s.perfect.punDays.length, need: 5 },
+    { id: 'we4', ico: '🎉', nm: 'Weekend Warrior', ds: '4 perfect weekends', v: (t) => t.weekends, need: 4 },
+    { id: 'pw8', ico: '💠', nm: 'Flawless ×2', ds: '8 perfect weeks', v: (t, s) => s.perfect.perfectWeeks, need: 8 },
+    { id: 'pw13', ico: '🔷', nm: 'Perfect Quarter', ds: '13 perfect weeks', v: (t, s) => s.perfect.perfectWeeks, need: 13 },
+    { id: 'l30', ico: '📆', nm: 'Unbreakable', ds: '30 workouts in a row', v: (t, s) => s.lift.best, need: 30 },
+    { id: 'c100', ico: '🐆', nm: 'Endurance', ds: '100-day cardio streak', v: (t, s) => s.cardio.best, need: 100 },
+    { id: 'p100', ico: '🧬', nm: 'Protein Machine', ds: '100-day protein streak', v: (t, s) => s.protein.best, need: 100 },
+    { id: 'sh100', ico: '🥛', nm: 'Shake Century', ds: '100 protein glasses', v: (t) => t.glasses, need: 100 },
+    { id: 'w200', ico: '🎗️', nm: '200 Workouts', ds: 'Total workouts', v: (t) => t.workouts, need: 200 },
+    { id: 'w365', ico: '🗿', nm: '365 Workouts', ds: 'Total workouts', v: (t) => t.workouts, need: 365 },
+    { id: 'v250', ico: '🦕', nm: '250-Tonne Club', ds: '250,000 kg lifted', v: (t) => t.volume, need: 250000 },
+    { id: 'pr25', ico: '🎯', nm: 'PR Hunter', ds: '25 personal records', v: (t) => t.prs, need: 25 },
+    { id: 'pr50', ico: '🧨', nm: 'PR Legend', ds: '50 personal records', v: (t) => t.prs, need: 50 },
+    { id: 'k20', ico: '🔆', nm: '20K Burner', ds: '20,000 cardio kcal', v: (t) => t.cal, need: 20000 },
+    { id: 'k50', ico: '🌞', nm: '50K Inferno', ds: '50,000 cardio kcal', v: (t) => t.cal, need: 50000 },
+    { id: 'km250', ico: '🗺️', nm: '250 km Club', ds: '250 km of cardio', v: (t) => t.km, need: 250 },
+    { id: 'mix5', ico: '🎨', nm: 'Mixed It Up', ds: '5 kinds of cardio', v: (t) => t.cTypes, need: 5 },
+    { id: 'lv5', ico: '⭐', nm: 'Level 5', ds: 'Reach level 5', v: (t) => levelOf(t.xp).lv, need: 5 },
+    { id: 'lv10', ico: '✨', nm: 'Level 10', ds: 'Reach level 10', v: (t) => levelOf(t.xp).lv, need: 10 },
+    { id: 'treat', ico: '🎁', nm: 'Treat Yourself', ds: 'Unlock a real reward', v: () => (S.rewards || []).filter((r) => r.unlocked).length, need: 1 },
+    { id: 'shop1', ico: '🛍️', nm: 'Shopper', ds: 'Buy from the reward shop', v: () => { const sh = S.shop || {}; return Object.keys(sh.owned || {}).length + (sh.freezes || []).length; }, need: 1 }
   ];
   function badgeState() {
     const t = totals(), s = allStreaks();
@@ -376,7 +411,8 @@
   // ---------- celebrations ----------
   function snapshot() {
     const k = todayKey(), st = dayStatus(k);
-    return { full: st.full, l: st.l.done && !st.l.rest, c: st.c.done, p: st.p.done, pw: allStreaks().perfect.perfectWeeks };
+    const ps = allStreaks().perfect;
+    return { full: st.full, l: st.l.done && !st.l.rest, c: st.c.done, p: st.p.done, pw: ps.perfectWeeks, tier: tierOf(ps.cur).i };
   }
   function celebrate(before) {
     const k = todayKey(), st = dayStatus(k);
@@ -384,7 +420,7 @@
     const msgs = [];
     if (after.full && !before.full) {
       const s = allStreaks().perfect;
-      msgs.push(punishInfo(k) ? ['⚔️', `Punishment complete! Streak saved: ${s.cur} days`] : ['🔥', `Day complete! Streak: ${s.cur} day${s.cur === 1 ? '' : 's'}`]);
+      msgs.push(punishInfo(k) ? ['⚔️', `Punishment complete! Streak saved: ${s.cur} days`] : ['🔥', `Day complete! Streak: ${s.cur} day${s.cur === 1 ? '' : 's'} · +10 🪙`]);
       confetti(true);
     } else {
       if (after.l && !before.l) { msgs.push(['🏋️', 'Workout done']); confetti(); }
@@ -397,9 +433,13 @@
     }
     for (const b of bs.list) if (b.got && !S.seenBadges[b.id]) {
       S.seenBadges[b.id] = todayKey();
-      msgs.push([b.ico, `Badge unlocked: ${b.nm}`]);
+      msgs.push([b.ico, `Badge unlocked: ${b.nm} · +50 🪙`]);
       confetti(true);
     }
+    const tr = tierOf(bs.s.perfect.cur);
+    if (before.tier !== undefined && tr.i > before.tier) { msgs.push(['🔥', `New flame: ${tr.nm}! ${tr.min}-day streak`]); confetti(true); }
+    const newR = checkRewards(bs);
+    if (newR.length) { confetti(true); setTimeout(() => rewardUnlocked(newR[0]), 500); }
     save();
     msgs.forEach((m, i) => setTimeout(() => toast(m[0], m[1]), i * 2300));
   }
@@ -414,19 +454,22 @@
   function confetti(big) {
     const cv = $('#confetti'), ctx = cv.getContext('2d');
     const W = cv.width = innerWidth * devicePixelRatio, H = cv.height = innerHeight * devicePixelRatio;
-    const cols = ['#ffd23f', '#ff6b3d', '#39d98a', '#4f8cff', '#8b4cf6', '#ffffff'];
+    const cols = [getComputedStyle(document.documentElement).getPropertyValue('--yellow').trim() || '#ffd23f', '#ff6b3d', '#39d98a', '#4f8cff', '#8b4cf6', '#ffffff'];
     const parts = Array.from({ length: big ? 160 : 60 }, () => ({
       x: W / 2 + (Math.random() - .5) * W * .3, y: H * .35, vx: (Math.random() - .5) * 26 * devicePixelRatio,
       vy: (-Math.random() * 22 - 6) * devicePixelRatio, s: (5 + Math.random() * 7) * devicePixelRatio,
-      c: cols[(Math.random() * cols.length) | 0], r: Math.random() * 6, vr: (Math.random() - .5) * .4
+      c: cols[(Math.random() * cols.length) | 0], r: Math.random() * 6, vr: (Math.random() - .5) * .4, e: ['🔥', '💪', '⭐', '🔥'][(Math.random() * 4) | 0]
     }));
+    const fire = S.shop && S.shop.fx === 'fire';
+    if (fire) parts.length = big ? 70 : 30;
     let f = 0;
     (function step() {
       ctx.clearRect(0, 0, W, H);
       for (const p of parts) {
         p.vy += 0.9 * devicePixelRatio; p.vx *= .985; p.x += p.vx; p.y += p.vy; p.r += p.vr;
         ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.r); ctx.fillStyle = p.c;
-        ctx.fillRect(-p.s / 2, -p.s / 4, p.s, p.s / 2); ctx.restore();
+        if (fire) { ctx.font = `${p.s * 2.4}px sans-serif`; ctx.fillText(p.e, 0, 0); } else ctx.fillRect(-p.s / 2, -p.s / 4, p.s, p.s / 2);
+        ctx.restore();
       }
       if (++f < 110) requestAnimationFrame(step); else ctx.clearRect(0, 0, W, H);
     })();
@@ -482,7 +525,7 @@
 
     // week strip
     const ws = weekStart(k);
-    const graceSet = new Set(perfect.graceDays), bankSet = new Set(perfect.bankDays), punSet = new Set(perfect.punDays), excSet = excusedSet();
+    const graceSet = new Set(perfect.graceDays), bankSet = new Set(perfect.bankDays), freezeSet = new Set(perfect.freezeDays), punSet = new Set(perfect.punDays), excSet = excusedSet();
     let week = '';
     for (let i = 0; i < 7; i++) {
       const dk = addDays(ws, i), s2 = dayStatus(dk), wo = plannedWo(dk), pi = punishInfo(dk);
@@ -491,7 +534,7 @@
         .map((c) => `<i style="${c ? 'background:' + c : ''}"></i>`).join('');
       week += `<button class="d ${dk === todayKey() ? 'today' : ''} ${dk === k ? 'sel' : ''} ${s2.full ? 'full' : ''}" data-act="pick-date" data-k="${dk}" ${future ? 'disabled style="opacity:.45"' : ''}>
         <div class="n">${'MTWTFSS'[i]}</div>
-        <div class="w" style="color:${wo ? S.workouts[wo].color : 'var(--muted)'}">${pi ? '⚔️' : s2.full ? '🔥' : excSet.has(dk) ? '🧾' : punSet.has(dk) ? '🩹' : bankSet.has(dk) ? '🛡️' : graceSet.has(dk) ? '💤' : wo ? esc(wo) : '–'}</div>
+        <div class="w" style="color:${wo ? S.workouts[wo].color : 'var(--muted)'}">${pi ? '⚔️' : s2.full ? '🔥' : excSet.has(dk) ? '🧾' : punSet.has(dk) ? '🩹' : freezeSet.has(dk) ? '🧊' : bankSet.has(dk) ? '🛡️' : graceSet.has(dk) ? '💤' : wo ? esc(wo) : '–'}</div>
         <div class="dots">${dots}</div></button>`;
     }
 
@@ -585,7 +628,7 @@
     return `
       <div class="top">
         <div><div class="sub">${greet}</div><h1>${title}</h1></div>
-        <button class="level-chip" data-act="goto" data-tab="streaks"><span class="flame">🔥</span><b>${perfect.cur}</b><span class="muted">·</span>Lv ${lv.lv}</button>
+        <button class="level-chip" data-act="goto" data-tab="streaks">${flame(perfect.cur)}<b>${perfect.cur}</b><span class="muted">·</span>Lv ${lv.lv}<span class="muted">·</span>🪙 ${coinState().bal}</button>
       </div>
       <div class="card hero">
         ${rings}
@@ -1371,6 +1414,133 @@ Judge only what is visible; never invent details. In "reason", speak to the user
     }
   }
 
+  // ---------- rewards: flame tiers, coins + shop, your own real rewards ----------
+  const TIERS = [
+    { min: 0, id: 'spark', nm: 'Spark', col: '#ff6b3d' },
+    { min: 7, id: 'bronze', nm: 'Bronze', col: '#e0915a' },
+    { min: 30, id: 'silver', nm: 'Silver', col: '#cfd8ea' },
+    { min: 60, id: 'gold', nm: 'Gold', col: '#ffd23f' },
+    { min: 100, id: 'diamond', nm: 'Diamond', col: '#6fe3ff' },
+    { min: 365, id: 'legend', nm: 'Legendary', col: '#c86bff' }
+  ];
+  function tierOf(n) { let i = 0; while (i + 1 < TIERS.length && n >= TIERS[i + 1].min) i++; return Object.assign({ i, next: TIERS[i + 1] || null }, TIERS[i]); }
+  const flame = (n) => { const t = tierOf(n); return `<span class="flame tier-${t.id}" style="--tc:${t.col}">🔥</span>`; };
+
+  function shop() {
+    const d = { spent: 0, owned: {}, theme: '', freezes: [], fx: '' };
+    S.shop = S.shop || {};
+    for (const k in d) if (S.shop[k] === undefined) S.shop[k] = d[k];
+    return S.shop;
+  }
+  const COIN_TEXT = '+10 perfect day · +5 workout · +5 PR · +30 perfect week · +50 badge';
+  function coinState(bs) {
+    bs = bs || badgeState();
+    const t = bs.t, got = bs.list.filter((b) => b.got).length;
+    const earned = t.perfect * 10 + t.workouts * 5 + t.prs * 5 + bs.s.perfect.perfectWeeks * 30 + got * 50;
+    return { earned, spent: shop().spent, bal: earned - shop().spent };
+  }
+  const THEMES = { '': ['Classic', '#ffd23f'], ocean: ['Ocean', '#4fc3ff'], mint: ['Mint', '#39d98a'], rose: ['Rose', '#ff6fae'], royal: ['Royal', '#a98bff'], sunset: ['Sunset', '#ff8a3d'] };
+  const FREEZE_MAX = 2;
+  const SHOP = [
+    { id: 'freeze', ico: '🧊', nm: 'Streak freeze', ds: 'Covers 1 missed day from today on, after your free and banked rest days. Hold up to 2.', cost: 200 },
+    { id: 'fx', ico: '🎆', nm: 'Fire confetti', ds: 'Celebrations burst with 🔥 💪 ⭐ instead of paper.', cost: 120 }
+  ].concat(Object.keys(THEMES).filter(Boolean).map((id) => ({ id: 'theme-' + id, ico: '🎨', nm: THEMES[id][0] + ' theme', ds: "Changes the app's accent colour.", cost: 150, col: THEMES[id][1] })));
+  function applyTheme() { document.documentElement.style.setProperty('--yellow', (THEMES[shop().theme] || THEMES[''])[1]); }
+  function shopModal() {
+    const c = coinState(), sh = shop(), left = allStreaks().perfect.freezesLeft;
+    const item = (it) => {
+      const th = it.id.startsWith('theme-') ? it.id.slice(6) : null;
+      const on = th ? sh.theme === th : it.id === 'fx' && sh.fx === 'fire';
+      const buy = `<button class="btn sm ${c.bal >= it.cost ? 'primary' : ''}" data-act="shop-buy" data-id="${it.id}">🪙 ${it.cost}</button>`;
+      const btn = it.id === 'freeze' ? (left >= FREEZE_MAX ? '<span class="muted tiny">2/2 held</span>' : buy)
+        : sh.owned[it.id] ? `<button class="btn sm ${on ? 'on-btn' : ''}" data-act="shop-use" data-id="${it.id}">${on ? '✓ On' : 'Use'}</button>` : buy;
+      return `<div class="shop-item"><div class="si-ico" ${it.col ? `style="background:${it.col}"` : ''}>${it.ico}</div>
+        <div class="grow"><div class="bold">${it.nm}${it.id === 'freeze' && left ? ` <span class="muted tiny">· ${left} ready</span>` : ''}</div><div class="muted tiny">${it.ds}</div></div>${btn}</div>`;
+    };
+    showModal(`<h3>🛍️ Reward shop</h3>
+      <p class="muted" style="margin-top:-6px">Balance: <b style="color:var(--yellow)">🪙 ${c.bal}</b> coins</p>
+      <div>${SHOP.map(item).join('')}</div>
+      <div class="muted tiny" style="margin-top:10px;line-height:1.5">Earn coins: ${COIN_TEXT}.</div>
+      <button class="btn block" data-act="close-modal" style="margin-top:10px">Close</button>`);
+  }
+  function shopBuy(id) {
+    const it = SHOP.find((i) => i.id === id), sh = shop(), c = coinState();
+    if (!it) return false;
+    if (c.bal < it.cost) { toast('🪙', `You need ${it.cost - c.bal} more coins`); return false; }
+    if (id === 'freeze' && allStreaks().perfect.freezesLeft >= FREEZE_MAX) { toast('🧊', 'You already hold 2 freezes'); return false; }
+    sh.spent += it.cost;
+    if (id === 'freeze') sh.freezes.push(todayKey());
+    else { sh.owned[id] = todayKey(); if (id === 'fx') sh.fx = 'fire'; else sh.theme = id.slice(6); }
+    save(); applyTheme();
+    toast(it.ico, id === 'freeze' ? 'Streak freeze ready. It covers your next missed day' : `${it.nm} unlocked`);
+    return true;
+  }
+  function shopUse(id) {
+    const sh = shop();
+    if (id === 'fx') sh.fx = sh.fx === 'fire' ? '' : 'fire';
+    else { const th = id.slice(6); sh.theme = sh.theme === th ? '' : th; }
+    save(); applyTheme();
+  }
+
+  // your own real rewards ("new shoes at a 30-day streak")
+  const REWARD_GOALS = {
+    streak: { nm: 'Perfect-day streak', unit: 'day streak', v: (bs) => bs.s.perfect.cur, base: false, def: 30 },
+    perfect: { nm: 'Perfect days (from now)', unit: 'perfect days', v: (bs) => bs.t.perfect, base: true, def: 20 },
+    weeks: { nm: 'Perfect weeks (from now)', unit: 'perfect weeks', v: (bs) => bs.s.perfect.perfectWeeks, base: true, def: 4 },
+    workouts: { nm: 'Workouts (from now)', unit: 'workouts', v: (bs) => bs.t.workouts, base: true, def: 25 }
+  };
+  const REWARD_ICOS = ['🎁', '👟', '🍕', '🎮', '🎬', '👕', '💆', '🍰', '⌚', '🎧', '✈️', '📚'];
+  const rewardList = () => (S.rewards = S.rewards || []);
+  function rewardProg(r, bs) { const g = REWARD_GOALS[r.goal]; return Math.max(0, Math.min(r.target, g.v(bs) - (g.base ? r.base : 0))); }
+  function checkRewards(bs) {
+    const out = [];
+    for (const r of rewardList()) if (!r.unlocked && rewardProg(r, bs) >= r.target) { r.unlocked = todayKey(); out.push(r); }
+    return out;
+  }
+  function rewardsSection(bs) {
+    const list = rewardList().slice();
+    const rank = (r) => (r.unlocked && !r.claimed ? 0 : r.claimed ? 2 : 1);
+    list.sort((a, b) => rank(a) - rank(b) || rewardProg(b, bs) / b.target - rewardProg(a, bs) / a.target);
+    const row = (r) => {
+      const g = REWARD_GOALS[r.goal], p = rewardProg(r, bs);
+      const status = r.claimed ? `Claimed ${fmtD(r.claimed)} ✓` : r.unlocked ? '<b style="color:var(--good)">Unlocked! Go treat yourself</b>' : `${p}/${r.target} ${g.unit}`;
+      const act = r.unlocked && !r.claimed ? `<button class="btn sm primary" data-act="rw-claim" data-id="${r.id}">Claim</button>` : `<button class="mini-x" data-act="rw-del" data-id="${r.id}" aria-label="Delete">✕</button>`;
+      return `<div class="rw-row ${r.unlocked ? 'got' : ''} ${r.claimed ? 'claimed' : ''}"><div class="rw-ico">${r.ico}</div>
+        <div class="grow"><div class="bold">${esc(r.nm)}</div><div class="muted tiny">${status}</div>
+        ${r.unlocked ? '' : `<div class="xpbar sm"><i style="width:${p / r.target * 100}%"></i></div>`}</div>${act}</div>`;
+    };
+    return `<div class="h2"><span>🎁 My rewards</span><button class="btn sm" data-act="rw-new">＋ Add</button></div>
+      <div class="card">${list.length ? list.map(row).join('') : '<div class="muted small" style="line-height:1.5">Promise yourself something real: new shoes at a 30-day streak, a cheat meal after 4 perfect weeks, a massage after 50 workouts. The app tracks it and throws a party when you earn it.</div>'}</div>`;
+  }
+  function rewardModal() {
+    ui.rwIco = ui.rwIco || '🎁';
+    showModal(`<h3>🎁 New reward</h3>
+      <p class="muted" style="margin-top:-6px">Something you'll really give yourself when you earn it.</p>
+      <div class="chips" style="margin:0 0 12px">${REWARD_ICOS.map((i) => `<button class="chip ${i === ui.rwIco ? 'on' : ''}" data-act="rw-ico" data-v="${i}" style="font-size:18px;padding:6px 10px">${i}</button>`).join('')}</div>
+      <div class="field"><label>Reward</label><input class="input" id="rw-nm" maxlength="40" placeholder="e.g. New running shoes"></div>
+      <div class="grid2"><div class="field"><label>Earn it with</label><select class="input" id="rw-goal">${Object.entries(REWARD_GOALS).map(([id, g]) => `<option value="${id}">${g.nm}</option>`).join('')}</select></div>
+        <div class="field"><label>Target</label><input class="input" id="rw-target" inputmode="numeric" value="30"></div></div>
+      <div class="muted tiny" style="margin:-4px 0 12px;line-height:1.5">Streak goals use your current perfect-day streak. The others count from today.</div>
+      <button class="btn primary block" data-act="rw-save">Save reward</button>
+      <button class="btn block" data-act="close-modal" style="margin-top:8px">Cancel</button>`);
+  }
+  function rewardSave() {
+    const nm = $('#rw-nm').value.trim(), goal = $('#rw-goal').value, target = Math.round(num($('#rw-target').value));
+    if (nm.length < 2) { toast('✍️', 'Name your reward'); return false; }
+    if (!(target >= 1 && target <= 1000)) { toast('🎯', 'Pick a target between 1 and 1000'); return false; }
+    const g = REWARD_GOALS[goal];
+    rewardList().push({ id: uid(), ico: ui.rwIco || '🎁', nm, goal, target, base: g.base ? g.v(badgeState()) : 0, created: todayKey() });
+    save(); return true;
+  }
+  function rewardUnlocked(r) {
+    const g = REWARD_GOALS[r.goal];
+    showModal(`<div class="rw-big">${r.ico}</div>
+      <h3 style="text-align:center;margin-top:4px">Reward unlocked!</h3>
+      <p style="text-align:center"><b style="font-size:18px">${esc(r.nm)}</b><br><span class="muted">You earned it: ${r.target} ${g.unit}. Go treat yourself.</span></p>
+      <button class="btn primary block" data-act="rw-claim" data-id="${r.id}">I got it ✓</button>
+      <button class="btn block" data-act="close-modal" style="margin-top:8px">Later</button>`);
+  }
+
   // rest timer
   let audioCtx;
   function beep() {
@@ -1500,7 +1670,7 @@ Judge only what is visible; never invent details. In "reason", speak to the user
   function renderStreaks() {
     const bs = badgeState(), s = bs.s, t = bs.t, lv = levelOf(t.xp);
     const pct = (t.xp - lv.from) / (lv.to - lv.from) * 100;
-    const g = S.settings.graceDays;
+    const g = S.settings.graceDays, tr = tierOf(s.perfect.cur);
     const sc = (key, ico, lbl, unit) => `<div class="streak"><div class="lbl">${ico} ${lbl}</div>
       <div class="big">${s[key].cur}<small>${unit}</small></div><div class="muted tiny" style="margin-top:6px">Best ${s[key].best}</div></div>`;
 
@@ -1508,14 +1678,14 @@ Judge only what is visible; never invent details. In "reason", speak to the user
     const now = dateOf(todayKey());
     const y = ui.calY ?? now.getFullYear(), m = ui.calM ?? now.getMonth();
     const first = new Date(y, m, 1), lead = (first.getDay() + 6) % 7, nd = new Date(y, m + 1, 0).getDate();
-    const graceSet = new Set(s.perfect.graceDays), bankSet = new Set(s.perfect.bankDays), punSet = new Set(s.perfect.punDays), excSet = excusedSet();
+    const graceSet = new Set(s.perfect.graceDays), bankSet = new Set(s.perfect.bankDays), freezeSet = new Set(s.perfect.freezeDays), punSet = new Set(s.perfect.punDays), excSet = excusedSet();
     let cal = '';
     for (let i = 0; i < lead; i++) cal += '<div class="c empty"></div>';
     for (let dd = 1; dd <= nd; dd++) {
       const k = keyOf(new Date(y, m, dd)), st = dayStatus(k);
       const future = k > todayKey();
       const cls = future ? '' : st.full ? 'full' : st.count >= 2 ? 'p2' : st.count ? 'p1' : '';
-      cal += `<button class="c ${cls} ${k === todayKey() ? 'today' : ''}" data-act="cal-day" data-k="${k}" ${future ? 'disabled' : ''}>${s.perfect.pun[k] ? '⚔️' : excSet.has(k) && !st.full ? '🧾' : punSet.has(k) ? '🩹' : bankSet.has(k) ? '🛡️' : graceSet.has(k) ? '💤' : dd}</button>`;
+      cal += `<button class="c ${cls} ${k === todayKey() ? 'today' : ''}" data-act="cal-day" data-k="${k}" ${future ? 'disabled' : ''}>${s.perfect.pun[k] ? '⚔️' : excSet.has(k) && !st.full ? '🧾' : punSet.has(k) ? '🩹' : freezeSet.has(k) ? '🧊' : bankSet.has(k) ? '🛡️' : graceSet.has(k) ? '💤' : dd}</button>`;
     }
 
     return `
@@ -1528,19 +1698,24 @@ Judge only what is visible; never invent details. In "reason", speak to the user
         <div class="xpbar"><i style="width:${pct}%"></i></div>
         <div class="muted tiny" style="margin-top:8px">+60 workout · +30 cardio · +20 protein · +40 perfect day</div>
       </div>
-      <div class="streak-grid">
-        <div class="streak main"><div class="lbl"><span class="flame">🔥</span> Perfect-day streak</div>
+      ${(() => { const c = coinState(bs); return `<div class="card row coin-card"><div class="coin-big">🪙</div>
+        <div class="grow"><div class="bold" style="font-size:18px">${c.bal} coins</div><div class="muted tiny" style="line-height:1.4">${COIN_TEXT}</div></div>
+        <button class="btn sm primary" data-act="shop">🛍️ Shop</button></div>`; })()}
+      ${rewardsSection(bs)}
+      <div class="streak-grid" style="margin-top:12px">
+        <div class="streak main ${tr.i ? 'tiered' : ''}" style="--tc:${tr.col}"><div class="lbl">${flame(s.perfect.cur)} Perfect-day streak</div>
           <div class="big">${s.perfect.cur}<small>day${s.perfect.cur === 1 ? '' : 's'}</small></div>
           <div class="muted small" style="margin-top:6px">Best ${s.perfect.best} · Rest days used this week: ${s.perfect.usedThisWeek}/${g}</div>
           ${s.perfect.atRisk ? `<div class="bank" style="color:var(--danger);display:block;margin-bottom:-2px">⚠️ At risk: finish today's punishment day</div>` : ''}
-          <div class="bank">🎁 Banked rest days: <b>${s.perfect.bank}</b>/${BANK_MAX}<span class="muted"> · earn 1 for every perfect week</span></div></div>
+          <div class="tier-line">${tr.nm} flame${tr.next ? `<span class="muted"> · ${tr.next.min - s.perfect.cur} day${tr.next.min - s.perfect.cur === 1 ? '' : 's'} to ${tr.next.nm}</span>` : ''}</div>
+          <div class="bank">🎁 Banked rest days: <b>${s.perfect.bank}</b>/${BANK_MAX}<span class="muted"> · earn 1 for every perfect week</span>${s.perfect.freezesLeft ? ` · 🧊 <b>${s.perfect.freezesLeft}</b> freeze${s.perfect.freezesLeft === 1 ? '' : 's'}` : ''}</div></div>
         ${sc('lift', '🏋️', 'Workouts', 'in a row')}
         ${sc('cardio', '🏃', 'Cardio', s.cardio.cur === 1 ? 'day' : 'days')}
         ${sc('protein', '🥤', 'Protein', s.protein.cur === 1 ? 'day' : 'days')}
         <div class="streak"><div class="lbl">📊 Totals</div>
           <div class="small" style="margin-top:8px;line-height:1.6">${t.workouts} workouts<br>${Math.round(t.cal).toLocaleString()} kcal<br>${Math.round(t.volume).toLocaleString()} kg lifted</div></div>
       </div>
-      <div class="muted tiny" style="margin:8px 4px;line-height:1.5">💤 = missed day covered by your ${g} free rest day${g === 1 ? '' : 's'} per week (Mon–Sun). 🛡️ = covered by a banked rest day. A perfect week (all 7 days) banks 1 extra, up to ${BANK_MAX}. ⚔️ = punishment day (after a day that would break the streak: ${S.settings.punishCardioMin} min cardio, ×${S.settings.punishSetMult} sets). 🩹 = missed day saved by a punishment day. 🧾 = excused with proof (emergency, trip or illness): paused, not broken.</div>
+      <div class="muted tiny" style="margin:8px 4px;line-height:1.5">💤 = missed day covered by your ${g} free rest day${g === 1 ? '' : 's'} per week (Mon–Sun). 🛡️ = covered by a banked rest day. A perfect week (all 7 days) banks 1 extra, up to ${BANK_MAX}. ⚔️ = punishment day (after a day that would break the streak: ${S.settings.punishCardioMin} min cardio, ×${S.settings.punishSetMult} sets). 🩹 = missed day saved by a punishment day. 🧊 = covered by a streak freeze from the shop. 🧾 = excused with proof (emergency, trip or illness): paused, not broken.</div>
       ${cardioProgress()}
       ${excuseSection()}
       ${(() => { const p = allPRs().slice(-5).reverse(); return p.length ? `<div class="h2">Recent PRs</div><div class="card">${p.map(([k, n, w, r2]) => `<div class="cardio-list"><div class="entry"><span>🏆 ${esc(n)}</span><span><b>${w} ${S.settings.unit} × ${r2}</b> <span class="muted tiny">${dateOf(k).getDate()} ${MONTHS[dateOf(k).getMonth()]}</span></span></div></div>`).join('')}</div>` : ''; })()}
@@ -2262,6 +2437,14 @@ Judge only what is visible; never invent details. In "reason", speak to the user
         save(); refreshEx(e.id); break;
       }
       case 'exc-new': excuseModal(ui.date); break;
+      case 'shop': shopModal(); break;
+      case 'shop-buy': if (shopBuy(t.dataset.id)) { render(); shopModal(); setTimeout(() => celebrate(before), 2300); } break;
+      case 'shop-use': shopUse(t.dataset.id); render(); shopModal(); break;
+      case 'rw-new': rewardModal(); break;
+      case 'rw-ico': ui.rwIco = t.dataset.v; $$('[data-act="rw-ico"]').forEach((c) => c.classList.toggle('on', c === t)); break;
+      case 'rw-save': if (rewardSave()) { closeModal(); render(); toast('🎁', 'Reward added. Go earn it!'); celebrate(before); render(); } break;
+      case 'rw-claim': { const r = rewardList().find((x) => x.id === t.dataset.id); if (r) { r.claimed = todayKey(); save(); } closeModal(); render(); toast('🎉', 'Enjoy it. You earned it!'); break; }
+      case 'rw-del': if (confirm('Delete this reward?')) { S.rewards = rewardList().filter((x) => x.id !== t.dataset.id); save(); render(); } break;
       case 'rest-n': {
         const n = +t.dataset.v; if (n === restDaysNow()) break;
         setRestDays(n); render();
@@ -2360,9 +2543,16 @@ Judge only what is visible; never invent details. In "reason", speak to the user
     window.addEventListener('hashchange', () => location.reload());
     return;
   }
+  applyTheme();
   render();
   // mark badges already earned (e.g. after an import) without a flood of toasts
   if (!Object.keys(S.seenBadges).length) { badgeState().list.forEach((b) => { if (b.got) S.seenBadges[b.id] = todayKey(); }); save(); }
 
+  if (!S.badgesV2) {
+    const n = badgeState().list.filter((b) => b.got && !S.seenBadges[b.id]);
+    n.forEach((b) => { S.seenBadges[b.id] = todayKey(); });
+    S.badgesV2 = 1; save();
+    if (n.length) setTimeout(() => toast('🏅', `${n.length} new badge${n.length === 1 ? '' : 's'} unlocked from your history`), 900);
+  }
   window.__LS = { get S() { return S; }, allStreaks, dayStatus, render, plannedWo }; // for debugging
 })();
