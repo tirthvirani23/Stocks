@@ -318,3 +318,24 @@ select.input { appearance: none; -webkit-appearance: none; }
 .exc-row { width: 100%; text-align: left; background: none; color: inherit; }
 .box-ai { background: var(--card2); border-radius: 12px; padding: 10px 12px; margin: 4px 0 10px; font-size: 14px; line-height: 1.5; }
 textarea.input { resize: none; font: inherit; }
+
+/* rewards: flame tiers, coins, shop, real rewards */
+.flame[class*="tier-"]:not(.tier-spark) { filter: drop-shadow(0 0 5px var(--tc)) drop-shadow(0 0 2px var(--tc)); }
+.flame.tier-legend { animation: flicker 1.6s ease-in-out infinite, legendHue 4s linear infinite; }
+@keyframes legendHue { to { filter: drop-shadow(0 0 6px var(--tc)) hue-rotate(360deg); } }
+.streak.main.tiered { border-color: var(--tc); box-shadow: 0 0 26px -10px var(--tc); }
+.tier-line { margin-top: 6px; font-size: 12px; font-weight: 800; color: var(--tc); }
+.coin-card { gap: 12px; align-items: center; }
+.coin-big { font-size: 34px; }
+.shop-item { display: flex; gap: 10px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+.si-ico { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; background: var(--card2); font-size: 20px; flex: none; }
+.btn.on-btn { border-color: var(--good); color: var(--good); }
+.rw-row { display: flex; gap: 10px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+.rw-row:first-child { border-top: 0; padding-top: 0; }
+.rw-ico { font-size: 26px; width: 44px; height: 44px; display: grid; place-items: center; background: var(--card2); border-radius: 14px; flex: none; }
+.rw-row.got .rw-ico { background: linear-gradient(135deg, #ffd23f55, #ff6b3d55); }
+.rw-row.claimed { opacity: .6; }
+.xpbar.sm { height: 6px; margin-top: 6px; background: #ffffff12; }
+.mini-x { color: var(--muted); padding: 8px; font-size: 14px; }
+.rw-big { font-size: 76px; text-align: center; animation: rwPop .6s cubic-bezier(.2, 1.6, .4, 1); }
+@keyframes rwPop { from { transform: scale(.2) rotate(-20deg); opacity: 0; } to { transform: none; opacity: 1; } }
