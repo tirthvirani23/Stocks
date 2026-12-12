@@ -1737,6 +1737,7 @@ Judge only what is visible; never invent details. In "reason", speak to the user
   }
   // guided player
   function openRoutine(kind) {
+    unlockSpeech();
     const k = ui.date, w = S.workouts[plannedWo(k)];
     ui.rt = { kind, k, moves: routineFor(kind, w, k), i: 0, color: w.color };
     keepAwake(true);
@@ -1949,16 +1950,49 @@ Judge only what is visible; never invent details. In "reason", speak to the user
   }
 
   // spoken cues (coach and routines); falls back to silence when voice is off
-  let voiceOK = 'speechSynthesis' in window;
+  // iPhone Safari drops speech that is queued straight after cancel(), and stays
+  // silent until the first utterance happens inside a tap; both handled here.
+  const voiceOK = 'speechSynthesis' in window;
+  let voice = null, curU = null, sayT = 0, unlocked = false, blankU = null;
+  function pickVoice() {
+    try {
+      const vs = speechSynthesis.getVoices() || [], en = vs.filter((v) => /^en/i.test(v.lang));
+      voice = en.find((v) => v.localService && v.default) || en.find((v) => v.localService && /samantha|daniel|karen|rishi|moira|tessa/i.test(v.name))
+        || en.find((v) => v.localService) || en[0] || null;
+    } catch (e) { voice = null; }
+  }
+  if (voiceOK) { pickVoice(); try { speechSynthesis.addEventListener('voiceschanged', pickVoice); } catch (e) {} }
+  function speakNow(text, opts) {
+    const u = new SpeechSynthesisUtterance(text);
+    if (voice) { u.voice = voice; u.lang = voice.lang; } else u.lang = 'en-US';
+    u.rate = (opts && opts.rate) || 1.05; u.pitch = 1; u.volume = 1;
+    curU = u; // keep a reference so the browser doesn't drop it mid-sentence
+    u.onend = u.onerror = () => { if (curU === u) curU = null; };
+    if (speechSynthesis.paused) speechSynthesis.resume();
+    speechSynthesis.speak(u);
+  }
   function say(text, opts) {
     if (!voiceOK || S.settings.voice === false || !text) return false;
     try {
-      const u = new SpeechSynthesisUtterance(text);
-      u.rate = (opts && opts.rate) || 1.05; u.pitch = 1; u.lang = 'en-US';
-      if (!opts || !opts.queue) speechSynthesis.cancel();
-      speechSynthesis.speak(u); return true;
+      clearTimeout(sayT);
+      if (!(opts && opts.queue) && !(blankU && curU === blankU) && (speechSynthesis.speaking || speechSynthesis.pending)) {
+        speechSynthesis.cancel();
+        sayT = setTimeout(() => { try { speakNow(text, opts); } catch (e) {} }, 90);
+      } else speakNow(text, opts);
+      unlocked = true;
+      return true;
     } catch (e) { return false; }
   }
+  // call from a tap: wakes up speech on iPhone so later timed cues are heard
+  function unlockSpeech() {
+    if (!voiceOK || unlocked || S.settings.voice === false) return;
+    unlocked = true;
+    try { if (!voice) pickVoice(); const u = new SpeechSynthesisUtterance(' '); u.volume = 0; u.lang = 'en-US'; curU = blankU = u; u.onend = u.onerror = () => { if (curU === u) curU = null; }; speechSynthesis.speak(u); } catch (e) {}
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (!voiceOK || document.hidden) return;
+    try { speechSynthesis.cancel(); if (speechSynthesis.paused) speechSynthesis.resume(); } catch (e) {} // iOS can come back with a stuck queue
+  });
   // rest timer
   let audioCtx;
   function beep() {
@@ -2562,7 +2596,8 @@ Judge only what is visible; never invent details. In "reason", speak to the user
       </div>
       <div class="h2">🎙 Coach & figure</div>
       <div class="card">
-        <div class="row"><div class="grow"><div class="bold">Voice coach</div><div class="muted small">Counts reps, rest and warm-up moves out loud</div></div>
+        <div class="row"><div class="grow"><div class="bold">Voice coach</div><div class="muted small">Counts reps, rest and warm-up moves out loud. Works with AirPods.</div>
+          <button class="btn sm" data-act="voice-test" style="margin-top:6px">🔈 Test voice</button></div>
           <button class="check ${S.settings.voice !== false ? 'on' : ''}" data-act="toggle-voice">${CHECK_SVG}</button></div>
         <div class="row" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line)"><div class="grow"><div class="bold">Count reps from phone motion <span class="chip" style="cursor:default;padding:1px 7px;font-size:10px">beta</span></div><div class="muted small">Hold the phone or keep it in a pocket that moves with you. Off = the coach counts to the tempo.</div></div>
           <button class="check ${S.settings.motion ? 'on' : ''}" data-act="toggle-motion">${CHECK_SVG}</button></div>
@@ -2926,6 +2961,13 @@ Judge only what is visible; never invent details. In "reason", speak to the user
       }
       case 'unit': S.settings.unit = t.dataset.v; save(); render(); break;
       case 'toggle-voice': S.settings.voice = S.settings.voice === false; save(); render(); if (S.settings.voice) say('Voice coach on'); else if (window.speechSynthesis) speechSynthesis.cancel(); break;
+      case 'voice-test':
+        if (!voiceOK) { toast('🔇', 'This browser has no voice. Update iOS or open in Safari.'); break; }
+        if (S.settings.voice === false) { S.settings.voice = true; save(); render(); }
+        unlocked = false; unlockSpeech();
+        setTimeout(() => say('Voice coach ready. One. Two. Three.'), 150);
+        toast('🔈', voice ? `Speaking with ${voice.name}. No sound? Turn off silent mode and raise the volume.` : 'Speaking. No sound? Turn off silent mode and raise the volume.');
+        break;
       case 'toggle-motion': S.settings.motion = !S.settings.motion; save(); render(); if (S.settings.motion && window.Coach) Coach.askMotion(); break;
       case 'tempo': S.settings.tempo = t.dataset.v; save(); render(); break;
       case 'body': S.settings.body = Object.assign(bodyS(), { [t.dataset.k]: t.dataset.v }); save(); applyBody(); render(); break;
@@ -3116,7 +3158,7 @@ Judge only what is visible; never invent details. In "reason", speak to the user
     get S() { return S; }, ui, save, day, plannedWo, exDone, afterSetChange, refreshEx, renderSheet, render, rerenderAll, setTab,
     showModal, closeModal, toast, beep, say, keepAwake, esc, uid, exKey, mountAnims, openRoutine, warmNeeded, isWarm, cardioWarm,
     liftProgress, animFor, tempoObj, TEMPOS, stopTimer, addWorkout, chooseDayModal, tplCards, renderTplRes, tplById, tplExercises, COLORS, DAYS, CHECK_SVG,
-    unlockAudio() { try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); } catch (e) {} },
+    unlockAudio() { unlockSpeech(); try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); } catch (e) {} },
     tick(f) { try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); const o = audioCtx.createOscillator(), g = audioCtx.createGain(); o.frequency.value = f || 660; o.connect(g); g.connect(audioCtx.destination); g.gain.setValueAtTime(.2, audioCtx.currentTime); g.gain.exponentialRampToValueAtTime(.001, audioCtx.currentTime + .12); o.start(); o.stop(audioCtx.currentTime + .13); } catch (e) {} }
   };
   window.__LS = { get S() { return S; }, allStreaks, dayStatus, render, plannedWo }; // for debugging

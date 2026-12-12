@@ -1,5 +1,5 @@
 // Offline support: serve the app from cache, refresh the cache in the background.
-const CACHE = 'liftstreak-v20';
+const CACHE = 'liftstreak-v21';
 const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'anim.js', 'anim-poses.js', 'posture.js', 'muscles.js', 'exercises.js', 'coach.js', 'creator.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
