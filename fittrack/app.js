@@ -494,10 +494,13 @@
     mountPhotos(view);
     if (S.run) startRunTick();
   }
+  document.addEventListener('toggle', (e) => { if (e.target.matches && e.target.matches('details[data-posture]')) ui.postureOpen = e.target.open; }, true);
   function mountAnims(root) {
     $$('[data-anim]', root).forEach((h) => {
-      if (h.firstChild) return;
-      h.appendChild(ExAnim.create(h.dataset.anim, h.dataset.color));
+      if (h.querySelector('svg')) return;
+      const big = h.classList.contains('ex-big') || h.classList.contains('rt-anim');
+      h.insertBefore(ExAnim.create(h.dataset.anim, h.dataset.color, undefined, big ? { rotate: true } : undefined), h.firstChild);
+      if (big) ExAnim.enableRotate(h);
     });
   }
   function mountPhotos(root) {
@@ -507,7 +510,23 @@
     });
   }
   const autoAnim = (name) => { const l = ExLib.find(name); return l ? l.anim : ExAnim.guessPattern(name); };
-  const animFor = (e) => (e.anim && e.anim !== 'auto' ? e.anim : autoAnim(e.name));
+  // exercises from the library follow its current animation unless you picked a different one
+  const animFor = (e) => {
+    const l = ExLib.find(e.name);
+    if (l && (!e.anim || e.anim === 'auto' || e.anim === l.oldAnim || e.anim === l.anim.split(':')[0])) return l.anim;
+    return e.anim && e.anim !== 'auto' && ExAnim.has(e.anim) ? e.anim : autoAnim(e.name);
+  };
+  function postureHtml(e) {
+    const p = window.Posture && Posture.get(e.name, animFor(e));
+    if (!p) return '';
+    const li = (a) => a.map((x) => `<li>${esc(x)}</li>`).join('');
+    return `<details class="posture" ${ui.postureOpen === false ? '' : 'open'} data-posture>
+      <summary>🧍 Posture${p.from ? ` <span class="muted tiny">(like ${esc(p.from)})</span>` : ''}</summary>
+      <div class="pz"><b>Set up</b><ul>${li(p.setup)}</ul></div>
+      <div class="pz"><b>Move</b><ul>${li(p.move)}</ul></div>
+      <div class="pz bad"><b>Avoid</b><ul>${li(p.avoid)}</ul></div>
+    </details>`;
+  }
 
   // ---------- TODAY ----------
   function ring(r, frac, color, w) {
@@ -939,6 +958,7 @@
       </div>
       <div class="ex-body">
         ${open ? `<div class="ex-big" data-anim="${anim}" data-color="${w.color}"></div>` : ''}
+        ${open ? postureHtml(e) : ''}
         ${e.notes ? `<div class="tip">${esc(e.notes)}</div>` : ''}
         <table class="sets"><thead><tr><th>Set</th><th>Last</th><th>${u}</th><th>Reps</th><th>Done</th></tr></thead><tbody>${rows}</tbody></table>
         ${hint}
@@ -1549,12 +1569,12 @@ Judge only what is visible; never invent details. In "reason", speak to the user
 
   // ---------- warm-up and stretches (required around every workout) ----------
   const MUSCLE_OF = {
-    chest: ['bench', 'incline', 'machinepress', 'pecdeck', 'cablefly', 'pushup', 'dip'],
-    back: ['row', 'pulldown', 'csrow', 'tbar', 'straightarm', 'pullup', 'reversefly', 'deadlift', 'rdl', 'shrug'],
-    shoulders: ['lateral', 'ohpress', 'frontraise', 'uprightrow', 'reversefly'],
-    arms: ['curl', 'pushdown', 'ohext', 'skull', 'kickback', 'dip'],
-    legs: ['squat', 'lunge', 'legpress', 'legext', 'legcurl', 'calf', 'hipthrust', 'deadlift', 'rdl'],
-    core: ['crunch']
+    chest: ['bench', 'incline', 'machinepress', 'pecdeck', 'cablefly', 'dbfly', 'pushup', 'dip'],
+    back: ['row', 'pulldown', 'csrow', 'dbrow', 'tbar', 'bbrow', 'straightarm', 'pullover', 'pullup', 'reversefly', 'reardelt', 'facepull', 'deadlift', 'rdl', 'backext', 'shrug', 'clean'],
+    shoulders: ['lateral', 'ohpress', 'dbpress', 'frontraise', 'uprightrow', 'reversefly', 'reardelt', 'facepull', 'thruster'],
+    arms: ['curl', 'inclinecurl', 'preacher', 'pushdown', 'ohext', 'skull', 'kickback', 'dip', 'benchdip'],
+    legs: ['squat', 'frontsquat', 'goblet', 'thruster', 'hack', 'lunge', 'legpress', 'legext', 'hipabd', 'legcurl', 'nordic', 'calf', 'hipthrust', 'glutekick', 'deadlift', 'rdl', 'clean'],
+    core: ['crunch', 'cablecrunch', 'hangleg', 'legraise', 'plank', 'woodchop']
   };
   const MOVES = {
     jacks: { nm: 'Jumping jacks', s: 40, how: 'Stay light on your toes. Jump your feet wide as your arms go overhead, then back in. Easy pace: just get warm.' },
@@ -1585,7 +1605,7 @@ Judge only what is visible; never invent details. In "reason", speak to the user
   const warmNeeded = (k) => S.settings.warmup !== false && k >= (S.settings.warmFrom || '');
   function musclesOf(w) {
     const c = {};
-    for (const e of w.exercises) { const a = animFor(e); for (const m in MUSCLE_OF) if (MUSCLE_OF[m].includes(a)) c[m] = (c[m] || 0) + (e.type === 'compound' ? 2 : 1); }
+    for (const e of w.exercises) { const a = animFor(e).split(':')[0]; for (const m in MUSCLE_OF) if (MUSCLE_OF[m].includes(a)) c[m] = (c[m] || 0) + (e.type === 'compound' ? 2 : 1); }
     const list = Object.keys(c).sort((a, b) => c[b] - c[a]);
     return list.length ? list : ['chest', 'back', 'shoulders'];
   }
@@ -2303,7 +2323,8 @@ Judge only what is visible; never invent details. In "reason", speak to the user
     const prev = () => {
       const box = $('#ed-prev'); box.innerHTML = '';
       const a = $('#ed-anim').value;
-      box.appendChild(ExAnim.create(a === 'auto' ? autoAnim($('#ed-name').value) : a, w.color));
+      box.appendChild(ExAnim.create(a === 'auto' ? autoAnim($('#ed-name').value) : a, w.color, undefined, { rotate: true }));
+      ExAnim.enableRotate(box);
     };
     ui.edit.prev = prev;
     prev();
