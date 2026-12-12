@@ -26,9 +26,14 @@ Every **perfect week** (all 7 days complete) banks one extra rest day, up to 3. 
 Photos must be taken on the day they prove. The app reads each photo's date and refuses photos from other days.
 
 ## Features
+- **Workout coach**: tap ▶ Start coach (or ▶ Coach me through this on any exercise). It waits while you set weight and reps, counts 3-2-1, counts your reps out loud at your chosen tempo (or from phone motion, beta), logs the set, runs the rest timer and starts the next set by itself. It pauses when you leave the app mid-set and picks up where you left off.
+- **Voice coach**: spoken rep counts, rest warnings, and move names and side switches during warm-ups and stretches (More → Coach & figure).
+- **Create tab**: build a workout for any body part or shortcut (Push, Pull, Legs, Upper, Lower, Full body, Arms, Abs) by goal, time, kit and level; swap, shuffle, add or remove moves, check muscle coverage, then save it and pick its days. It can also plan a whole 2–6 day week, and it holds the ready-made workouts and a short guide to building good workouts.
+- **Demo controls**: play/pause, a slider to scrub through one rep, 1×, ½× and ¼× slow motion, a ⚠️ Mistake view of the most common error, muscle labels that glow as each muscle works, and tabs for Form, Muscles and Progress.
+- **Your figure**: a man or woman figure in a lean, regular or muscular build, plus rep tempo (natural, 2-0-1, 3-1-1 or 4-0-2).
 - Swap suggestions when editing an exercise: other exercises that train the same muscles.
 - Day and night mode (More → Appearance: Night, Day or Auto to follow the phone).
-- An exercise library of 165+ well-known lifts with 125+ 3D animations on real equipment (racks, benches, cables, machines): search or browse by muscle when adding an exercise, and its sets, reps, type and animation are filled in for you.
+- An exercise library of 175+ well-known lifts with 135+ 3D animations on real equipment (racks, benches, cables, machines, sled, battle ropes, plyo box, rower, bike, bands): search or browse by muscle when adding an exercise, and its sets, reps, type and animation are filled in for you.
 - Ready-made workouts: search "legs", "abs", "chest", "push", "full body" and so on to get 2–3 complete workouts. Add one as a new workout (then pick its day) or add all its exercises to an existing workout.
 - Cardio timer with 12 cardio types, calorie estimates from your bodyweight, distance and pace, interval sessions with beeps (walk/jog, HIIT, 12-3-30 and an 8-level walk-to-run plan), and a cardio progress chart with personal bests on the Streaks tab.
 - Workouts A, B and C from the programme: A Mon, B Tue, C Wed, then A Thu, B Fri, C Sat. Sunday is rest. Edit exercises, sets, reps, order and schedule any time in **Plan**.
@@ -38,7 +43,7 @@ Photos must be taken on the day they prove. The app reads each photo's date and 
 - A weekly recap every Monday comparing last week with the week before.
 - Streaks (perfect days, workouts, cardio, protein), XP levels, 57 badges and a calendar. **Rewards:** coins for every perfect day, workout, PR, perfect week and badge; a shop with streak freezes, colour themes and fire confetti; flame tiers (Spark → Bronze → Silver → Gold → Diamond → Legendary) as your streak grows; and your own real rewards (e.g. new shoes at a 30-day streak) with progress bars and an unlock celebration.
 - **Share**: makes a streak image (optionally with today's photo), or a **progress link** that opens a read-only page with your streaks, calendar, badges and recent workouts as of that moment.
-- A reminder every 7 days to back up to iCloud Drive (two taps), plus import to restore (More tab).
+- A reminder every 7 days to back up to iCloud Drive (one tap: the file is ready in advance), a daily snapshot kept on the phone for the last 7 days (works offline; More → Backup → Restore a daily snapshot), plus import to restore (More tab).
 
 ## Put it on your iPhone
 The app must be served over HTTPS. The free option is GitHub Pages:

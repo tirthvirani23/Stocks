@@ -178,7 +178,18 @@
     ['Thruster', 'Full body', C, 3, 8, 12, 'thruster', 'squat press'],
     ['Dumbbell Thruster', 'Full body', C, 3, 8, 12, 'thruster', 'db thruster'],
     ['Hang Clean', 'Full body', C, 3, 3, 5, 'clean', 'hang power clean'],
-    ['Kettlebell Goblet Squat', 'Legs', C, 3, 10, 15, 'goblet', 'kb goblet squat']
+    ['Kettlebell Goblet Squat', 'Legs', C, 3, 10, 15, 'goblet', 'kb goblet squat'],
+    // Conditioning & bands (timed ones count seconds)
+    ['Sled Push', 'Full body', C, 4, 15, 25, 'sledpush', 'prowler push sled drive seconds conditioning'],
+    ['Battle Ropes', 'Full body', C, 3, 20, 30, 'ropes', 'battle rope waves slams seconds conditioning'],
+    ['Box Jump', 'Full body', C, 3, 5, 8, 'boxjump', 'plyo jump box plyometric'],
+    ['Burpee', 'Full body', C, 3, 8, 12, 'burpee', 'burpees conditioning'],
+    ['Rowing Machine', 'Full body', C, 4, 30, 60, 'rower', 'rower erg concept2 seconds intervals conditioning'],
+    ['Exercise Bike Sprint', 'Full body', C, 4, 20, 40, 'bike', 'bike sprint assault spin cycle seconds intervals conditioning'],
+    ['Side Plank', 'Core', I, 3, 20, 45, 'sideplank', 'side plank oblique seconds hold'],
+    ['Band Curl', 'Biceps', I, 3, 12, 20, 'curl:band', 'resistance band curl home'],
+    ['Band Row', 'Back', C, 3, 12, 20, 'bandrow', 'resistance band row home standing'],
+    ['Smith Machine Lunge', 'Legs', C, 3, 8, 12, 'lunge:smith', 'smith split squat lunge']
   ];
   const groups = ['Chest', 'Back', 'Shoulders', 'Biceps', 'Triceps', 'Legs', 'Hamstrings', 'Glutes', 'Calves', 'Core', 'Full body'];
   // animations these exercises used before the 3D figures (so saved workouts follow the new ones)

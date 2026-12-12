@@ -131,6 +131,27 @@
     }
   };
 
+  // daily offline snapshots of the data (no photos, no API key); the last 7 are kept on this phone
+  const Snaps = {
+    db: null,
+    open() {
+      if (this.db) return Promise.resolve(this.db);
+      return new Promise((res, rej) => {
+        const r = indexedDB.open('liftstreak-snaps', 1);
+        r.onupgradeneeded = () => r.result.createObjectStore('s');
+        r.onsuccess = () => { this.db = r.result; res(this.db); };
+        r.onerror = () => rej(r.error);
+      });
+    },
+    async run(mode, fn) {
+      const db = await this.open();
+      return new Promise((res, rej) => { const t = db.transaction('s', mode), out = fn(t.objectStore('s')); t.oncomplete = () => res(out && out.result); t.onerror = () => rej(t.error); });
+    },
+    list() { return this.run('readonly', (st) => st.getAll()).then((a) => (a || []).sort((x, y) => y.t - x.t)); },
+    put(snap) { return this.run('readwrite', (st) => st.put(snap, snap.k)); },
+    del(k) { return this.run('readwrite', (st) => st.delete(k)); }
+  };
+
   // ---------- day model ----------
   function day(k, create) {
     let d = S.days[k];
@@ -487,12 +508,15 @@
     window.scrollTo(0, 0);
   }
   function render() {
-    const fns = { today: renderToday, streaks: renderStreaks, plan: renderPlan, settings: renderSettings };
+    const fns = { today: renderToday, streaks: renderStreaks, plan: renderPlan, create: () => (window.Creator ? Creator.render() : ''), settings: renderSettings };
     view.innerHTML = fns[ui.tab]();
     view.classList.remove('view-enter'); void view.offsetWidth; view.classList.add('view-enter');
     mountAnims(view);
     mountPhotos(view);
+    if (ui.tab === 'create' && window.Creator) Creator.after(view);
+    const wt = ui.tab === 'plan' && $('.wo-tabs [data-on]', view); if (wt) wt.parentNode.scrollLeft = wt.offsetLeft - 24;
     if (S.run) startRunTick();
+    if (ui.tab === 'today' && backupDue() && ui.backupVer !== ver) setTimeout(prepBackup, 400);
   }
   document.addEventListener('toggle', (e) => { if (e.target.matches && e.target.matches('details[data-posture]')) ui.postureOpen = e.target.open; }, true);
   function mountAnims(root) {
@@ -504,6 +528,9 @@
       if (mus && S.settings.muscleLabels !== false) o.muscles = Muscles.of(h.dataset.mus, h.dataset.anim);
       h.insertBefore(ExAnim.create(h.dataset.anim, h.dataset.color, undefined, o), h.firstChild);
       if (big) ExAnim.enableRotate(h);
+      const inst = h.querySelector('svg.ex-anim').__ex;
+      if (big && inst) { const T = tempoObj(); if (T) inst.setTempo(T); }
+      if (h.dataset.bar != null && inst) animBar(h, inst);
       if (mus) {
         let b = h.querySelector('.mus-tog');
         if (!b) { b = document.createElement('button'); b.className = 'mus-tog'; b.dataset.act = 'mus-toggle'; h.appendChild(b); }
@@ -512,6 +539,25 @@
       }
     });
   }
+  // rep tempo: seconds lowering - pause - lifting
+  const TEMPOS = { natural: null, '2-0-1': { e: 2, p: 0, c: 1, top: 0.5 }, '3-1-1': { e: 3, p: 1, c: 1, top: 0.5 }, '4-0-2': { e: 4, p: 0, c: 2, top: 0.6 } };
+  const tempoObj = () => TEMPOS[S.settings.tempo || 'natural'] || null;
+  // play / scrub / speed / mistake controls under a big figure
+  function animBar(h, inst) {
+    let bar = h.nextElementSibling;
+    if (!bar || !bar.classList.contains('anim-bar')) { bar = document.createElement('div'); bar.className = 'anim-bar'; h.after(bar); }
+    inst.offset = 0;
+    const sp = inst.speed || 1;
+    bar.innerHTML = `<button class="ab-btn" data-act="ab-play" aria-label="Play or pause">${inst.paused ? '▶' : '❚❚'}</button>
+      <input type="range" class="ab-scrub" min="0" max="1000" value="0" aria-label="Scrub through the rep">
+      <button class="ab-btn ab-speed" data-act="ab-speed">${sp === 1 ? '1×' : sp === 0.5 ? '½×' : '¼×'}</button>
+      ${inst.hasFault ? `<button class="ab-btn ab-fault ${inst.faultOn() ? 'on' : ''}" data-act="ab-fault">⚠️ Mistake</button>` : ''}`;
+    const rng = bar.querySelector('.ab-scrub');
+    rng.oninput = () => { inst.scrub(rng.value / 1000); bar.querySelector('[data-act="ab-play"]').textContent = '▶'; };
+    let last = 0;
+    inst.onTick = () => { const n = performance.now(); if (n - last < 60) return; last = n; const c = inst.cycleMs(); rng.value = Math.round((((inst.clock + inst.offset) % c + c) % c) / c * 1000); };
+  }
+  const barInst = (t) => { const bar = t.closest('.anim-bar'), h = bar && bar.previousElementSibling, sv = h && h.querySelector('svg.ex-anim'); return sv && sv.__ex; };
   function mountPhotos(root) {
     $$('img[data-photo]', root).forEach(async (img) => {
       const u = await Photos.url(img.dataset.photo);
@@ -532,10 +578,16 @@
     const chip = (id, k) => `<span class="mus ${k}">${esc(Muscles.name(id))}</span>`;
     return `<div class="mus-row"><span class="muted tiny bold" style="margin-right:2px">WORKS</span>${m.p.map((id) => chip(id, 'p')).join('')}${m.s.filter((id) => !m.p.includes(id)).map((id) => chip(id, 's')).join('')}</div>`;
   }
-  function postureHtml(e) {
+  function postureHtml(e, flat) {
     const p = window.Posture && Posture.get(e.name, animFor(e));
     if (!p) return '';
     const li = (a) => a.map((x) => `<li>${esc(x)}</li>`).join('');
+    if (flat) return `<div class="posture flat">
+      <div class="pz"><b>Set up</b><ul>${li(p.setup)}</ul></div>
+      <div class="pz"><b>Move</b><ul>${li(p.move)}</ul></div>
+      <div class="pz bad"><b>Avoid</b><ul>${li(p.avoid)}</ul></div>
+      <div class="muted tiny" style="margin-top:2px">Tap <b>⚠️ Mistake</b> under the figure to see what doing it wrong looks like.</div>
+    </div>`;
     return `<details class="posture" ${ui.postureOpen === false ? '' : 'open'} data-posture>
       <summary>🧍 Posture${p.from ? ` <span class="muted tiny">(like ${esc(p.from)})</span>` : ''}</summary>
       <div class="pz"><b>Set up</b><ul>${li(p.setup)}</ul></div>
@@ -682,7 +734,7 @@
       ${isToday && backupDue() ? `<div class="card" style="margin-top:12px;border-color:#4f8cff66;background:linear-gradient(135deg,#4f8cff22,var(--card) 70%)">
         <div class="row"><div style="font-size:30px">☁️</div>
           <div class="grow"><div class="bold">Time to back up</div><div class="muted small">${backupAge()}. Save a copy to ${CLOUD}.</div></div></div>
-        <div class="grid2" style="margin:12px 0 0"><button class="btn primary" data-act="export">Back up now</button><button class="btn" data-act="backup-later">Later</button></div>
+        <div class="grid2" style="margin:12px 0 0"><button class="btn primary" data-act="backup-quick">☁️ Back up now</button><button class="btn" data-act="backup-later">Later</button></div>
       </div>` : ''}
       ${excuseCard(k)}
       <div class="h2">Lifting</div>${liftCard}
@@ -906,9 +958,10 @@
         <h2>${esc(w.name)}</h2><div class="bold">${esc(w.subtitle || '')}</div>
         ${l.pun ? `<div class="pun-tag">⚔️ PUNISHMENT DAY · ×${S.settings.punishSetMult} sets</div>` : ''}
         <div class="meta"><span>🏋️ ${w.exercises.length} exercises</span><span>🔁 ${sets} sets</span><span>⏱ ~${l.pun ? 65 : 45} min</span></div>
+        ${l.finished || !w.exercises.length ? '' : `<button class="coach-go" data-act="coach">▶ Start coach</button>`}
       </div>
       ${S.settings.requireProof ? proofCard(k, 'gym') : ''}
-      <div class="tip">Rest <b>${S.settings.restCompound}s</b> on compounds, <b>${S.settings.restIsolation}s</b> on isolation. Aim for <b>1–2 reps in reserve</b>. Hit the top of the rep range on every set → add weight next time.</div>
+      <details class="tip fold-tip"><summary>💡 How to train today</summary>Rest <b>${S.settings.restCompound}s</b> on compounds, <b>${S.settings.restIsolation}s</b> on isolation. Aim for <b>1–2 reps in reserve</b>. Hit the top of the rep range on every set → add weight next time. Tap <b>▶ Start coach</b> and it counts your reps and rest for you.</details>
       ${l.need ? routineCard('warm', k, w, d, false) : ''}
       <div id="ex-list" class="${l.need && !l.warm ? 'ex-locked' : ''}">${w.exercises.map((e, i) => exCard(e, i, d, k, w)).join('')}</div>
       ${l.need ? routineCard('stretch', k, w, d, !l.finished) : ''}
@@ -932,6 +985,13 @@
       <div class="grow"><div class="bold">${label}</div><div class="muted small">${has ? 'Proof saved for this day ✓' : 'Needed for the streak to count'}</div></div>
       <button class="btn sm ${has ? '' : 'primary'}" data-act="proof" data-kind="${kind}">${has ? 'View' : 'Add'}</button>
     </div></div>`;
+  }
+  const exTab = () => ui.exTab || 'form';
+  function exTabBody(e, anim, w) {
+    const t = exTab();
+    if (t === 'mus') return musclesHtml(e.name, anim) + `<div class="muted tiny" style="margin:2px 2px 0">Red = main muscles, orange = helpers. The labels on the figure glow as each muscle works.</div>`;
+    if (t === 'prog') return chartSvg(e.name, w.color) || `<div class="muted small" style="padding:6px 2px">Log this exercise once and your weight chart shows up here.</div>`;
+    return postureHtml(e, true);
   }
   function exCard(e, i, d, k, w) {
     const log = d.log[e.id] || { sets: [] };
@@ -973,13 +1033,14 @@
         <button class="check ${done ? 'on' : ''}" data-act="tick-ex" data-ex="${e.id}">${CHECK_SVG}</button>
       </div>
       <div class="ex-body">
-        ${open ? `<div class="ex-big" data-anim="${anim}" data-color="${w.color}" data-mus="${esc(e.name)}"></div>${musclesHtml(e.name, anim)}` : ''}
-        ${open ? postureHtml(e) : ''}
+        ${open ? `<div class="ex-big" data-anim="${anim}" data-color="${w.color}" data-mus="${esc(e.name)}" data-bar></div>
+        <div class="seg" data-ex="${e.id}">${[['form', '🧍 Form'], ['mus', '💪 Muscles'], ['prog', '📈 Progress']].map(([v, l]) => `<button class="${exTab() === v ? 'on' : ''}" data-act="ex-tab" data-v="${v}">${l}</button>`).join('')}</div>
+        <div class="seg-body">${exTabBody(e, anim, w)}</div>
+        <button class="btn primary block coach-btn" data-act="coach" data-ex="${e.id}">▶ Coach me through this</button>` : ''}
         ${e.notes ? `<div class="tip">${esc(e.notes)}</div>` : ''}
         <table class="sets"><thead><tr><th>Set</th><th>Last</th><th>${u}</th><th>Reps</th><th>Done</th></tr></thead><tbody>${rows}</tbody></table>
         ${hint}
         ${d.prs && d.prs[e.id] ? `<div class="pr-hint" style="color:var(--yellow)">🏆 PR today: ${d.prs[e.id].w} ${u} × ${d.prs[e.id].r}</div>` : ''}
-        ${open ? chartSvg(e.name, w.color) : ''}
         <div class="ex-actions">
           <button class="btn sm" data-act="add-set" data-ex="${e.id}">+ Set</button>
           <button class="btn sm" data-act="rm-set" data-ex="${e.id}" ${log.sets.length > 1 ? '' : 'disabled'}>− Set</button>
@@ -1698,6 +1759,7 @@ Judge only what is visible; never invent details. In "reason", speak to the user
       <button class="btn ${m.ramp ? 'primary' : ''} block" id="rt-next" data-act="rt-next" ${m.ramp ? '' : 'disabled'} style="margin-top:10px">${m.ramp ? 'Done ✓' : last ? 'Finish' : 'Next ›'}</button>
     </div>`);
     mountAnims(modal);
+    say(r.i === 0 ? `${r.kind === 'warm' ? 'Warm-up' : 'Stretches'}. ${m.nm}${m.s ? `, ${m.s} seconds` : ''}` : `${m.nm}${m.s ? `, ${m.s} seconds` : ''}`);
     if (m.ramp) return;
     const C = 2 * Math.PI * 52, ring = $('#rt-ring');
     ring.style.strokeDasharray = C;
@@ -1706,9 +1768,11 @@ Judge only what is visible; never invent details. In "reason", speak to the user
       const left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
       const tEl = $('#rt-t'); if (!tEl) return rtStop();
       tEl.textContent = left; ring.style.strokeDashoffset = C * (1 - left / m.s);
-      if (m.side && !r.half && left <= m.s / 2) { r.half = true; beep(); $('#rt-cue').innerHTML = `<b style="color:var(--yellow)">${m.side}!</b>`; }
+      if (m.side && !r.half && left <= m.s / 2) { r.half = true; beep(); say(m.side); $('#rt-cue').innerHTML = `<b style="color:var(--yellow)">${m.side}!</b>`; }
+      if (m.s >= 20 && left === 10 && r.said10 !== r.i) { r.said10 = r.i; say('Last 10 seconds'); }
       if (left <= 0) {
         rtStop(); beep();
+        say(last ? (r.kind === 'warm' ? 'Warm-up done. Time to lift' : 'All stretched. Great work') : `Next: ${r.moves[r.i + 1].nm}`);
         const b = $('#rt-next'); b.disabled = false; b.classList.add('primary');
         r.iv = setTimeout(() => { if (ui.rt === r && $('#rt-next')) rtNext(); }, 1500);
       }
@@ -1723,7 +1787,7 @@ Judge only what is visible; never invent details. In "reason", speak to the user
     d[r.kind === 'warm' ? 'warm' : 'stretch'] = Date.now();
     ui.rt = null; save(); closeModal(); keepAwake(false);
     renderSheet(); render();
-    if (r.kind === 'warm') toast('🔥', 'Warmed up. Time to lift!');
+    if (r.kind === 'warm') { toast('🔥', 'Warmed up. Time to lift!'); if (ui.coachAfterWarm !== undefined && window.Coach) { const ex = ui.coachAfterWarm; ui.coachAfterWarm = undefined; setTimeout(() => Coach.open(ex), 600); return; } }
     else if (!d.proof.gym && S.settings.requireProof) { toast('📸', 'Stretched! Take your gym photo to finish.'); openProof('gym'); return; }
     else toast('🧘', 'Stretched. Nice work');
     celebrate(before);
@@ -1884,6 +1948,17 @@ Judge only what is visible; never invent details. In "reason", speak to the user
     return true;
   }
 
+  // spoken cues (coach and routines); falls back to silence when voice is off
+  let voiceOK = 'speechSynthesis' in window;
+  function say(text, opts) {
+    if (!voiceOK || S.settings.voice === false || !text) return false;
+    try {
+      const u = new SpeechSynthesisUtterance(text);
+      u.rate = (opts && opts.rate) || 1.05; u.pitch = 1; u.lang = 'en-US';
+      if (!opts || !opts.queue) speechSynthesis.cancel();
+      speechSynthesis.speak(u); return true;
+    } catch (e) { return false; }
+  }
   // rest timer
   let audioCtx;
   function beep() {
@@ -2270,8 +2345,8 @@ Judge only what is visible; never invent details. In "reason", speak to the user
         </div></div>`).join('') : '';
     return `
       <div class="top"><div><div class="sub">Programme</div><h1>Plan</h1></div></div>
-      <div class="wo-tabs">${S.order.map((id) => `<button data-act="plan-wo" data-v="${id}" style="${id === ui.planWo ? `background:${S.workouts[id].color};border-color:transparent;color:#fff` : ''}">${esc(S.workouts[id].name)}</button>`).join('')}
-        <button data-act="add-wo">＋ New</button></div>
+      <div class="wo-tabs">${S.order.map((id) => `<button data-act="plan-wo" data-v="${id}" ${id === ui.planWo ? 'data-on' : ''} style="${id === ui.planWo ? `background:${S.workouts[id].color};border-color:transparent;color:#fff` : ''}">${esc(S.workouts[id].name)}</button>`).join('')}
+        <button data-act="add-wo">✨ New</button></div>
       ${w ? `<div class="card" style="margin-top:12px">
         <div class="grid2">
           <div class="field"><label>Name</label><input class="input" data-wfield="name" value="${esc(w.name)}"></div>
@@ -2283,18 +2358,18 @@ Judge only what is visible; never invent details. In "reason", speak to the user
         <button class="btn block" data-act="new-ex" style="margin-top:10px">＋ Add exercise</button>
       </div>
       <button class="btn block danger" data-act="del-wo">Delete ${esc(w.name)}</button>` : ''}
-      <div class="h2">Rest days per week</div>
-      <div class="card">
+      <div class="h2">${restDaysNow() === 2 ? 'Workouts and main rest day' : 'Weekly schedule'}</div>
+      <div class="card">${sched}</div>
+      <details class="card fold"><summary>💤 Rest days per week · <span class="muted">${restDaysNow()}</span></summary>
+      <div style="margin-top:12px">
         <div class="chips" style="margin:0">${[1, 2].map((n) => `<button class="chip ${restDaysNow() === n ? 'on' : ''}" data-act="rest-n" data-v="${n}">${n} rest day${n === 1 ? '' : 's'}</button>`).join('')}</div>
         ${restDaysNow() === 2 ? `<div class="field" style="margin:12px 0 0"><label>Second rest day</label><select class="input" data-act-change="rest-d2">${WEEK.filter((dw) => !restSet({ d2: -1 }).has(dw)).map((dw) => `<option value="${dw}" ${restPlanFor(todayKey()).d2 === dw ? 'selected' : ''}>${DAYS[dw]}</option>`).join('')}</select></div>
         <div class="muted small" style="margin-top:10px;line-height:1.5">Training days rotate through ${rotCycle().map((id) => esc(S.workouts[id].name.replace(/^Workout\s*/i, '') || id)).join(' → ') || 'your workouts'}, so no workout gets skipped. Next 7 days:</div>
         <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px">${[0, 1, 2, 3, 4, 5, 6].map((i) => { const k2 = addDays(todayKey(), i), id = plannedWo(k2); return `<span class="chip" style="cursor:default${id ? `;background:${S.workouts[id].color};color:#fff;border-color:transparent` : ''}">${DAYS[dateOf(k2).getDay()].slice(0, 3)} ${id ? esc(S.workouts[id].name.replace(/^Workout\s*/i, '') || id) : '💤'}</span>`; }).join('')}</div>`
         : `<div class="muted small" style="margin-top:10px;line-height:1.5">1 rest day suits most people on this plan. Pick 2 if you're new to lifting, sleep badly, are cutting hard, or feel run down. Changing this only affects today onwards.</div>`}
-      </div>
-      <div class="h2">${restDaysNow() === 2 ? 'Workouts and main rest day' : 'Weekly schedule'}</div>
-      <div class="card">${sched}</div>
-      <div class="h2">Daily goals</div>
-      <div class="card">
+      </div></details>
+      <details class="card fold"><summary>🎯 Daily goals & rules</summary>
+      <div style="margin-top:12px">
         <div class="grid2">
           <div class="field"><label>Cardio calories</label><input class="input" inputmode="numeric" data-setting="cardioCal" value="${S.settings.cardioCal}"></div>
           <div class="field"><label>Cardio minutes</label><input class="input" inputmode="numeric" data-setting="cardioMin" value="${S.settings.cardioMin}"></div>
@@ -2318,7 +2393,7 @@ Judge only what is visible; never invent details. In "reason", speak to the user
           <div class="field"><label>Rest: compound (s)</label><input class="input" inputmode="numeric" data-setting="restCompound" value="${S.settings.restCompound}"></div>
           <div class="field"><label>Rest: isolation (s)</label><input class="input" inputmode="numeric" data-setting="restIsolation" value="${S.settings.restIsolation}"></div>
         </div>
-      </div>`;
+      </div></details>`;
   }
   function editExercise(woId, exId) {
     const w = S.workouts[woId];
@@ -2428,17 +2503,6 @@ Judge only what is visible; never invent details. In "reason", speak to the user
   }
   const tplById = (id) => ExLib.templates.list.find((t) => t.id === id);
   const tplExercises = (t) => t.ex.map((x) => ({ id: uid(), name: x.name, sets: x.sets, repMin: x.repMin, repMax: x.repMax, type: x.type, anim: x.anim, notes: '' }));
-  function newWorkoutModal() {
-    showModal(`<h3>New workout</h3>
-      <div class="field" style="margin-bottom:10px"><label>Search ready-made workouts</label>
-        <input class="input" id="tpl-q" placeholder="e.g. legs, abs, chest, push, full body" autocomplete="off"></div>
-      <div class="chips" style="margin:0 0 12px">${['Legs', 'Abs', 'Chest', 'Back', 'Shoulders', 'Arms', 'Glutes', 'Push', 'Pull', 'Upper', 'Lower', 'Full body'].map((g) => `<button class="chip" data-act="tpl-chip" data-g="${g}">${g}</button>`).join('')}</div>
-      <div id="tpl-res"></div>
-      <button class="btn block" data-act="wo-empty">Start an empty workout instead</button>
-      <button class="btn block" data-act="close-modal" style="margin-top:8px">Cancel</button>`);
-    $('#tpl-q').oninput = () => renderTplRes($('#tpl-q').value);
-    setTimeout(() => $('#tpl-q').focus(), 350);
-  }
   function renderTplRes(q) {
     const box = $('#tpl-res'); if (!box) return;
     const res = q.trim() ? ExLib.templates.match(q) : [];
@@ -2496,6 +2560,20 @@ Judge only what is visible; never invent details. In "reason", speak to the user
           ${[['dark', '🌙 Night'], ['light', '☀️ Day'], ['auto', '🌓 Auto']].map(([m, l]) => `<button class="chip ${(S.settings.mode || 'dark') === m ? 'on' : ''}" data-act="mode" data-v="${m}">${l}</button>`).join('')}</div>
           <div class="muted tiny" style="margin-top:6px">Auto follows your phone's light or dark setting.</div></div>
       </div>
+      <div class="h2">🎙 Coach & figure</div>
+      <div class="card">
+        <div class="row"><div class="grow"><div class="bold">Voice coach</div><div class="muted small">Counts reps, rest and warm-up moves out loud</div></div>
+          <button class="check ${S.settings.voice !== false ? 'on' : ''}" data-act="toggle-voice">${CHECK_SVG}</button></div>
+        <div class="row" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line)"><div class="grow"><div class="bold">Count reps from phone motion <span class="chip" style="cursor:default;padding:1px 7px;font-size:10px">beta</span></div><div class="muted small">Hold the phone or keep it in a pocket that moves with you. Off = the coach counts to the tempo.</div></div>
+          <button class="check ${S.settings.motion ? 'on' : ''}" data-act="toggle-motion">${CHECK_SVG}</button></div>
+        <div class="field" style="margin:12px 0 0;padding-top:12px;border-top:1px solid var(--line)"><label>Rep tempo (seconds down · pause · up)</label><div class="chips" style="margin-top:0">
+          ${[['natural', 'Natural'], ['2-0-1', '2·0·1'], ['3-1-1', '3·1·1'], ['4-0-2', '4·0·2']].map(([v, l]) => `<button class="chip ${(S.settings.tempo || 'natural') === v ? 'on' : ''}" data-act="tempo" data-v="${v}">${l}</button>`).join('')}</div>
+          <div class="muted tiny" style="margin-top:6px">The 3D demos move at this speed. The coach uses 2·0·1 when this is Natural.</div></div>
+        <div class="field" style="margin:12px 0 0"><label>Figure</label><div class="chips" style="margin-top:0">
+          ${[['m', 'Man'], ['f', 'Woman']].map(([v, l]) => `<button class="chip ${bodyS().sex === v ? 'on' : ''}" data-act="body" data-k="sex" data-v="${v}">${l}</button>`).join('')}</div>
+          <div class="chips" style="margin-top:6px">${[['lean', 'Lean'], ['regular', 'Regular'], ['muscular', 'Muscular']].map(([v, l]) => `<button class="chip ${bodyS().build === v ? 'on' : ''}" data-act="body" data-k="build" data-v="${v}">${l}</button>`).join('')}</div></div>
+        <div class="ex-big body-prev" data-anim="bwsquat" data-color="${S.workouts[S.order[0]] ? S.workouts[S.order[0]].color : '#4f8cff'}"></div>
+      </div>
       <div class="card">
         <div class="row"><div class="grow"><div class="bold">Require photo proof</div><div class="muted small">Gym photo for lifting, shake photo for protein${S.settings.cardioProof ? ', cardio photo for cardio' : ''}</div></div>
           <button class="check ${S.settings.requireProof ? 'on' : ''}" data-act="toggle-proof">${CHECK_SVG}</button></div>
@@ -2522,11 +2600,63 @@ Judge only what is visible; never invent details. In "reason", speak to the user
           <button class="btn" data-act="export">⬇ Export</button>
           <label class="btn">⬆ Import<input type="file" accept="application/json,.json" hidden id="import-file"></label>
         </div>
+        <button class="btn block" data-act="snaps" style="margin-top:8px">🕘 Restore a daily snapshot</button>
+        <div class="muted tiny" style="margin-top:6px">A copy is also saved on this phone every day (last 7 kept, works offline).</div>
       </div>
       <div class="h2">Danger zone</div>
       <button class="btn block danger" data-act="reset-plan">Reset plan to the original programme</button>
       <button class="btn block danger" data-act="reset-all" style="margin-top:8px">Erase all data</button>
       <p class="muted tiny" style="text-align:center;margin-top:20px">LiftStreak · works offline</p>`;
+  }
+  const bodyS = () => Object.assign({ sex: 'm', build: 'regular' }, S.settings.body || {});
+  function applyBody() { if (window.ExAnim && ExAnim.setBody) ExAnim.setBody(bodyS()); }
+  const cleanState = () => Object.assign({}, S, { settings: Object.assign({}, S.settings, { aiKey: '' }) });
+  async function snapshotDaily(force) {
+    try {
+      if (!window.indexedDB || !Object.keys(S.days).length) return;
+      const k = todayKey();
+      if (!force && S.lastSnap === k) return;
+      await Snaps.put({ k, t: Date.now(), days: Object.keys(S.days).length, data: JSON.stringify(cleanState()) });
+      const all = await Snaps.list();
+      for (const x of all.slice(7)) await Snaps.del(x.k);
+      S.lastSnap = k; save();
+    } catch (e) { /* storage full or private mode: skip */ }
+  }
+  async function snapsModal() {
+    await snapshotDaily(true);
+    const all = await Snaps.list().catch(() => []);
+    const fmt = (t) => { const d = new Date(t); return `${DAYS[d.getDay()].slice(0, 3)} ${d.getDate()} ${MONTHS[d.getMonth()]} · ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+    showModal(`<h3>🕘 Restore a snapshot</h3>
+      <p class="muted small" style="margin-top:-6px;line-height:1.5">LiftStreak saves a copy of your data on this phone once a day and keeps the last 7. They work offline. Photos are not in snapshots; they stay as they are.</p>
+      ${all.length ? all.map((x) => `<div class="row snap-row"><div class="grow"><div class="bold">${fmt(x.t)}</div><div class="muted tiny">${x.days} days logged</div></div>
+        <button class="btn sm" data-act="snap-restore" data-k="${x.k}">Restore</button></div>`).join('') : '<div class="muted">No snapshots yet.</div>'}
+      <button class="btn block" data-act="close-modal" style="margin-top:12px">Close</button>`);
+  }
+  async function snapRestore(k) {
+    const x = (await Snaps.list()).find((y) => y.k === k);
+    if (!x || !confirm('Go back to this snapshot? Anything logged after it will be replaced.')) return;
+    const key = S.settings.aiKey;
+    S = JSON.parse(x.data); S.settings = Object.assign({}, S.settings, { aiKey: key });
+    save(); S = load(); applyTheme(); applyBody(); closeModal(); render();
+    toast('🕘', 'Snapshot restored');
+  }
+  // the backup file is built ahead of time, so the reminder needs only one tap to open the share sheet
+  async function prepBackup() {
+    if (ui.backupBusy) return; ui.backupBusy = true;
+    try {
+      const photos = {};
+      for (const k of await Photos.keys()) {
+        const b = await Photos.get(k);
+        photos[k] = await new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(b); });
+      }
+      const blob = new Blob([JSON.stringify({ app: 'liftstreak', state: cleanState(), photos })], { type: 'application/json' });
+      ui.backupFile = new File([blob], `liftstreak-backup-${todayKey()}.json`, { type: 'application/json' });
+      ui.backupVer = ver;
+    } catch (e) {} finally { ui.backupBusy = false; }
+  }
+  async function quickBackup() {
+    if (ui.backupFile && ui.backupVer === ver) return saveBackup();
+    return exportData();
   }
   async function exportData() {
     const photos = {};
@@ -2534,7 +2664,7 @@ Judge only what is visible; never invent details. In "reason", speak to the user
       const b = await Photos.get(k);
       photos[k] = await new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(b); });
     }
-    const state = Object.assign({}, S, { settings: Object.assign({}, S.settings, { aiKey: '' }) });
+    const state = cleanState();
     const blob = new Blob([JSON.stringify({ app: 'liftstreak', state, photos })], { type: 'application/json' });
     ui.backupFile = new File([blob], `liftstreak-backup-${todayKey()}.json`, { type: 'application/json' });
     const mb = (blob.size / 1048576).toFixed(1);
@@ -2746,11 +2876,11 @@ Judge only what is visible; never invent details. In "reason", speak to the user
         break;
       case 'share-text': try { await navigator.clipboard.writeText(ui.shareText); toast('📋', 'Copied'); } catch (e) { toast('⛔', 'Could not copy'); } break;
       case 'plan-wo': ui.planWo = t.dataset.v; render(); break;
-      case 'add-wo': newWorkoutModal(); break;
+      case 'add-wo': setTab('create'); break;
       case 'wo-empty': {
         const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').filter((l) => !S.workouts[l]);
         addWorkout(`Workout ${letters[0] || ''}`.trim(), 'Custom', []);
-        closeModal(); render(); break;
+        closeModal(); setTab('plan'); break;
       }
       case 'tpl-chip': $('#tpl-q').value = t.dataset.g; renderTplRes(t.dataset.g); break;
       case 'tpl-new': {
@@ -2795,7 +2925,22 @@ Judge only what is visible; never invent details. In "reason", speak to the user
         save(); closeModal(); rerenderAll(); break;
       }
       case 'unit': S.settings.unit = t.dataset.v; save(); render(); break;
+      case 'toggle-voice': S.settings.voice = S.settings.voice === false; save(); render(); if (S.settings.voice) say('Voice coach on'); else if (window.speechSynthesis) speechSynthesis.cancel(); break;
+      case 'toggle-motion': S.settings.motion = !S.settings.motion; save(); render(); if (S.settings.motion && window.Coach) Coach.askMotion(); break;
+      case 'tempo': S.settings.tempo = t.dataset.v; save(); render(); break;
+      case 'body': S.settings.body = Object.assign(bodyS(), { [t.dataset.k]: t.dataset.v }); save(); applyBody(); render(); break;
       case 'mode': S.settings.mode = t.dataset.v; save(); applyTheme(); render(); break;
+      case 'ab-play': { const inst = barInst(t); if (!inst) break; inst.paused = !inst.paused; t.textContent = inst.paused ? '▶' : '❚❚'; break; }
+      case 'ab-speed': { const inst = barInst(t); if (!inst) break; inst.speed = inst.speed === 1 ? 0.5 : inst.speed === 0.5 ? 0.25 : 1; t.textContent = inst.speed === 1 ? '1×' : inst.speed === 0.5 ? '½×' : '¼×'; if (inst.paused) { inst.paused = false; t.parentNode.firstElementChild.textContent = '❚❚'; } break; }
+      case 'ab-fault': { const inst = barInst(t); if (!inst) break; inst.setFault(!inst.faultOn()); t.classList.toggle('on', inst.faultOn()); if (inst.faultOn()) toast('⚠️', inst.faultLabel + ': don\'t do this'); break; }
+      case 'ex-tab': {
+        ui.exTab = t.dataset.v;
+        const seg = t.closest('.seg'), w = S.workouts[plannedWo(k)], e = w && w.exercises.find((x) => x.id === seg.dataset.ex);
+        if (!e) break;
+        $$('button', seg).forEach((b) => b.classList.toggle('on', b === t));
+        seg.nextElementSibling.innerHTML = exTabBody(e, animFor(e), w); break;
+      }
+      case 'coach': if (window.Coach) Coach.open(t.dataset.ex || null); break;
       case 'mus-toggle': {
         S.settings.muscleLabels = S.settings.muscleLabels === false; save();
         $$('[data-mus]').forEach((h) => { const sv = h.querySelector('svg.ex-anim'); if (sv) sv.remove(); });
@@ -2813,6 +2958,9 @@ Judge only what is visible; never invent details. In "reason", speak to the user
         save(); render(); celebrate(before); break;
       }
       case 'export': exportData(); break;
+      case 'backup-quick': quickBackup(); break;
+      case 'snaps': snapsModal(); break;
+      case 'snap-restore': snapRestore(t.dataset.k); break;
       case 'backup-save': saveBackup(); break;
       case 'rec-apply': case 'rec-skip': {
         const d = day(k, true), e = S.workouts[plannedWo(k)].exercises.find((x) => x.id === t.dataset.ex);
@@ -2833,7 +2981,7 @@ Judge only what is visible; never invent details. In "reason", speak to the user
         openRoutine(kind); break;
       }
       case 'rt-next': rtNext(); break;
-      case 'rt-close': rtStop(); ui.rt = null; closeModal(); keepAwake(false); break;
+      case 'rt-close': rtStop(); ui.rt = null; ui.coachAfterWarm = undefined; if (window.speechSynthesis) speechSynthesis.cancel(); closeModal(); keepAwake(false); break;
       case 'toggle-warm': {
         if (S.settings.warmup !== false && !confirm('Turn off the required warm-up and stretches? Lifting will count without them.')) break;
         S.settings.warmup = S.settings.warmup === false;
@@ -2951,6 +3099,8 @@ Judge only what is visible; never invent details. In "reason", speak to the user
     return;
   }
   applyTheme();
+  applyBody();
+  snapshotDaily();
   render();
   // mark badges already earned (e.g. after an import) without a flood of toasts
   if (!Object.keys(S.seenBadges).length) { badgeState().list.forEach((b) => { if (b.got) S.seenBadges[b.id] = todayKey(); }); save(); }
@@ -2961,5 +3111,13 @@ Judge only what is visible; never invent details. In "reason", speak to the user
     S.badgesV2 = 1; save();
     if (n.length) setTimeout(() => toast('🏅', `${n.length} new badge${n.length === 1 ? '' : 's'} unlocked from your history`), 900);
   }
+  // what coach.js and creator.js use
+  window.LSAPI = {
+    get S() { return S; }, ui, save, day, plannedWo, exDone, afterSetChange, refreshEx, renderSheet, render, rerenderAll, setTab,
+    showModal, closeModal, toast, beep, say, keepAwake, esc, uid, exKey, mountAnims, openRoutine, warmNeeded, isWarm, cardioWarm,
+    liftProgress, animFor, tempoObj, TEMPOS, stopTimer, addWorkout, chooseDayModal, tplCards, renderTplRes, tplById, tplExercises, COLORS, DAYS, CHECK_SVG,
+    unlockAudio() { try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); } catch (e) {} },
+    tick(f) { try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); const o = audioCtx.createOscillator(), g = audioCtx.createGain(); o.frequency.value = f || 660; o.connect(g); g.connect(audioCtx.destination); g.gain.setValueAtTime(.2, audioCtx.currentTime); g.gain.exponentialRampToValueAtTime(.001, audioCtx.currentTime + .12); o.start(); o.stop(audioCtx.currentTime + .13); } catch (e) {} }
+  };
   window.__LS = { get S() { return S; }, allStreaks, dayStatus, render, plannedWo }; // for debugging
 })();

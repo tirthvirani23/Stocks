@@ -53,6 +53,11 @@
     deadbug: M('abs', 'hipflex obliques'), birddog: M('lowback glutes', 'abs deltF'), climber: M('abs hipflex', 'deltF quads'),
     vup: M('abs hipflex', 'obliques'), 'vup:hollow': M('abs', 'hipflex'), bicycle: M('obliques abs', 'hipflex'), pallof: M('obliques abs', 'deltF'),
     // full body / cardio
+    sledpush: M('quads glutes', 'calves deltF triceps abs'), ropes: M('deltF deltS', 'forearm abs biceps'),
+    boxjump: M('quads glutes', 'calves hams'), burpee: M('quads chestM', 'deltF triceps abs glutes'),
+    rower: M('lats quads', 'midback hams glutes biceps'), bike: M('quads', 'glutes calves hams'),
+    sideplank: M('obliques', 'abs gluteMed deltS'), 'curl:band': M('biceps', 'brach forearm'), bandrow: M('midback lats', 'deltR biceps'),
+    'lunge:smith': M('quads glutes', 'adductors hams'),
     clean: M('glutes hams traps', 'quads deltF lowback'), walk: M('quads calves', 'glutes hams'), 'walk:farmer': M('forearm traps', 'abs obliques glutes'),
     // warm-ups (what they loosen) and stretches (what they stretch)
     jacks: M('calves deltS', 'quads glutes'), armcircle: M('deltS deltF deltR'), chestopen: M('chestM', 'deltF'), pullapart: M('deltR midback'),
