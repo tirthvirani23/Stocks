@@ -32,7 +32,7 @@
       v: 2,
       created: todayKey(),
       profile: { name: '' },
-      settings: { unit: 'kg', cardioCal: 200, cardioMin: 20, proteinGlasses: 1, restCompound: 90, restIsolation: 60, graceDays: 1, requireProof: true, punishCardioMin: 30, punishSetMult: 1.5, progressSessions: 2, bodyWeight: 0, cardioProof: true, cardioProofFrom: todayKey(), excuseMonth: 5, aiKey: '' },
+      settings: { unit: 'kg', cardioCal: 200, cardioMin: 20, proteinGlasses: 1, restCompound: 90, restIsolation: 60, graceDays: 1, requireProof: true, punishCardioMin: 30, punishSetMult: 1.5, progressSessions: 2, bodyWeight: 0, cardioProof: true, cardioProofFrom: todayKey(), excuseMonth: 5, aiKey: '', warmup: true, warmFrom: todayKey() },
       workouts: {
         A: { id: 'A', name: 'Workout A', subtitle: 'Chest Emphasis', color: '#2f7cf6', exercises: [
           ex('Barbell Bench Press', 3, 8, 10, 'compound', 'bench'),
@@ -196,9 +196,10 @@
     }
     const finished = n === total && w.exercises.length > 0;
     const photo = !!(d && d.proof.gym) || !S.settings.requireProof;
-    const done = finished && photo;
-    const frac = done ? 1 : Math.min(finished ? 0.85 : 0.85 * n / total, 0.85) + (photo ? 0.15 : 0);
-    return { rest: false, id, n, total, finished, photo, done, pun, frac: Math.min(frac, done ? 1 : 0.99) };
+    const need = warmNeeded(k), warm = !need || !!(d && d.warm), str = !need || !!(d && d.stretch);
+    const done = finished && photo && warm && str;
+    const frac = done ? 1 : (need ? (warm ? 0.1 : 0) + 0.6 * n / total + (str ? 0.1 : 0) : 0.8 * n / total) + (photo ? 0.15 : 0);
+    return { rest: false, id, n, total, finished, photo, done, pun, need, warm, str, frac: Math.min(frac, done ? 1 : 0.99) };
   }
   function exDone(d, e) {
     const l = d.log[e.id];
@@ -560,7 +561,7 @@
         </div>
         <div class="bar"><i style="width:${l.frac * 100}%;background:${w.color}"></i></div>
         <div class="row small" style="margin-top:10px;justify-content:space-between">
-          <span class="${l.finished ? '' : 'muted'}">${l.finished ? '✅ All exercises ticked' : `⬜ ${l.n}/${l.total} exercises ticked`}</span>
+          <span class="${l.finished ? '' : 'muted'}">${l.need ? `${l.warm ? '✅' : '⬜'} Warm-up · ` : ''}${l.finished ? '✅ Lifts' : `⬜ ${l.n}/${l.total} lifts`}${l.need ? ` · ${l.str ? '✅' : '⬜'} Stretch` : ''}</span>
           <span class="${l.photo ? '' : 'muted'}">${S.settings.requireProof ? (l.photo ? '📸 Gym photo added' : '📸 Gym photo needed') : ''}</span>
         </div>
         ${woChips(k)}
@@ -642,7 +643,7 @@
       <div class="h2"><span>This week</span>${isToday ? '' : '<button class="btn sm" data-act="pick-date" data-k="' + todayKey() + '">Back to today</button>'}</div>
       <div class="week">${week}</div>
       ${punishCard(k)}
-      ${isToday ? recapCard() : ''}
+      ${isToday ? reportCardToday() + recapCard() : ''}
       ${isToday && backupDue() ? `<div class="card" style="margin-top:12px;border-color:#4f8cff66;background:linear-gradient(135deg,#4f8cff22,var(--card) 70%)">
         <div class="row"><div style="font-size:30px">☁️</div>
           <div class="grow"><div class="bold">Time to back up</div><div class="muted small">${backupAge()}. Save a copy to ${CLOUD}.</div></div></div>
@@ -873,12 +874,16 @@
       </div>
       ${S.settings.requireProof ? proofCard(k, 'gym') : ''}
       <div class="tip">Rest <b>${S.settings.restCompound}s</b> on compounds, <b>${S.settings.restIsolation}s</b> on isolation. Aim for <b>1–2 reps in reserve</b>. Hit the top of the rep range on every set → add weight next time.</div>
-      <div id="ex-list">${w.exercises.map((e, i) => exCard(e, i, d, k, w)).join('')}</div>
+      ${l.need ? routineCard('warm', k, w, d, false) : ''}
+      <div id="ex-list" class="${l.need && !l.warm ? 'ex-locked' : ''}">${w.exercises.map((e, i) => exCard(e, i, d, k, w)).join('')}</div>
+      ${l.need ? routineCard('stretch', k, w, d, !l.finished) : ''}
     </div>
     <div class="finish-bar">${finishBar(l)}</div>`;
     mountAnims(sheet); mountPhotos(sheet);
   }
   function finishBar(l) {
+    if (l.need && !l.warm) return `<button class="btn primary block" data-act="routine" data-kind="warm">🔥 Start warm-up first</button>`;
+    if (l.need && l.finished && !l.str) return `<button class="btn primary block" data-act="routine" data-kind="stretch">🧘 Finish with stretches</button>`;
     if (!l.finished) return `<button class="btn block" data-act="finish" style="opacity:.75">Tick every exercise to finish · ${l.n}/${l.total}</button>`;
     if (S.settings.requireProof && !l.photo) return `<button class="btn primary block" data-act="finish">📸 Finish: take gym photo</button>`;
     return `<button class="btn block" data-act="finish" style="background:var(--good);color:#06210f;border:0">✓ Workout complete</button>`;
@@ -979,7 +984,8 @@
         const before = snapshot();
         save(); stopTimer();
         renderSheet();
-        if (!d.proof.gym && S.settings.requireProof) { toast('📸', 'All exercises done! Take your gym photo to finish.'); openProof('gym'); }
+        if (warmNeeded(k) && !d.stretch) { toast('🧘', 'All lifts done! Now a quick stretch'); setTimeout(() => openRoutine('stretch'), 900); }
+        else if (!d.proof.gym && S.settings.requireProof) { toast('📸', 'All exercises done! Take your gym photo to finish.'); openProof('gym'); }
         else celebrate(before);
         return;
       }
@@ -1541,6 +1547,250 @@ Judge only what is visible; never invent details. In "reason", speak to the user
       <button class="btn block" data-act="close-modal" style="margin-top:8px">Later</button>`);
   }
 
+  // ---------- warm-up and stretches (required around every workout) ----------
+  const MUSCLE_OF = {
+    chest: ['bench', 'incline', 'machinepress', 'pecdeck', 'cablefly', 'pushup', 'dip'],
+    back: ['row', 'pulldown', 'csrow', 'tbar', 'straightarm', 'pullup', 'reversefly', 'deadlift', 'rdl', 'shrug'],
+    shoulders: ['lateral', 'ohpress', 'frontraise', 'uprightrow', 'reversefly'],
+    arms: ['curl', 'pushdown', 'ohext', 'skull', 'kickback', 'dip'],
+    legs: ['squat', 'lunge', 'legpress', 'legext', 'legcurl', 'calf', 'hipthrust', 'deadlift', 'rdl'],
+    core: ['crunch']
+  };
+  const MOVES = {
+    jacks: { nm: 'Jumping jacks', s: 40, how: 'Stay light on your toes. Jump your feet wide as your arms go overhead, then back in. Easy pace: just get warm.' },
+    armcircle: { nm: 'Arm circles', s: 30, how: 'Arms straight. Make big, slow circles: forwards for the first half, backwards for the second.', side: 'Switch direction' },
+    chestopen: { nm: 'Chest openers', s: 30, how: 'Give yourself a hug, then swing your arms wide open and squeeze your shoulder blades together. Smooth, not jerky.' },
+    pullapart: { nm: 'Pull-aparts', s: 30, how: 'Arms straight in front at shoulder height. Pull them wide apart and squeeze your upper back, then return slowly. A band makes it better.' },
+    catcow: { nm: 'Cat-cow', s: 30, how: 'On hands and knees. Round your back and tuck your chin, then let your belly drop and look up. Move with your breath.' },
+    bwsquat: { nm: 'Bodyweight squats', s: 30, how: 'Feet shoulder width, arms forward. Sit back and down with your chest up, then stand. 10 to 12 easy reps.' },
+    legswing: { nm: 'Leg swings', s: 30, how: 'Hold a wall or rack. Swing one leg forward and back, relaxed and loose.', side: 'Switch legs' },
+    twist: { nm: 'Torso twists', s: 30, how: 'Feet planted, arms up. Rotate gently side to side from your waist.' },
+    doorway: { nm: 'Doorway chest stretch', s: 30, how: 'Forearm on a door frame or rack post at shoulder height. Step through until you feel a stretch across your chest.', side: 'Switch sides' },
+    crossbody: { nm: 'Cross-body shoulder stretch', s: 30, how: 'Pull one arm across your chest with the other hand, just above the elbow. Keep the shoulder down.', side: 'Switch arms' },
+    triceps: { nm: 'Overhead triceps stretch', s: 30, how: 'Reach one hand down your back. Gently press that elbow with your other hand.', side: 'Switch arms' },
+    childpose: { nm: "Child's pose", s: 30, how: 'Knees wide, sit back on your heels, arms long in front. Breathe slowly into your back and lats.' },
+    quad: { nm: 'Standing quad stretch', s: 30, how: 'Hold a wall. Pull your heel towards your glute, knees together, hips forward.', side: 'Switch legs' },
+    hamstring: { nm: 'Seated hamstring stretch', s: 30, how: 'Legs straight. Reach towards your toes with a long back. No bouncing.' },
+    cobra: { nm: 'Cobra', s: 30, how: 'Lie face down, hands under your shoulders. Press your chest up while your hips stay on the floor.' },
+    calfwall: { nm: 'Calf stretch', s: 30, how: 'Hands on a wall, one leg back with the heel down. Lean in until you feel the calf.', side: 'Switch legs' }
+  };
+  const WARM_FOR = { chest: 'chestopen', back: 'pullapart', shoulders: 'armcircle', arms: 'armcircle', legs: 'bwsquat', core: 'twist' };
+  const WARM_EXTRA = { legs: 'legswing', back: 'catcow' };
+  const STRETCH_FOR = { chest: ['doorway'], back: ['childpose'], shoulders: ['crossbody'], arms: ['triceps'], legs: ['quad', 'hamstring', 'calfwall'], core: ['cobra'] };
+  const warmNeeded = (k) => S.settings.warmup !== false && k >= (S.settings.warmFrom || '');
+  function musclesOf(w) {
+    const c = {};
+    for (const e of w.exercises) { const a = animFor(e); for (const m in MUSCLE_OF) if (MUSCLE_OF[m].includes(a)) c[m] = (c[m] || 0) + (e.type === 'compound' ? 2 : 1); }
+    const list = Object.keys(c).sort((a, b) => c[b] - c[a]);
+    return list.length ? list : ['chest', 'back', 'shoulders'];
+  }
+  function rampStep(w, k) {
+    const e = w.exercises.find((x) => x.type === 'compound') || w.exercises[0];
+    if (!e) return null;
+    const prev = lastSession(e.name, k), top = prev ? Math.max(0, ...prev.sets.map((x) => num(x.w))) : 0;
+    const step = S.settings.unit === 'lb' ? 5 : 2.5, rnd = (x) => Math.max(step, Math.round(x / step) * step);
+    const u = S.settings.unit;
+    return { id: 'ramp', nm: 'Ramp-up sets', ramp: true, ex: e.name, anim: animFor(e),
+      how: top ? `Before your first working set of <b>${esc(e.name)}</b>: 1 set of <b>8 at ${rnd(top * .5)} ${u}</b>, then 1 set of <b>4 at ${rnd(top * .75)} ${u}</b>. Rest about 45 s between.`
+        : `Before your first working set of <b>${esc(e.name)}</b>: 1 set of 8 with a very light weight, then 1 set of 4 at about three-quarters of your working weight.` };
+  }
+  function routineFor(kind, w, k) {
+    const ms = musclesOf(w), out = [];
+    const add = (id) => { if (id && !out.some((m) => m.id === id) && MOVES[id]) out.push(Object.assign({ id, anim: id }, MOVES[id])); };
+    if (kind === 'warm') {
+      add('jacks');
+      for (const m of ms) { if (out.length >= 4) break; add(WARM_FOR[m]); }
+      for (const m of ms) { if (out.length >= 4) break; add(WARM_EXTRA[m]); }
+      const r = rampStep(w, k); if (r) out.push(r);
+    } else {
+      for (const m of ms) for (const id of STRETCH_FOR[m]) { if (out.length < 4) add(id); }
+      for (const id of ['childpose', 'crossbody', 'doorway']) if (out.length < 3) add(id);
+    }
+    return out;
+  }
+  const routineMin = (r) => Math.max(1, Math.round(r.reduce((a, m) => a + (m.s || 45), 0) / 60));
+  function routineCard(kind, k, w, d, locked) {
+    const r = routineFor(kind, w, k), done = !!d[kind === 'warm' ? 'warm' : 'stretch'];
+    const t = kind === 'warm' ? ['🔥', 'Warm-up', 'Before lifting'] : ['🧘', 'Stretches', 'After lifting'];
+    return `<div class="card routine ${done ? 'done' : ''} ${locked ? 'locked' : ''}">
+      <div class="row"><div class="task-icon" style="background:${kind === 'warm' ? '#ff6b3d22' : '#39d98a22'}">${t[0]}</div>
+        <div class="grow"><div class="bold">${t[1]} <span class="muted small">· ${t[2]} · ~${routineMin(r)} min</span></div>
+          <div class="muted small">${done ? 'Done ✓' : locked ? 'Unlocks when every exercise is ticked' : r.map((m) => m.nm).join(' · ')}</div></div>
+        ${done ? `<button class="check on" data-act="routine" data-kind="${kind}">${CHECK_SVG}</button>` : `<button class="btn sm ${locked ? '' : 'primary'}" data-act="routine" data-kind="${kind}">${locked ? '🔒' : '▶ Start'}</button>`}</div>
+      ${done ? '' : `<div class="routine-thumbs">${r.map((m) => `<div class="rt-thumb" data-anim="${m.anim}" data-color="${w.color}"></div>`).join('')}</div>`}
+    </div>`;
+  }
+  // guided player
+  function openRoutine(kind) {
+    const k = ui.date, w = S.workouts[plannedWo(k)];
+    ui.rt = { kind, k, moves: routineFor(kind, w, k), i: 0, color: w.color };
+    keepAwake(true);
+    rtShow();
+  }
+  function rtStop() { if (ui.rt && ui.rt.iv) clearInterval(ui.rt.iv); }
+  function rtShow() {
+    const r = ui.rt; rtStop();
+    const m = r.moves[r.i], last = r.i === r.moves.length - 1;
+    r.left = m.s || 0; r.half = false;
+    showModal(`<div class="rt">
+      <div class="row" style="justify-content:space-between"><span class="muted small bold">${r.kind === 'warm' ? '🔥 WARM-UP' : '🧘 STRETCHES'} · ${r.i + 1}/${r.moves.length}</span>
+        <button class="btn sm" data-act="rt-close">✕</button></div>
+      <div class="rt-dots">${r.moves.map((_, i) => `<i class="${i < r.i ? 'on' : i === r.i ? 'cur' : ''}"></i>`).join('')}</div>
+      <div class="rt-anim" data-anim="${m.anim}" data-color="${r.color}"></div>
+      <h3 style="margin:6px 0 4px">${esc(m.nm)}</h3>
+      <p class="muted" style="margin:0 0 12px;line-height:1.5">${m.how}</p>
+      ${m.ramp ? '' : `<div class="rt-timer"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" class="bg"/><circle cx="60" cy="60" r="52" class="fg" id="rt-ring"/></svg><div class="t" id="rt-t">${m.s}</div></div>
+        <div class="muted small" id="rt-cue" style="text-align:center;min-height:18px">${m.side ? `${m.side} at ${m.s / 2} s` : ''}</div>`}
+      <button class="btn ${m.ramp ? 'primary' : ''} block" id="rt-next" data-act="rt-next" ${m.ramp ? '' : 'disabled'} style="margin-top:10px">${m.ramp ? 'Done ✓' : last ? 'Finish' : 'Next ›'}</button>
+    </div>`);
+    mountAnims(modal);
+    if (m.ramp) return;
+    const C = 2 * Math.PI * 52, ring = $('#rt-ring');
+    ring.style.strokeDasharray = C;
+    const end = Date.now() + m.s * 1000;
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+      const tEl = $('#rt-t'); if (!tEl) return rtStop();
+      tEl.textContent = left; ring.style.strokeDashoffset = C * (1 - left / m.s);
+      if (m.side && !r.half && left <= m.s / 2) { r.half = true; beep(); $('#rt-cue').innerHTML = `<b style="color:var(--yellow)">${m.side}!</b>`; }
+      if (left <= 0) {
+        rtStop(); beep();
+        const b = $('#rt-next'); b.disabled = false; b.classList.add('primary');
+        r.iv = setTimeout(() => { if (ui.rt === r && $('#rt-next')) rtNext(); }, 1500);
+      }
+    };
+    r.iv = setInterval(tick, 250); tick();
+  }
+  function rtNext() {
+    const r = ui.rt; if (!r) return;
+    rtStop(); clearTimeout(r.iv);
+    if (r.i < r.moves.length - 1) { r.i++; rtShow(); return; }
+    const before = snapshot(), d = day(r.k, true);
+    d[r.kind === 'warm' ? 'warm' : 'stretch'] = Date.now();
+    ui.rt = null; save(); closeModal(); keepAwake(false);
+    renderSheet(); render();
+    if (r.kind === 'warm') toast('🔥', 'Warmed up. Time to lift!');
+    else if (!d.proof.gym && S.settings.requireProof) { toast('📸', 'Stretched! Take your gym photo to finish.'); openProof('gym'); return; }
+    else toast('🧘', 'Stretched. Nice work');
+    celebrate(before);
+  }
+
+  // ---------- monthly report card ----------
+  const now0 = () => dateOf(todayKey());
+  const MONTH_FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const ymOf = (k) => k.slice(0, 7);
+  const ymAdd = (ym, n) => { const [y, m] = ym.split('-').map(Number), d = new Date(y, m - 1 + n, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
+  const ymName = (ym) => `${MONTH_FULL[+ym.slice(5) - 1]} ${ym.slice(0, 4)}`;
+  const GRADES = [[0.95, 'A+', '#39d98a', 'Outstanding. Basically flawless.'], [0.85, 'A', '#39d98a', 'Excellent month. Real consistency.'], [0.75, 'B+', '#4fc3ff', 'Strong month. A few gaps to close.'],
+    [0.65, 'B', '#4fc3ff', 'Good work. Push for more full days.'], [0.5, 'C', '#ffd23f', 'Halfway there. Build the habit.'], [0.3, 'D', '#ff8a3d', 'A slow month. Next one is yours.'], [-1, 'E', '#ff4d6a', 'Fresh start next month. You got this.']];
+  function monthStats(ym) {
+    const [y, m] = ym.split('-').map(Number), nd = new Date(y, m, 0).getDate(), today = todayKey(), first = firstKey();
+    const toKg = S.settings.unit === 'lb' ? 0.4536 : 1;
+    const o = { ym, days: 0, perfect: 0, workouts: 0, cal: 0, km: 0, vol: 0, glasses: 0, routines: 0, bestRun: 0 };
+    let run = 0;
+    for (let dd = 1; dd <= nd; dd++) {
+      const k = `${ym}-${pad(dd)}`;
+      if (k > today) break;
+      if (k < first) continue;
+      const st = dayStatus(k), d = S.days[k];
+      if (k < today || st.full) o.days++;
+      if (st.full) { o.perfect++; run++; o.bestRun = Math.max(o.bestRun, run); } else if (k < today) run = 0;
+      if (st.l.done && !st.l.rest) o.workouts++;
+      o.cal += st.c.cal;
+      if (!d) continue;
+      o.glasses += d.protein || 0;
+      for (const c of d.cardio || []) o.km += num(c.km);
+      for (const id in d.log) for (const x of d.log[id].sets) if (x.done) o.vol += num(x.w) * num(x.r) * toKg;
+      if (d.warm && d.stretch) o.routines++;
+    }
+    o.prs = allPRs().filter((p) => p[0].startsWith(ym));
+    o.badges = BADGES.filter((b) => (S.seenBadges[b.id] || '').startsWith(ym));
+    o.rewards = (S.rewards || []).filter((r) => (r.unlocked || '').startsWith(ym));
+    o.pct = o.days ? o.perfect / o.days : 0;
+    const g = GRADES.find((x) => o.pct >= x[0]);
+    o.grade = g[1]; o.gcol = g[2]; o.verdict = g[3];
+    o.any = o.days > 0 && (o.perfect || o.workouts || o.cal || o.glasses);
+    return o;
+  }
+  const repRows = (a) => [
+    ['🔥', 'Perfect days', a.perfect, (v) => `${v}/${a.days}`],
+    ['🏋️', 'Workouts', a.workouts],
+    ['📈', 'Best streak', a.bestRun, (v) => `${v} d`],
+    ['🏃', 'Cardio kcal', Math.round(a.cal)],
+    ['📍', 'Distance', a.km, (v) => fmtDist(v)],
+    ['⚖️', `Lifted (${S.settings.unit})`, Math.round(a.vol / (S.settings.unit === 'lb' ? 0.4536 : 1))],
+    ['🥤', 'Protein glasses', a.glasses],
+    ['🧘', 'Warm-up + stretch', a.routines]
+  ];
+  function reportModal(ym) {
+    ui.rep = ym;
+    const a = monthStats(ym), b = monthStats(ymAdd(ym, -1)), cur = ymOf(todayKey());
+    const rb = repRows(b);
+    const tiles = repRows(a).map(([ico, lbl, v, f], i) => {
+      const pv = rb[i][2], dl = v - pv, fm = f || ((x) => Math.round(x).toLocaleString());
+      return `<div class="rep-tile"><div class="l">${ico} ${lbl}</div><div class="v">${fm(v)}</div>
+        <div class="tiny ${dl > 0 ? 'up' : dl < 0 ? 'down' : 'muted'}">${b.any ? (dl > 0 ? '▲ ' : dl < 0 ? '▼ ' : '= ') + (dl ? (f && i !== 0 ? f(Math.abs(dl)) : Math.round(Math.abs(dl)).toLocaleString()) : '') : '&nbsp;'}</div></div>`;
+    }).join('');
+    showModal(`<div class="row" style="justify-content:space-between;margin-bottom:10px">
+        <button class="btn sm" data-act="rep-nav" data-v="-1">‹</button>
+        <div style="text-align:center"><div class="muted tiny bold">REPORT CARD</div><div class="bold" style="font-size:18px">${ymName(ym)}</div></div>
+        <button class="btn sm" data-act="rep-nav" data-v="1" ${ym >= cur ? 'disabled' : ''}>›</button></div>
+      ${a.any ? `<div class="rep-grade" style="--gc:${a.gcol}"><div class="g">${a.grade}</div>
+        <div class="grow"><div class="bold">${a.verdict}</div><div class="muted small">${Math.round(a.pct * 100)}% perfect days${ym === cur ? ' so far' : ''}</div></div></div>
+      <div class="rep-grid">${tiles}</div>
+      ${b.any ? `<div class="muted tiny" style="margin:6px 2px 0">▲▼ compared with ${MONTH_FULL[+ymAdd(ym, -1).slice(5) - 1]}</div>` : ''}
+      ${a.prs.length ? `<div class="h2" style="margin-top:14px">🏆 ${a.prs.length} PR${a.prs.length === 1 ? '' : 's'}</div><div class="cardio-list">${a.prs.slice(-5).reverse().map(([k, n, w, r]) => `<div class="entry"><span>${esc(n)}</span><b>${w} ${S.settings.unit} × ${r}</b></div>`).join('')}</div>` : ''}
+      ${a.badges.length || a.rewards.length ? `<div class="h2" style="margin-top:14px">🏅 Unlocked this month</div><div class="rep-badges">${a.badges.map((x) => `<span title="${esc(x.nm)}">${x.ico}</span>`).join('')}${a.rewards.map((r) => `<span title="${esc(r.nm)}">${r.ico}</span>`).join('')}</div>` : ''}
+      <button class="btn primary block" data-act="rep-share" style="margin-top:14px">↗ Share report card</button>`
+      : '<div class="empty-state"><div class="e">📅</div><div class="muted">Nothing logged this month</div></div>'}
+      <button class="btn block" data-act="close-modal" style="margin-top:8px">Close</button>`);
+  }
+  function reportCardToday() {
+    const k = todayKey(), prev = ymAdd(ymOf(k), -1);
+    if (+k.slice(8) > 7 || S.reportSeen === prev) return '';
+    const a = monthStats(prev);
+    if (!a.any) return '';
+    return `<div class="card rep-today" style="--gc:${a.gcol}"><div class="row">
+      <div class="rep-g-sm">${a.grade}</div>
+      <div class="grow"><div class="muted tiny bold">REPORT CARD</div><div class="bold">Your ${MONTH_FULL[+prev.slice(5) - 1]} report card is ready</div>
+        <div class="muted small">${a.perfect} perfect days · ${a.workouts} workouts · ${a.prs.length} PRs</div></div></div>
+      <div class="grid2" style="margin:10px 0 0"><button class="btn sm primary" data-act="report" data-ym="${prev}">Open</button><button class="btn sm" data-act="rep-seen" data-ym="${prev}">Later</button></div></div>`;
+  }
+  async function makeReportImage(ym) {
+    const a = monthStats(ym), W = 1080, H = 1350, cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    const c = cv.getContext('2d');
+    const font = (w, sz) => `${w} ${sz}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+    const g = c.createLinearGradient(0, 0, W, H);
+    g.addColorStop(0, '#16162a'); g.addColorStop(1, '#0b0b12');
+    c.fillStyle = g; c.fillRect(0, 0, W, H);
+    c.fillStyle = '#ffd23f'; c.font = font(900, 40); c.fillText('LIFTSTREAK · REPORT CARD', 70, 110);
+    c.fillStyle = '#f4f4f8'; let fs = 76; c.font = font(900, fs); while (c.measureText(ymName(ym)).width > 620 && fs > 40) c.font = font(900, fs -= 4); c.fillText(ymName(ym), 70, 205);
+    if (S.profile.name) { c.fillStyle = '#8d8da3'; c.font = font(700, 34); c.fillText(S.profile.name, 70, 255); }
+    // grade disc
+    c.fillStyle = a.gcol + '33'; c.beginPath(); c.arc(860, 190, 120, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = a.gcol; c.lineWidth = 10; c.stroke();
+    c.fillStyle = a.gcol; c.font = font(900, a.grade.length > 1 ? 104 : 120); c.textAlign = 'center'; c.fillText(a.grade, 860, 230); c.textAlign = 'left';
+    c.fillStyle = '#f4f4f8'; c.font = font(800, 40); c.fillText(a.verdict, 70, 380);
+    c.fillStyle = '#8d8da3'; c.font = font(700, 32); c.fillText(`${Math.round(a.pct * 100)}% perfect days`, 70, 430);
+    repRows(a).forEach(([ico, lbl, v, f], i) => {
+      const x = 70 + (i % 2) * 480, y = 490 + Math.floor(i / 2) * 170;
+      c.fillStyle = '#ffffff10'; roundRect(c, x, y, 460, 150, 28); c.fill();
+      c.fillStyle = '#8d8da3'; c.font = font(700, 30); c.fillText(`${ico} ${lbl}`, x + 30, y + 52);
+      c.fillStyle = '#f4f4f8'; c.font = font(900, 58); c.fillText(f ? f(v) : Math.round(v).toLocaleString(), x + 30, y + 120);
+    });
+    c.fillStyle = '#f4f4f8'; c.font = font(800, 36);
+    c.fillText(`🏆 ${a.prs.length} PR${a.prs.length === 1 ? '' : 's'}   🏅 ${a.badges.length} badge${a.badges.length === 1 ? '' : 's'}${a.badges.length ? '  ' + a.badges.slice(0, 6).map((b) => b.ico).join(' ') : ''}`, 70, 1215);
+    c.fillStyle = '#8d8da3'; c.font = font(700, 28); c.fillText('Made with LiftStreak', 70, 1285);
+    return new Promise((res) => cv.toBlob(res, 'image/png'));
+  }
+  async function shareReport(ym) {
+    const blob = await makeReportImage(ym), file = new File([blob], `liftstreak-${ym}.png`, { type: 'image/png' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], text: `My ${ymName(ym)} LiftStreak report card` }); } catch (e) { /* cancelled */ } return; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; a.click();
+    toast('💾', 'Report card saved');
+  }
+
   // ---------- moving a rest day ----------
   // Rest on a gym day swaps with this week's next planned rest day, which takes the skipped workout.
   // Rest days per week never go up, so Rest can't be used as a free pass.
@@ -1740,6 +1990,8 @@ Judge only what is visible; never invent details. In "reason", speak to the user
       ${(() => { const c = coinState(bs); return `<div class="card row coin-card"><div class="coin-big">🪙</div>
         <div class="grow"><div class="bold" style="font-size:18px">${c.bal} coins</div><div class="muted tiny" style="line-height:1.4">${COIN_TEXT}</div></div>
         <button class="btn sm primary" data-act="shop">🛍️ Shop</button></div>`; })()}
+      ${(() => { const r = monthStats(ymOf(todayKey())); return `<div class="card row tap rep-row" data-act="report" style="--gc:${r.gcol}"><div class="rep-g-sm">${r.any ? r.grade : '–'}</div>
+        <div class="grow"><div class="bold">📅 Monthly report card</div><div class="muted small">${MONTH_FULL[now0().getMonth()]} so far: ${r.perfect} perfect days · ${r.workouts} workouts · ${r.prs.length} PRs</div></div><span class="muted" style="font-size:22px">›</span></div>`; })()}
       ${rewardsSection(bs)}
       <div class="streak-grid" style="margin-top:12px">
         <div class="streak main ${tr.i ? 'tiered' : ''}" style="--tc:${tr.col}"><div class="lbl">${flame(s.perfect.cur)} Perfect-day streak</div>
@@ -2171,6 +2423,8 @@ Judge only what is visible; never invent details. In "reason", speak to the user
         ${S.settings.requireProof ? `<div class="row" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line)"><div class="grow"><div class="bold">Cardio photo</div><div class="muted small">Treadmill screen, watch summary or you on your walk</div></div>
           <button class="check ${S.settings.cardioProof ? 'on' : ''}" data-act="toggle-cproof">${CHECK_SVG}</button></div>` : ''}
       </div>
+      <div class="card"><div class="row"><div class="grow"><div class="bold">Warm-up and stretches</div><div class="muted small">A ~3 min warm-up before lifting and ~2 min of stretches after, picked for the muscles you train. Lifting only counts with both.</div></div>
+        <button class="check ${S.settings.warmup !== false ? 'on' : ''}" data-act="toggle-warm">${CHECK_SVG}</button></div></div>
       <div class="h2">🤖 AI proof check (optional)</div>
       <div class="card">
         <div class="muted small" style="margin-bottom:10px;line-height:1.5">With your own Anthropic API key, Claude checks the proof photos for excused days before accepting them. Without a key, excuses use the honour system. The key stays on this phone and is not included in backups; each check costs a few cents on your Anthropic account.</div>
@@ -2343,6 +2597,7 @@ Judge only what is visible; never invent details. In "reason", speak to the user
       }
       case 'tick-set': case 'tick-ex': {
         ev.stopPropagation();
+        if (warmNeeded(k) && !(S.days[k] && S.days[k].warm)) { toast('🔥', 'Warm up first. It takes about 3 minutes'); break; }
         const w = S.workouts[plannedWo(k)], e = w.exercises.find((x) => x.id === t.dataset.ex), d = day(k, true);
         const log = d.log[e.id], wasDone = exDone(d, e);
         if (a === 'tick-set') {
@@ -2372,6 +2627,8 @@ Judge only what is visible; never invent details. In "reason", speak to the user
       }
       case 'finish': {
         const l = liftProgress(k);
+        if (l.need && !l.warm) { openRoutine('warm'); break; }
+        if (l.need && l.finished && !l.str) { openRoutine('stretch'); break; }
         if (!l.finished) { toast('🏋️', `Tick every exercise first (${l.n}/${l.total} done)`); break; }
         if (S.settings.requireProof) openProof('gym');
         break;
@@ -2476,6 +2733,24 @@ Judge only what is visible; never invent details. In "reason", speak to the user
         save(); refreshEx(e.id); break;
       }
       case 'exc-new': excuseModal(ui.date); break;
+      case 'routine': {
+        const l = liftProgress(k), kind = t.dataset.kind;
+        if ((kind === 'warm' ? l.warm : l.str)) { toast('✅', kind === 'warm' ? 'Warm-up already done' : 'Stretches already done'); break; }
+        if (kind === 'stretch' && !l.finished) { toast('🧘', `Stretches unlock when every exercise is ticked (${l.n}/${l.total})`); break; }
+        openRoutine(kind); break;
+      }
+      case 'rt-next': rtNext(); break;
+      case 'rt-close': rtStop(); ui.rt = null; closeModal(); keepAwake(false); break;
+      case 'toggle-warm': {
+        if (S.settings.warmup !== false && !confirm('Turn off the required warm-up and stretches? Lifting will count without them.')) break;
+        S.settings.warmup = S.settings.warmup === false;
+        if (S.settings.warmup) S.settings.warmFrom = todayKey(); // never break past days
+        save(); render(); celebrate(before); break;
+      }
+      case 'report': reportModal(t.dataset.ym || ymOf(todayKey())); if (t.dataset.ym) { S.reportSeen = t.dataset.ym; save(); render(); } break;
+      case 'rep-nav': reportModal(ymAdd(ui.rep, +t.dataset.v)); break;
+      case 'rep-share': shareReport(ui.rep); break;
+      case 'rep-seen': S.reportSeen = t.dataset.ym; save(); render(); break;
       case 'shop': shopModal(); break;
       case 'shop-buy': if (shopBuy(t.dataset.id)) { render(); shopModal(); setTimeout(() => celebrate(before), 2300); } break;
       case 'shop-use': shopUse(t.dataset.id); render(); shopModal(); break;

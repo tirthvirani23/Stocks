@@ -258,6 +258,102 @@
       props: [{ t: 'db', at: 'ha' }]
     }
   });
+
+  // ---- warm-ups and stretches ----
+  Object.assign(P, {
+    jacks: {
+      label: 'Jumping jacks', view: 'front', period: 1000, linear: true,
+      a: front({ lel: [47, 42], lha: [45, 57], rel: [73, 42], rha: [75, 57] }),
+      b: front({ head: [60, 12], lsh: [51, 23], rsh: [69, 23], lhip: [54, 53], rhip: [66, 53], lel: [42, 11], lha: [50, 0], rel: [78, 11], rha: [70, 0], lkn: [45, 74], lft: [37, 95], rkn: [75, 74], rft: [83, 95] })
+    },
+    armcircle: {
+      label: 'Arm circles', view: 'side', period: 2200,
+      frames: [
+        Object.assign({ head: [56, 18], sh: [56, 30], el: [56.0, 44.0], ha: [56.0, 58.0] }, standLegs),
+        Object.assign({ head: [56, 18], sh: [56, 30], el: [65.9, 39.9], ha: [75.8, 49.8] }, standLegs),
+        Object.assign({ head: [56, 18], sh: [56, 30], el: [70.0, 30.0], ha: [84.0, 30.0] }, standLegs),
+        Object.assign({ head: [56, 18], sh: [56, 30], el: [65.9, 20.1], ha: [75.8, 10.2] }, standLegs),
+        Object.assign({ head: [56, 18], sh: [56, 30], el: [56.0, 16.0], ha: [56.0, 2.0] }, standLegs),
+        Object.assign({ head: [56, 18], sh: [56, 30], el: [46.1, 20.1], ha: [36.2, 10.2] }, standLegs),
+        Object.assign({ head: [56, 18], sh: [56, 30], el: [42.0, 30.0], ha: [28.0, 30.0] }, standLegs),
+        Object.assign({ head: [56, 18], sh: [56, 30], el: [46.1, 39.9], ha: [36.2, 49.8] }, standLegs)
+      ]
+    },
+    chestopen: {
+      label: 'Chest openers', view: 'front', period: 1700, linear: true,
+      a: front({ lel: [56, 38], lha: [72, 33], rel: [64, 40], rha: [48, 35] }),
+      b: front({ lel: [38, 30], lha: [23, 27], rel: [82, 30], rha: [97, 27] })
+    },
+    pullapart: {
+      label: 'Pull-aparts', view: 'front', period: 1800,
+      a: front({ lel: [52, 36], lha: [57, 31], rel: [68, 36], rha: [63, 31] }),
+      b: front({ lel: [37, 27], lha: [21, 27], rel: [83, 27], rha: [99, 27] })
+    },
+    catcow: {
+      label: 'Cat-cow', view: 'side', period: 3400,
+      a: { head: [25, 72], sh: [33, 60], hip: [70, 61], kn: [70, 96], ft: [92, 96], el: [33, 78], ha: [33, 96] },
+      b: { head: [20, 50], sh: [32, 66], hip: [70, 64], kn: [70, 96], ft: [92, 96], el: [32, 81], ha: [33, 96] }
+    },
+    bwsquat: {
+      label: 'Bodyweight squat', view: 'side',
+      a: { head: [56, 16], sh: [56, 26], hip: [56, 56], kn: [57, 76], ft: [56, 96], el: [70, 27], ha: [84, 27] },
+      b: { head: [61, 39], sh: [57, 48], hip: [40, 73], kn: [63, 76], ft: [56, 96], el: [71, 47], ha: [85, 46] }
+    },
+    legswing: {
+      label: 'Leg swings', view: 'side2', period: 1500, linear: true,
+      statics: '<rect x="26" y="14" width="5" height="83" rx="2" class="eq"/>',
+      a: { head: [48, 16], sh: [48, 26], hip: [48, 56], kn2: [48, 76], ft2: [48, 96], el2: [40, 34], ha2: [31, 38], el: [52, 41], ha: [55, 55], kn: [66, 70], ft: [82, 80] },
+      b: { head: [48, 16], sh: [48, 26], hip: [48, 56], kn2: [48, 76], ft2: [48, 96], el2: [40, 34], ha2: [31, 38], el: [52, 41], ha: [55, 55], kn: [38, 74], ft: [28, 90] }
+    },
+    twist: {
+      label: 'Torso twists', view: 'front', period: 1700, linear: true,
+      a: front({ head: [58, 15], lel: [41, 30], lha: [27, 30], rel: [57, 34], rha: [45, 31] }),
+      b: front({ head: [62, 15], lel: [63, 34], lha: [75, 31], rel: [79, 30], rha: [93, 30] })
+    },
+    doorway: {
+      label: 'Doorway chest stretch', view: 'side', period: 4200, linear: true,
+      statics: '<rect x="28" y="6" width="5" height="91" rx="2" class="eq"/>',
+      a: { head: [58, 16], sh: [56, 26], hip: [56, 56], kn: [58, 76], ft: [58, 96], el: [44, 26], ha: [34, 16] },
+      b: { head: [62, 17], sh: [59, 27], hip: [57, 56], kn: [58, 76], ft: [58, 96], el: [46, 26], ha: [34, 16] }
+    },
+    crossbody: {
+      label: 'Cross-body shoulder stretch', view: 'front', period: 4200, linear: true,
+      a: front({ rel: [60, 31], rha: [44, 30], lel: [46, 42], lha: [57, 33] }),
+      b: front({ rel: [58, 31], rha: [41, 30], lel: [45, 41], lha: [55, 32] })
+    },
+    triceps: {
+      label: 'Overhead triceps stretch', view: 'front', period: 4200, linear: true,
+      a: front({ rel: [71, 7], rha: [61, 22], lel: [47, 12], lha: [66, 6] }),
+      b: front({ rel: [69, 5], rha: [60, 24], lel: [46, 10], lha: [64, 4] })
+    },
+    childpose: {
+      label: "Child's pose", view: 'side', period: 4200, linear: true,
+      a: { head: [38, 86], sh: [48, 82], hip: [80, 82], kn: [60, 96], ft: [88, 96], el: [33, 90], ha: [16, 95] },
+      b: { head: [36, 89], sh: [46, 85], hip: [83, 86], kn: [60, 96], ft: [88, 96], el: [31, 92], ha: [14, 95] }
+    },
+    quad: {
+      label: 'Standing quad stretch', view: 'side2', period: 4200, linear: true,
+      statics: '<rect x="86" y="14" width="5" height="83" rx="2" class="eq"/>',
+      a: { head: [58, 16], sh: [58, 26], hip: [57, 56], kn2: [57, 76], ft2: [57, 96], el2: [70, 33], ha2: [85, 36], kn: [56, 77], ft: [42, 63], el: [48, 45], ha: [43, 60] },
+      b: { head: [58, 16], sh: [58, 26], hip: [57, 56], kn2: [57, 76], ft2: [57, 96], el2: [70, 33], ha2: [85, 36], kn: [55, 78], ft: [40, 60], el: [47, 44], ha: [41, 57] }
+    },
+    hamstring: {
+      label: 'Seated hamstring stretch', view: 'side', period: 4200, linear: true,
+      a: { head: [50, 58], sh: [47, 67], hip: [40, 92], kn: [62, 92], ft: [84, 92], el: [60, 76], ha: [72, 83] },
+      b: { head: [66, 69], sh: [58, 74], hip: [40, 92], kn: [62, 92], ft: [84, 92], el: [70, 81], ha: [82, 87] }
+    },
+    cobra: {
+      label: 'Cobra', view: 'side', period: 4200, linear: true,
+      a: { head: [28, 82], sh: [37, 86], hip: [62, 92], kn: [80, 94], ft: [98, 95], el: [44, 91], ha: [36, 96] },
+      b: { head: [27, 60], sh: [35, 69], hip: [62, 92], kn: [80, 94], ft: [98, 95], el: [36, 83], ha: [34, 96] }
+    },
+    calfwall: {
+      label: 'Calf stretch', view: 'side2', period: 4200, linear: true,
+      statics: '<rect x="12" y="6" width="5" height="91" rx="2" class="eq"/>',
+      a: { head: [34, 26], sh: [42, 35], hip: [60, 58], kn2: [46, 74], ft2: [42, 96], el2: [30, 37], ha2: [18, 34], kn: [72, 77], ft: [84, 96], el: [29, 38], ha: [18, 36] },
+      b: { head: [31, 28], sh: [39, 37], hip: [57, 60], kn2: [44, 75], ft2: [42, 96], el2: [28, 38], ha2: [18, 34], kn: [70, 78], ft: [84, 96], el: [27, 39], ha: [18, 36] }
+    }
+  });
   // generic fallback: standing press-ish motion
   P.generic = P.curl;
 
@@ -358,8 +454,13 @@
       paused: false,
       draw(t) {
         const pos = {};
-        for (const k in p.a) {
-          const a = p.a[k], b = p.b[k] || a;
+        let pa = p.a, pb = p.b;
+        if (p.frames) { // cyclic keyframes (e.g. arm circles): t runs 0..1 around the loop
+          const n = p.frames.length, s0 = (((t % 1) + 1) % 1) * n, i = Math.floor(s0);
+          pa = p.frames[i]; pb = p.frames[(i + 1) % n]; t = s0 - i;
+        }
+        for (const k in pa) {
+          const a = pa[k], b = pb[k] || a;
           pos[k] = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
         }
         bones.forEach(([s, e], i) => {
@@ -418,6 +519,7 @@
       if (inst.paused) continue;
       const ph = ((now + inst.offset) % inst.period) / inst.period; // 0..1
       // go out (0->1) then back (1->0) with a little hold at each end
+      if (inst.p.frames) { inst.draw(ph); continue; }
       let x = ph < 0.5 ? ph * 2 : 2 - ph * 2;
       if (!inst.p.linear) { x = Math.min(1, Math.max(0, (x - 0.08) / 0.84)); x = ease(x); }
       else x = (1 - Math.cos(x * Math.PI)) / 2;

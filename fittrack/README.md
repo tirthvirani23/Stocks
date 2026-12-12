@@ -13,6 +13,10 @@ Every **perfect week** (all 7 days complete) banks one extra rest day, up to 3. 
 
 **Punishment days:** if a missed day would still break the streak, the next day becomes a ⚔️ punishment day: your workout with 1.5× the sets (3 sets → 5), **30 min** of cardio plus the usual 200 kcal, and your protein. Complete it and the missed day is forgiven (🩹), so the streak continues. Miss it and the streak resets. On a rest day, the punishment is cardio and protein only. You can change the minutes and the set multiplier in *Plan*.
 
+**Warm-up and stretches:** every workout starts with a guided ~3 min warm-up (animated moves with timers, picked for the muscles you train, ending with 2 ramp-up sets) and ends with ~2 min of stretches. Sets can't be ticked before the warm-up, and lifting only counts once the stretches are done too. Switch it off under *More*.
+
+**Monthly report card:** a grade (A+ to E), stats against last month, PRs and badges for any month, with a shareable image. *Streaks → Monthly report card*, or the card on Today in the first week of a new month.
+
 **Moving a rest day:** skipping the gym? Tap *Rest* on that day and this week's next rest day becomes a gym day with the skipped workout. Rest can't add extra rest days, and tapping the workout again undoes the swap.
 
 **Rest days per week:** in *Plan*, pick 1 (the weekly schedule, Sunday off) or 2. With 2 you choose the second rest day, and training days rotate A → B → C so no workout is skipped. It only changes today onwards.
