@@ -1,561 +1,727 @@
-/* Exercise animations: a small pose engine.
-   Each pattern has two poses (A and B) made of named points in a 120x100 box.
-   The figure moves back and forth between them. Props (benches, cables,
-   plates, dumbbells) are drawn around the figure. */
+/* Exercise animations: a small 3D engine drawn with SVG.
+   Each pattern is a list of key poses built from joint angles (so limbs keep
+   their length), plus 3D gym equipment and props (barbells, dumbbells, cables).
+   The camera can be turned to any angle; the big view lets you drag to rotate. */
 (function () {
-  const SIDE_BONES = [['sh', 'hip'], ['sh', 'el'], ['el', 'ha'], ['hip', 'kn'], ['kn', 'ft']];
-  const SIDE_BONES_2LEG = [['sh', 'hip'], ['hip', 'kn2'], ['kn2', 'ft2'], ['sh', 'el2'], ['el2', 'ha2'],
-    ['sh', 'el'], ['el', 'ha'], ['hip', 'kn'], ['kn', 'ft']];
-  const FRONT_BONES = [['lsh', 'rsh'], ['lsh', 'lhip'], ['rsh', 'rhip'], ['lhip', 'rhip'],
-    ['lsh', 'lel'], ['lel', 'lha'], ['rsh', 'rel'], ['rel', 'rha'],
-    ['lhip', 'lkn'], ['lkn', 'lft'], ['rhip', 'rkn'], ['rkn', 'rft']];
+  const NS = 'http://www.w3.org/2000/svg';
+  const D2R = Math.PI / 180;
+  const FLOOR = 97.6;
+  // body lengths (1 unit ~ 2 cm, figure ~ 175 cm tall)
+  const LEN = { tr: 29, nk: 10, th: 20, sn: 20, ua: 15.5, fa: 14.5, hand: 2.4, foot: 6.8 };
+  const P = {}; // patterns, filled in by anim-poses below
 
-  const standLegs = { hip: [56, 60], kn: [57, 78], ft: [56, 96] };
-  const front = (o) => Object.assign({
-    head: [60, 15], lsh: [51, 26], rsh: [69, 26], lhip: [54, 56], rhip: [66, 56],
-    lkn: [53, 76], rkn: [67, 76], lft: [52, 96], rft: [68, 96]
-  }, o);
-  const frontSeated = (o) => Object.assign(front({}), {
-    head: [60, 25], lsh: [51, 36], rsh: [69, 36], lhip: [54, 64], rhip: [66, 64],
-    lkn: [46, 76], rkn: [74, 76], lft: [46, 96], rft: [74, 96]
-  }, o);
-
-  const P = {
-    bench: {
-      label: 'Flat press', view: 'side',
-      statics: '<rect x="24" y="61" width="58" height="5" rx="2" class="eq"/><line x1="30" y1="66" x2="30" y2="97" class="eq-l"/><line x1="76" y1="66" x2="76" y2="97" class="eq-l"/>',
-      a: { head: [29, 55], sh: [37, 57], hip: [67, 57], kn: [83, 55], ft: [88, 96], el: [45, 67], ha: [41, 49] },
-      b: { head: [29, 55], sh: [37, 57], hip: [67, 57], kn: [83, 55], ft: [88, 96], el: [38, 41], ha: [38, 25] },
-      props: [{ t: 'plate', at: 'ha' }]
-    },
-    incline: {
-      label: 'Incline press', view: 'side',
-      statics: '<line x1="40" y1="34" x2="70" y2="66" class="eq-w"/><line x1="66" y1="66" x2="66" y2="97" class="eq-l"/><line x1="56" y1="56" x2="50" y2="97" class="eq-l"/>',
-      a: { head: [41, 26], sh: [46, 34], hip: [66, 60], kn: [83, 60], ft: [86, 96], el: [44, 51], ha: [50, 37] },
-      b: { head: [41, 26], sh: [46, 34], hip: [66, 60], kn: [83, 60], ft: [86, 96], el: [52, 19], ha: [56, 4] },
-      props: [{ t: 'db', at: 'ha' }]
-    },
-    machinepress: {
-      label: 'Machine press', view: 'side',
-      statics: '<line x1="38" y1="22" x2="44" y2="68" class="eq-w"/><rect x="40" y="66" width="26" height="5" rx="2" class="eq"/><line x1="53" y1="71" x2="53" y2="97" class="eq-l"/><line x1="96" y1="20" x2="96" y2="97" class="eq-l"/>',
-      a: { head: [45, 28], sh: [46, 37], hip: [50, 65], kn: [70, 66], ft: [72, 96], el: [44, 52], ha: [58, 46] },
-      b: { head: [45, 28], sh: [46, 37], hip: [50, 65], kn: [70, 66], ft: [72, 96], el: [62, 42], ha: [78, 42] },
-      props: [{ t: 'handle', at: 'ha' }, { t: 'cable', from: [96, 42], to: 'ha', dashed: true }]
-    },
-    row: {
-      label: 'Seated row', view: 'side',
-      statics: '<rect x="28" y="68" width="30" height="5" rx="2" class="eq"/><line x1="43" y1="73" x2="43" y2="97" class="eq-l"/><line x1="84" y1="60" x2="84" y2="97" class="eq-l"/><circle cx="100" cy="66" r="3" class="eq"/>',
-      a: { head: [50, 29], sh: [48, 38], hip: [40, 67], kn: [62, 56], ft: [82, 68], el: [62, 47], ha: [77, 50] },
-      b: { head: [44, 29], sh: [42, 38], hip: [40, 67], kn: [62, 56], ft: [82, 68], el: [30, 50], ha: [45, 55] },
-      props: [{ t: 'cable', from: [100, 66], to: 'ha' }, { t: 'handle', at: 'ha' }]
-    },
-    pulldown: {
-      label: 'Pulldown', view: 'side',
-      statics: '<rect x="40" y="68" width="30" height="5" rx="2" class="eq"/><line x1="55" y1="73" x2="55" y2="97" class="eq-l"/><rect x="64" y="58" width="16" height="4" rx="2" class="eq"/><circle cx="66" cy="3" r="3" class="eq"/>',
-      a: { head: [55, 31], sh: [55, 40], hip: [55, 67], kn: [72, 66], ft: [74, 96], el: [64, 26], ha: [66, 10] },
-      b: { head: [54, 31], sh: [54, 40], hip: [55, 67], kn: [72, 66], ft: [74, 96], el: [44, 52], ha: [55, 38] },
-      props: [{ t: 'cable', from: [66, 3], to: 'ha' }, { t: 'bar', at: 'ha' }]
-    },
-    csrow: {
-      label: 'Supported row', view: 'side',
-      statics: '<line x1="46" y1="60" x2="84" y2="40" class="eq-w"/><line x1="62" y1="54" x2="62" y2="97" class="eq-l"/>',
-      a: { head: [80, 30], sh: [72, 38], hip: [44, 58], kn: [42, 78], ft: [38, 96], el: [74, 54], ha: [75, 70] },
-      b: { head: [80, 30], sh: [72, 38], hip: [44, 58], kn: [42, 78], ft: [38, 96], el: [57, 37], ha: [60, 52] },
-      props: [{ t: 'db', at: 'ha' }]
-    },
-    tbar: {
-      label: 'T-bar row', view: 'side',
-      statics: '<line x1="4" y1="96" x2="20" y2="96" class="eq-w"/>',
-      a: { head: [82, 36], sh: [74, 42], hip: [46, 56], kn: [52, 76], ft: [46, 96], el: [75, 58], ha: [76, 74] },
-      b: { head: [82, 34], sh: [74, 40], hip: [46, 56], kn: [52, 76], ft: [46, 96], el: [59, 42], ha: [64, 56] },
-      props: [{ t: 'cable', from: [10, 96], to: 'ha', solid: true }, { t: 'plate', at: 'ha' }]
-    },
-    straightarm: {
-      label: 'Straight-arm pulldown', view: 'side',
-      statics: '<circle cx="98" cy="4" r="3" class="eq"/>',
-      a: { head: [62, 26], sh: [58, 34], hip: [52, 60], kn: [55, 78], ft: [52, 96], el: [70, 23], ha: [82, 13] },
-      b: { head: [62, 26], sh: [58, 34], hip: [52, 60], kn: [55, 78], ft: [52, 96], el: [61, 50], ha: [63, 66] },
-      props: [{ t: 'cable', from: [98, 4], to: 'ha' }, { t: 'bar', at: 'ha' }]
-    },
-    curl: {
-      label: 'Curl', view: 'side',
-      a: Object.assign({ head: [56, 18], sh: [56, 28], el: [57, 44], ha: [59, 60] }, standLegs),
-      b: Object.assign({ head: [56, 18], sh: [56, 28], el: [57, 44], ha: [69, 33] }, standLegs),
-      props: [{ t: 'db', at: 'ha' }]
-    },
-    pushdown: {
-      label: 'Pushdown', view: 'side',
-      statics: '<circle cx="80" cy="4" r="3" class="eq"/>',
-      a: Object.assign({ head: [58, 19], sh: [57, 28], el: [58, 44], ha: [70, 34] }, standLegs),
-      b: Object.assign({ head: [58, 19], sh: [57, 28], el: [58, 44], ha: [62, 60] }, standLegs),
-      props: [{ t: 'cable', from: [80, 4], to: 'ha' }, { t: 'rope', at: 'ha' }]
-    },
-    ohext: {
-      label: 'Overhead extension', view: 'side',
-      statics: '<circle cx="18" cy="90" r="3" class="eq"/>',
-      a: { head: [60, 26], sh: [58, 36], hip: [54, 64], kn: [58, 80], ft: [56, 96], el: [61, 20], ha: [49, 30] },
-      b: { head: [60, 26], sh: [58, 36], hip: [54, 64], kn: [58, 80], ft: [56, 96], el: [61, 20], ha: [64, 4] },
-      props: [{ t: 'cable', from: [18, 90], to: 'ha' }, { t: 'rope', at: 'ha' }]
-    },
-    lateral: {
-      label: 'Lateral raise', view: 'front',
-      a: front({ lel: [46, 42], lha: [44, 57], rel: [74, 42], rha: [76, 57] }),
-      b: front({ lel: [37, 28], lha: [23, 30], rel: [83, 28], rha: [97, 30] }),
-      props: [{ t: 'db', at: 'lha' }, { t: 'db', at: 'rha' }]
-    },
-    pecdeck: {
-      label: 'Pec deck', view: 'front', seated: true,
-      statics: '<rect x="48" y="66" width="24" height="5" rx="2" class="eq"/><line x1="60" y1="71" x2="60" y2="97" class="eq-l"/>',
-      a: frontSeated({ lel: [35, 38], lha: [34, 22], rel: [85, 38], rha: [86, 22] }),
-      b: frontSeated({ lel: [52, 46], lha: [57, 31], rel: [68, 46], rha: [63, 31] }),
-      props: [{ t: 'pad', at: 'lel', to: 'lha' }, { t: 'pad', at: 'rel', to: 'rha' }]
-    },
-    cablefly: {
-      label: 'Cable fly', view: 'front',
-      statics: '<circle cx="6" cy="8" r="3" class="eq"/><circle cx="114" cy="8" r="3" class="eq"/>',
-      a: front({ lel: [37, 27], lha: [21, 24], rel: [83, 27], rha: [99, 24] }),
-      b: front({ lel: [47, 38], lha: [58, 47], rel: [73, 38], rha: [62, 47] }),
-      props: [{ t: 'cable', from: [6, 8], to: 'lha' }, { t: 'cable', from: [114, 8], to: 'rha' }, { t: 'handle', at: 'lha' }, { t: 'handle', at: 'rha' }]
-    },
-    reversefly: {
-      label: 'Reverse fly', view: 'front', seated: true,
-      statics: '<rect x="48" y="66" width="24" height="5" rx="2" class="eq"/><line x1="60" y1="71" x2="60" y2="97" class="eq-l"/>',
-      a: frontSeated({ lel: [50, 42], lha: [57, 46], rel: [70, 42], rha: [63, 46] }),
-      b: frontSeated({ lel: [36, 37], lha: [20, 38], rel: [84, 37], rha: [100, 38] }),
-      props: [{ t: 'handle', at: 'lha' }, { t: 'handle', at: 'rha' }]
-    },
-    walk: {
-      label: 'Walk / jog', view: 'side2', period: 1100, linear: true,
-      a: { head: [60, 16], sh: [59, 26], hip: [58, 56], kn: [68, 74], ft: [72, 94], kn2: [52, 76], ft2: [42, 90], el: [52, 40], ha: [58, 52], el2: [66, 40], ha2: [74, 34] },
-      b: { head: [60, 16], sh: [59, 26], hip: [58, 56], kn: [52, 76], ft: [42, 90], kn2: [68, 74], ft2: [72, 94], el: [66, 40], ha: [74, 34], el2: [52, 40], ha2: [58, 52] },
-      props: []
+  // ---------- small vector maths ----------
+  const V = {
+    add: (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k],
+    sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]],
+    mul: (a, k) => [a[0] * k, a[1] * k, a[2] * k],
+    dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
+    cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
+    len: (a) => Math.hypot(a[0], a[1], a[2]),
+    norm: (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; },
+    mid: (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2],
+    // rotate v around unit axis k by angle t (Rodrigues)
+    rot: (v, k, t) => {
+      if (!t) return v;
+      const c = Math.cos(t), s = Math.sin(t), d = V.dot(k, v), x = V.cross(k, v);
+      return [v[0] * c + x[0] * s + k[0] * d * (1 - c), v[1] * c + x[1] * s + k[1] * d * (1 - c), v[2] * c + x[2] * s + k[2] * d * (1 - c)];
     }
   };
+  // direction from angles: a = angle in the side (sagittal) plane, 0 = forward, 90 = up;
+  // b = how far it swings out to the side (0 = in plane, 90 = straight out)
+  function dir(a, side) {
+    let s = a, b = 0;
+    if (Array.isArray(a)) { s = a[0]; b = a[1] || 0; }
+    const cb = Math.cos(b * D2R);
+    return [cb * Math.cos(s * D2R), -cb * Math.sin(s * D2R), Math.sin(b * D2R) * side];
+  }
+  // native pattern coordinates (x 0..120, y down, z out of the screen) -> world
+  const W3 = (p) => [p[0] - 60, p[1], p[2] || 0];
 
-  // ---- legs, glutes, full body, core ----
-  const L = (o) => o; // readability
-  Object.assign(P, {
-    squat: {
-      label: 'Squat', view: 'side', propsBehind: true,
-      a: { head: [58, 16], sh: [58, 26], hip: [56, 56], kn: [57, 76], ft: [56, 96], el: [48, 34], ha: [55, 24] },
-      b: { head: [61, 39], sh: [57, 47], hip: [40, 73], kn: [63, 76], ft: [56, 96], el: [47, 55], ha: [54, 45] },
-      props: [{ t: 'plate', at: 'ha' }]
-    },
-    deadlift: {
-      label: 'Deadlift', view: 'side',
-      a: { head: [58, 16], sh: [57, 26], hip: [54, 56], kn: [56, 76], ft: [55, 96], el: [58, 42], ha: [59, 58] },
-      b: { head: [77, 41], sh: [70, 48], hip: [45, 66], kn: [61, 75], ft: [55, 96], el: [70, 64], ha: [70, 80] },
-      props: [{ t: 'plate', at: 'ha' }]
-    },
-    rdl: {
-      label: 'Hip hinge', view: 'side',
-      a: { head: [58, 16], sh: [57, 26], hip: [54, 56], kn: [56, 76], ft: [55, 96], el: [58, 42], ha: [59, 58] },
-      b: { head: [80, 37], sh: [72, 43], hip: [45, 58], kn: [51, 77], ft: [52, 96], el: [72, 59], ha: [72, 75] },
-      props: [{ t: 'plate', at: 'ha' }]
-    },
-    lunge: {
-      label: 'Lunge / split squat', view: 'side2',
-      a: { head: [58, 16], sh: [58, 26], hip: [58, 56], kn: [67, 74], ft: [71, 95], kn2: [52, 75], ft2: [42, 93], el: [58, 42], ha: [59, 58], el2: [57, 42], ha2: [57, 58] },
-      b: { head: [58, 28], sh: [58, 38], hip: [58, 68], kn: [75, 70], ft: [74, 95], kn2: [54, 86], ft2: [37, 92], el: [58, 54], ha: [59, 70], el2: [57, 54], ha2: [57, 70] },
-      props: [{ t: 'db', at: 'ha' }]
-    },
-    ohpress: {
-      label: 'Overhead press', view: 'side',
-      a: { head: [58, 30], sh: [58, 40], hip: [56, 68], kn: [57, 82], ft: [56, 96], el: [66, 52], ha: [63, 37] },
-      b: { head: [58, 30], sh: [58, 40], hip: [56, 68], kn: [57, 82], ft: [56, 96], el: [60, 24], ha: [60, 8] },
-      props: [{ t: 'plate', at: 'ha' }]
-    },
-    legpress: {
-      label: 'Leg press', view: 'side',
-      statics: '<line x1="12" y1="46" x2="40" y2="76" class="eq-w"/><line x1="40" y1="76" x2="40" y2="97" class="eq-l"/>',
-      a: { head: [20, 46], sh: [26, 54], hip: [42, 72], kn: [47, 54], ft: [63, 47], el: [32, 66], ha: [42, 76] },
-      b: { head: [20, 46], sh: [26, 54], hip: [42, 72], kn: [58, 62], ft: [74, 53], el: [32, 66], ha: [42, 76] },
-      props: [{ t: 'plat', at: 'ft' }]
-    },
-    legext: {
-      label: 'Leg extension', view: 'side',
-      statics: '<line x1="40" y1="28" x2="44" y2="66" class="eq-w"/><rect x="42" y="64" width="24" height="5" rx="2" class="eq"/><line x1="52" y1="69" x2="52" y2="97" class="eq-l"/>',
-      a: { head: [48, 27], sh: [48, 36], hip: [48, 63], kn: [66, 63], ft: [64, 81], el: [50, 50], ha: [58, 62] },
-      b: { head: [48, 27], sh: [48, 36], hip: [48, 63], kn: [66, 63], ft: [83, 57], el: [50, 50], ha: [58, 62] },
-      props: [{ t: 'handle', at: 'ft' }]
-    },
-    legcurl: {
-      label: 'Leg curl', view: 'side',
-      statics: '<rect x="14" y="60" width="66" height="5" rx="2" class="eq"/><line x1="24" y1="65" x2="24" y2="97" class="eq-l"/><line x1="70" y1="65" x2="70" y2="97" class="eq-l"/>',
-      a: { head: [20, 50], sh: [28, 56], hip: [58, 56], kn: [76, 56], ft: [94, 56], el: [26, 66], ha: [18, 64] },
-      b: { head: [20, 50], sh: [28, 56], hip: [58, 56], kn: [76, 56], ft: [80, 38], el: [26, 66], ha: [18, 64] },
-      props: [{ t: 'handle', at: 'ft' }]
-    },
-    calf: {
-      label: 'Calf raise', view: 'side',
-      statics: '<rect x="44" y="93" width="22" height="4" rx="1" class="eq"/>',
-      a: { head: [58, 18], sh: [58, 28], hip: [56, 58], kn: [57, 76], ft: [55, 93], el: [58, 44], ha: [59, 60] },
-      b: { head: [59, 11], sh: [59, 21], hip: [57, 51], kn: [58, 69], ft: [57, 88], el: [59, 37], ha: [60, 53] },
-      props: [{ t: 'db', at: 'ha' }]
-    },
-    hipthrust: {
-      label: 'Hip thrust', view: 'side',
-      statics: '<rect x="8" y="62" width="26" height="35" rx="3" class="eq"/>',
-      a: { head: [22, 54], sh: [30, 62], hip: [50, 80], kn: [70, 72], ft: [77, 96], el: [38, 74], ha: [50, 76] },
-      b: { head: [22, 54], sh: [30, 62], hip: [58, 60], kn: [76, 66], ft: [77, 96], el: [44, 64], ha: [58, 56] },
-      props: [{ t: 'plate', at: 'ha' }]
-    },
-    pullup: {
-      label: 'Pull-up', view: 'side',
-      statics: '<line x1="30" y1="6" x2="90" y2="6" class="eq-w"/>',
-      a: { head: [64, 30], sh: [58, 38], hip: [58, 66], kn: [60, 82], ft: [55, 95], el: [57, 22], ha: [56, 7] },
-      b: { head: [64, 12], sh: [58, 20], hip: [58, 48], kn: [60, 64], ft: [55, 77], el: [44, 13], ha: [56, 7] },
-      props: []
-    },
-    dip: {
-      label: 'Dip', view: 'side',
-      statics: '<line x1="40" y1="55" x2="84" y2="55" class="eq-w"/><line x1="78" y1="55" x2="78" y2="97" class="eq-l"/>',
-      a: { head: [62, 12], sh: [60, 21], hip: [58, 50], kn: [61, 66], ft: [50, 77], el: [60, 37], ha: [60, 53] },
-      b: { head: [64, 26], sh: [62, 35], hip: [58, 64], kn: [61, 80], ft: [50, 90], el: [46, 42], ha: [60, 53] },
-      props: []
-    },
-    pushup: {
-      label: 'Push-up', view: 'side',
-      a: { head: [30, 64], sh: [38, 70], hip: [68, 82], kn: [82, 88], ft: [96, 95], el: [38, 83], ha: [38, 96] },
-      b: { head: [29, 80], sh: [38, 85], hip: [68, 90], kn: [82, 93], ft: [96, 95], el: [50, 82], ha: [38, 96] },
-      props: []
-    },
-    shrug: {
-      label: 'Shrug', view: 'side',
-      a: { head: [58, 18], sh: [58, 29], hip: [56, 58], kn: [57, 77], ft: [56, 96], el: [58, 45], ha: [59, 61] },
-      b: { head: [58, 15], sh: [58, 24], hip: [56, 58], kn: [57, 77], ft: [56, 96], el: [58, 40], ha: [59, 56] },
-      props: [{ t: 'db', at: 'ha' }]
-    },
-    frontraise: {
-      label: 'Front raise', view: 'side',
-      a: Object.assign({ head: [56, 18], sh: [56, 28], el: [58, 44], ha: [60, 60] }, standLegs),
-      b: Object.assign({ head: [56, 18], sh: [56, 28], el: [72, 28], ha: [88, 27] }, standLegs),
-      props: [{ t: 'db', at: 'ha' }]
-    },
-    uprightrow: {
-      label: 'Upright row', view: 'side',
-      a: Object.assign({ head: [56, 18], sh: [56, 28], el: [58, 44], ha: [61, 60] }, standLegs),
-      b: Object.assign({ head: [56, 18], sh: [56, 28], el: [43, 23], ha: [60, 30] }, standLegs),
-      props: [{ t: 'bar', at: 'ha' }]
-    },
-    crunch: {
-      label: 'Crunch / abs', view: 'side',
-      a: { head: [17, 86], sh: [26, 89], hip: [56, 91], kn: [70, 74], ft: [84, 94], el: [34, 86], ha: [40, 82] },
-      b: { head: [28, 72], sh: [35, 79], hip: [56, 91], kn: [70, 74], ft: [84, 94], el: [42, 76], ha: [49, 73] },
-      props: []
-    },
-    skull: {
-      label: 'Skull crusher', view: 'side',
-      statics: '<rect x="24" y="61" width="58" height="5" rx="2" class="eq"/><line x1="30" y1="66" x2="30" y2="97" class="eq-l"/><line x1="76" y1="66" x2="76" y2="97" class="eq-l"/>',
-      a: { head: [29, 55], sh: [37, 57], hip: [67, 57], kn: [83, 55], ft: [88, 96], el: [39, 41], ha: [26, 50] },
-      b: { head: [29, 55], sh: [37, 57], hip: [67, 57], kn: [83, 55], ft: [88, 96], el: [39, 41], ha: [39, 25] },
-      props: [{ t: 'bar', at: 'ha' }]
-    },
-    kickback: {
-      label: 'Triceps kickback', view: 'side',
-      a: { head: [80, 34], sh: [72, 42], hip: [44, 58], kn: [50, 77], ft: [46, 96], el: [57, 48], ha: [59, 64] },
-      b: { head: [80, 34], sh: [72, 42], hip: [44, 58], kn: [50, 77], ft: [46, 96], el: [57, 48], ha: [41, 54] },
-      props: [{ t: 'db', at: 'ha' }]
-    }
-  });
-
-  // ---- warm-ups and stretches ----
-  Object.assign(P, {
-    jacks: {
-      label: 'Jumping jacks', view: 'front', period: 1000, linear: true,
-      a: front({ lel: [47, 42], lha: [45, 57], rel: [73, 42], rha: [75, 57] }),
-      b: front({ head: [60, 12], lsh: [51, 23], rsh: [69, 23], lhip: [54, 53], rhip: [66, 53], lel: [42, 11], lha: [50, 0], rel: [78, 11], rha: [70, 0], lkn: [45, 74], lft: [37, 95], rkn: [75, 74], rft: [83, 95] })
-    },
-    armcircle: {
-      label: 'Arm circles', view: 'side', period: 2200,
-      frames: [
-        Object.assign({ head: [56, 18], sh: [56, 30], el: [56.0, 44.0], ha: [56.0, 58.0] }, standLegs),
-        Object.assign({ head: [56, 18], sh: [56, 30], el: [65.9, 39.9], ha: [75.8, 49.8] }, standLegs),
-        Object.assign({ head: [56, 18], sh: [56, 30], el: [70.0, 30.0], ha: [84.0, 30.0] }, standLegs),
-        Object.assign({ head: [56, 18], sh: [56, 30], el: [65.9, 20.1], ha: [75.8, 10.2] }, standLegs),
-        Object.assign({ head: [56, 18], sh: [56, 30], el: [56.0, 16.0], ha: [56.0, 2.0] }, standLegs),
-        Object.assign({ head: [56, 18], sh: [56, 30], el: [46.1, 20.1], ha: [36.2, 10.2] }, standLegs),
-        Object.assign({ head: [56, 18], sh: [56, 30], el: [42.0, 30.0], ha: [28.0, 30.0] }, standLegs),
-        Object.assign({ head: [56, 18], sh: [56, 30], el: [46.1, 39.9], ha: [36.2, 49.8] }, standLegs)
-      ]
-    },
-    chestopen: {
-      label: 'Chest openers', view: 'front', period: 1700, linear: true,
-      a: front({ lel: [56, 38], lha: [72, 33], rel: [64, 40], rha: [48, 35] }),
-      b: front({ lel: [38, 30], lha: [23, 27], rel: [82, 30], rha: [97, 27] })
-    },
-    pullapart: {
-      label: 'Pull-aparts', view: 'front', period: 1800,
-      a: front({ lel: [52, 36], lha: [57, 31], rel: [68, 36], rha: [63, 31] }),
-      b: front({ lel: [37, 27], lha: [21, 27], rel: [83, 27], rha: [99, 27] })
-    },
-    catcow: {
-      label: 'Cat-cow', view: 'side', period: 3400,
-      a: { head: [25, 72], sh: [33, 60], hip: [70, 61], kn: [70, 96], ft: [92, 96], el: [33, 78], ha: [33, 96] },
-      b: { head: [20, 50], sh: [32, 66], hip: [70, 64], kn: [70, 96], ft: [92, 96], el: [32, 81], ha: [33, 96] }
-    },
-    bwsquat: {
-      label: 'Bodyweight squat', view: 'side',
-      a: { head: [56, 16], sh: [56, 26], hip: [56, 56], kn: [57, 76], ft: [56, 96], el: [70, 27], ha: [84, 27] },
-      b: { head: [61, 39], sh: [57, 48], hip: [40, 73], kn: [63, 76], ft: [56, 96], el: [71, 47], ha: [85, 46] }
-    },
-    legswing: {
-      label: 'Leg swings', view: 'side2', period: 1500, linear: true,
-      statics: '<rect x="26" y="14" width="5" height="83" rx="2" class="eq"/>',
-      a: { head: [48, 16], sh: [48, 26], hip: [48, 56], kn2: [48, 76], ft2: [48, 96], el2: [40, 34], ha2: [31, 38], el: [52, 41], ha: [55, 55], kn: [66, 70], ft: [82, 80] },
-      b: { head: [48, 16], sh: [48, 26], hip: [48, 56], kn2: [48, 76], ft2: [48, 96], el2: [40, 34], ha2: [31, 38], el: [52, 41], ha: [55, 55], kn: [38, 74], ft: [28, 90] }
-    },
-    twist: {
-      label: 'Torso twists', view: 'front', period: 1700, linear: true,
-      a: front({ head: [58, 15], lel: [41, 30], lha: [27, 30], rel: [57, 34], rha: [45, 31] }),
-      b: front({ head: [62, 15], lel: [63, 34], lha: [75, 31], rel: [79, 30], rha: [93, 30] })
-    },
-    doorway: {
-      label: 'Doorway chest stretch', view: 'side', period: 4200, linear: true,
-      statics: '<rect x="28" y="6" width="5" height="91" rx="2" class="eq"/>',
-      a: { head: [58, 16], sh: [56, 26], hip: [56, 56], kn: [58, 76], ft: [58, 96], el: [44, 26], ha: [34, 16] },
-      b: { head: [62, 17], sh: [59, 27], hip: [57, 56], kn: [58, 76], ft: [58, 96], el: [46, 26], ha: [34, 16] }
-    },
-    crossbody: {
-      label: 'Cross-body shoulder stretch', view: 'front', period: 4200, linear: true,
-      a: front({ rel: [60, 31], rha: [44, 30], lel: [46, 42], lha: [57, 33] }),
-      b: front({ rel: [58, 31], rha: [41, 30], lel: [45, 41], lha: [55, 32] })
-    },
-    triceps: {
-      label: 'Overhead triceps stretch', view: 'front', period: 4200, linear: true,
-      a: front({ rel: [71, 7], rha: [61, 22], lel: [47, 12], lha: [66, 6] }),
-      b: front({ rel: [69, 5], rha: [60, 24], lel: [46, 10], lha: [64, 4] })
-    },
-    childpose: {
-      label: "Child's pose", view: 'side', period: 4200, linear: true,
-      a: { head: [38, 86], sh: [48, 82], hip: [80, 82], kn: [60, 96], ft: [88, 96], el: [33, 90], ha: [16, 95] },
-      b: { head: [36, 89], sh: [46, 85], hip: [83, 86], kn: [60, 96], ft: [88, 96], el: [31, 92], ha: [14, 95] }
-    },
-    quad: {
-      label: 'Standing quad stretch', view: 'side2', period: 4200, linear: true,
-      statics: '<rect x="86" y="14" width="5" height="83" rx="2" class="eq"/>',
-      a: { head: [58, 16], sh: [58, 26], hip: [57, 56], kn2: [57, 76], ft2: [57, 96], el2: [70, 33], ha2: [85, 36], kn: [56, 77], ft: [42, 63], el: [48, 45], ha: [43, 60] },
-      b: { head: [58, 16], sh: [58, 26], hip: [57, 56], kn2: [57, 76], ft2: [57, 96], el2: [70, 33], ha2: [85, 36], kn: [55, 78], ft: [40, 60], el: [47, 44], ha: [41, 57] }
-    },
-    hamstring: {
-      label: 'Seated hamstring stretch', view: 'side', period: 4200, linear: true,
-      a: { head: [50, 58], sh: [47, 67], hip: [40, 92], kn: [62, 92], ft: [84, 92], el: [60, 76], ha: [72, 83] },
-      b: { head: [66, 69], sh: [58, 74], hip: [40, 92], kn: [62, 92], ft: [84, 92], el: [70, 81], ha: [82, 87] }
-    },
-    cobra: {
-      label: 'Cobra', view: 'side', period: 4200, linear: true,
-      a: { head: [28, 82], sh: [37, 86], hip: [62, 92], kn: [80, 94], ft: [98, 95], el: [44, 91], ha: [36, 96] },
-      b: { head: [27, 60], sh: [35, 69], hip: [62, 92], kn: [80, 94], ft: [98, 95], el: [36, 83], ha: [34, 96] }
-    },
-    calfwall: {
-      label: 'Calf stretch', view: 'side2', period: 4200, linear: true,
-      statics: '<rect x="12" y="6" width="5" height="91" rx="2" class="eq"/>',
-      a: { head: [34, 26], sh: [42, 35], hip: [60, 58], kn2: [46, 74], ft2: [42, 96], el2: [30, 37], ha2: [18, 34], kn: [72, 77], ft: [84, 96], el: [29, 38], ha: [18, 36] },
-      b: { head: [31, 28], sh: [39, 37], hip: [57, 60], kn2: [44, 75], ft2: [42, 96], el2: [28, 38], ha2: [18, 34], kn: [70, 78], ft: [84, 96], el: [27, 39], ha: [18, 36] }
-    }
-  });
-  // generic fallback: standing press-ish motion
-  P.generic = P.curl;
-
-  const NS = 'http://www.w3.org/2000/svg';
-  const instances = new Set();
-
-  function guessPattern(name) {
-    const n = (name || '').toLowerCase();
-    const has = (...w) => w.some((x) => n.includes(x));
-    if (has('walk', 'jog', 'run', 'cardio', 'treadmill')) return 'walk';
-    if (has('leg press', 'hack squat')) return 'legpress';
-    if (has('leg extension')) return 'legext';
-    if (has('leg curl', 'hamstring curl', 'nordic')) return 'legcurl';
-    if (has('calf')) return 'calf';
-    if (has('hip thrust', 'glute bridge')) return 'hipthrust';
-    if (has('romanian', 'rdl', 'stiff', 'good morning', 'hyperextension', 'back extension')) return 'rdl';
-    if (has('deadlift', 'rack pull', 'clean')) return 'deadlift';
-    if (has('lunge', 'split squat', 'step-up', 'step up', 'bulgarian')) return 'lunge';
-    if (has('squat', 'goblet')) return 'squat';
-    if (has('pull-up', 'pull up', 'pullup', 'chin')) return 'pullup';
-    if (has('dip')) return 'dip';
-    if (has('push-up', 'push up', 'pushup')) return 'pushup';
-    if (has('shrug')) return 'shrug';
-    if (has('front raise')) return 'frontraise';
-    if (has('upright row')) return 'uprightrow';
-    if (has('crunch', 'sit-up', 'sit up', 'leg raise', 'ab ', 'abs', 'plank', 'russian twist', 'woodchop', 'rollout')) return 'crunch';
-    if (has('skull', 'lying triceps', 'lying tricep')) return 'skull';
-    if (has('kickback')) return 'kickback';
-    if (has('overhead press', 'military', 'shoulder press', 'arnold', 'push press')) return 'ohpress';
-    if (has('reverse pec', 'reverse fly', 'rear delt', 'face pull')) return 'reversefly';
-    if (has('straight-arm', 'straight arm', 'pullover')) return 'straightarm';
-    if (has('pec deck', 'butterfly')) return 'pecdeck';
-    if (has('fly', 'flye', 'crossover')) return 'cablefly';
-    if (has('lateral', 'side raise')) return 'lateral';
-    if (has('overhead', 'skull', 'french')) return 'ohext';
-    if (has('pushdown', 'push down', 'pressdown', 'tricep')) return 'pushdown';
-    if (has('curl', 'bicep')) return 'curl';
-    if (has('pulldown', 'pull-down', 'pull up', 'pull-up', 'chin')) return 'pulldown';
-    if (has('t-bar', 't bar', 'barbell row', 'bent over')) return 'tbar';
-    if (has('chest-supported', 'chest supported', 'dumbbell row', 'one arm row')) return 'csrow';
-    if (has('row')) return 'row';
-    if (has('machine', 'chest press', 'shoulder press')) return 'machinepress';
-    if (has('incline')) return 'incline';
-    if (has('bench', 'press', 'push')) return 'bench';
-    return 'generic';
+  // ---------- skeleton from pose parameters ----------
+  // two-bone solver: root S, target T, bone lengths a and b, bend towards pole
+  function ik(S, T, a, b, pole) {
+    const d0 = V.sub(T, S);
+    let d = V.len(d0) || 1e-6;
+    const u = V.mul(d0, 1 / d);
+    d = Math.max(Math.abs(a - b) + 1e-3, Math.min(d, a + b - 1e-3));
+    const ca = (a * a + d * d - b * b) / (2 * a * d), sa = Math.sqrt(Math.max(0, 1 - ca * ca));
+    let p = V.sub(pole, V.mul(u, V.dot(u, pole)));
+    if (V.len(p) < 1e-6) p = Math.abs(u[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+    p = V.norm(p);
+    return [V.add(V.add(S, u, a * ca), p, a * sa), V.add(S, u, d)];
+  }
+  const mz = (v, s) => (v && s < 0 ? [v[0], v[1], -(v[2] || 0)] : v);
+  function build(q) {
+    const hw = q.hw != null ? q.hw : 5.2, sw = q.sw != null ? q.sw : 9;
+    const g = (k, s) => (s < 0 && q[k + '2'] != null ? q[k + '2'] : q[k]);
+    const gm = (k, s) => (s < 0 && q[k + '2'] != null ? q[k + '2'] : mz(q[k], s)); // '2' = the far side, given as is
+    const th = (s) => dir(g('th', s) != null ? g('th', s) : -90, s), sn = (s) => dir(g('sn', s) != null ? g('sn', s) : -90, s);
+    const ua = (s) => dir(g('ua', s) != null ? g('ua', s) : [-90, 6], s), fa = (s) => dir(g('fa', s) != null ? g('fa', s) : [-90, 4], s);
+    const trA = Array.isArray(q.tr) ? q.tr[0] : (q.tr != null ? q.tr : 90);
+    const up = dir(q.tr != null ? q.tr : 90, 1);
+    let fwd = dir(trA - 90 * (q.fd || 1), 1);
+    let lat = [0, 0, 1];
+    const tw = (q.tw || 0) * D2R;
+    let hip;
+    const an = q.an || 'hip', at = W3(q.at || q.hip || [60, 55]);
+    if (an === 'ft') {
+      const legOff = V.add(V.add([0, 0, hw], th(1), LEN.th), sn(1), LEN.sn);
+      hip = [at[0] - legOff[0], at[1] - legOff[1], 0];
+    } else if (an === 'kn') {
+      const o = V.add([0, 0, hw], th(1), LEN.th);
+      hip = [at[0] - o[0], at[1] - o[1], 0];
+    } else if (an === 'ha') {
+      const armOff = V.add(V.add(V.add(V.mul(up, LEN.tr), V.rot([0, 0, sw], up, tw), 1), V.rot(ua(1), up, tw), LEN.ua), V.rot(fa(1), up, tw), LEN.fa + LEN.hand);
+      hip = [at[0] - armOff[0], at[1] - armOff[1], 0];
+    } else hip = [at[0], at[1], 0];
+    const shC = V.add(hip, up, LEN.tr);
+    if (tw) { lat = V.rot(lat, up, tw); fwd = V.rot(fwd, up, tw); }
+    const hdA = q.hd != null ? q.hd : (trA + (q.hdo || 0));
+    const head = V.add(V.add(shC, up, q.se ? q.se * 0.4 : 0), dir(hdA, 1), LEN.nk);
+    const B = { hip, shC, head, up, fwd, lat, arch: q.arch || 0, sh: [], hp: [], el: [], wr: [], gr: [], kn: [], km: [], an: [], to: [], fa: [] };
+    const sides = [1, -1];
+    // legs first (other targets may refer to them)
+    sides.forEach((s, i) => {
+      const hp = V.add(hip, [0, 0, hw * s]);
+      let kn, anP, snV;
+      const ap = gm('ap', s);
+      if (ap) {
+        const kp = gm('kp', s) || mz([1, -0.1, 0.25], s);
+        const r = ik(hp, W3(ap), LEN.th, LEN.sn, kp);
+        kn = r[0]; anP = r[1]; snV = V.norm(V.sub(anP, kn));
+      } else { kn = V.add(hp, th(s), LEN.th); snV = sn(s); anP = V.add(kn, snV, LEN.sn); }
+      const snA = Math.atan2(-snV[1], snV[0]) / D2R;
+      const fo = g('fo', s) != null ? g('fo', s) : snA + 90 * (q.fs || 1);
+      const to = V.add(anP, dir([fo, (q.ftb != null ? q.ftb : 8)], s), LEN.foot);
+      B.hp[i] = hp; B.kn[i] = kn; B.km[i] = V.add(hp, V.sub(kn, hp), 0.56); B.an[i] = anP; B.to[i] = to;
+    });
+    sides.forEach((s, i) => {
+      const sh = V.add(V.add(shC, lat, sw * s), up, q.se || 0);
+      let el, wr, gr, faV;
+      let tgt = g('gp', s);
+      if (tgt === 'elR') tgt = null; // resolved after the other arm
+      const gpr = gm('gpr', s);
+      let T = null;
+      if (tgt === 'anL') T = B.an[0];
+      else if (tgt) T = W3(mz(tgt, s < 0 && q.gp2 == null ? -1 : 1));
+      else if (gpr) T = V.add(V.add(V.add(shC, fwd, gpr[0]), up, gpr[1]), lat, gpr[2]);
+      if (T) {
+        const pole = gm('ep', s) || mz([0.1, 1, 0.7], s);
+        const r = ik(sh, T, LEN.ua, LEN.fa + LEN.hand, pole);
+        el = r[0]; gr = r[1]; faV = V.norm(V.sub(gr, el)); wr = V.add(gr, faV, -LEN.hand);
+      } else {
+        const uaV = V.rot(ua(s), up, tw); faV = V.rot(fa(s), up, tw);
+        el = V.add(sh, uaV, LEN.ua); wr = V.add(el, faV, LEN.fa); gr = V.add(wr, faV, LEN.hand);
+      }
+      B.sh[i] = sh; B.el[i] = el; B.wr[i] = wr; B.gr[i] = gr; B.fa[i] = faV;
+    });
+    // a hand that holds the other arm's elbow (stretches)
+    sides.forEach((s, i) => {
+      if (g('gp', s) !== 'elR') return;
+      const o = 1 - i, T = V.add(B.el[o], V.norm(V.sub(B.sh[o], B.el[o])), -1);
+      const r = ik(B.sh[i], T, LEN.ua, LEN.fa + LEN.hand, gm('ep', s) || mz([0.3, 1, 0.4], s));
+      B.el[i] = r[0]; B.gr[i] = r[1]; B.fa[i] = V.norm(V.sub(r[1], r[0])); B.wr[i] = V.add(r[1], B.fa[i], -LEN.hand);
+    });
+    B.grM = V.mid(B.gr[0], B.gr[1]);
+    B.anM = V.mid(B.an[0], B.an[1]);
+    return B;
   }
 
-  function el(tag, attrs, html) {
-    const e = document.createElementNS(NS, tag);
-    for (const k in attrs) e.setAttribute(k, attrs[k]);
-    if (html) e.innerHTML = html;
-    return e;
+  // ---------- pose interpolation ----------
+  function lerpV(a, b, t) {
+    if (a == null) return b; if (b == null) return a;
+    if (typeof a === 'number' && typeof b === 'number') return a + (b - a) * t;
+    if (Array.isArray(a) && Array.isArray(b)) return a.map((x, i) => lerpV(x, b[i] != null ? b[i] : x, t));
+    if (Array.isArray(a) && typeof b === 'number') return lerpV(a, [b, 0], t);
+    if (typeof a === 'number' && Array.isArray(b)) return lerpV([a, 0], b, t);
+    return t < 0.5 ? a : b;
+  }
+  function lerpQ(a, b, t) {
+    const o = {};
+    for (const k in a) o[k] = lerpV(a[k], b[k], t);
+    for (const k in b) if (!(k in o)) o[k] = b[k];
+    return o;
+  }
+  // t in 0..1 along the key poses (back-and-forth patterns) or around them (cyclic)
+  function poseQ(p, t) {
+    const ks = p.k;
+    if (ks.length === 1) return ks[0];
+    const n = ks.length - 1, x = Math.min(n - 1e-9, Math.max(0, t * n)), i = Math.floor(x);
+    return lerpQ(ks[i], ks[i + 1], x - i);
   }
 
-  // ---- renderer: athletic pictogram figure with depth, outline, shadow and a ghost of the end pose ----
-  let seq = 0;
+  // ---------- colours ----------
   function hexRgb(c) {
     const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec((c || '').trim());
-    if (!m) return null;
+    if (!m) return [255, 210, 63];
     let h = m[1]; if (h.length === 3) h = h.split('').map((x) => x + x).join('');
     return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
   }
   function shade(c, f) { // f > 0 lighter, f < 0 darker
-    const rgb = hexRgb(c); if (!rgb) return c;
-    return '#' + rgb.map((v) => Math.round(f > 0 ? v + (255 - v) * f : v * (1 + f)).toString(16).padStart(2, '0')).join('');
+    const rgb = Array.isArray(c) ? c : hexRgb(c);
+    return '#' + rgb.map((v) => Math.max(0, Math.min(255, Math.round(f > 0 ? v + (255 - v) * f : v * (1 + f)))).toString(16).padStart(2, '0')).join('');
   }
-  const W = { thigh: 8, shin: 6.6, upper: 6.2, fore: 5.2, torso: 10.8, neck: 4.8 };
-  const OUT = 2.6; // outline thickness
+  const MAT = {
+    frame: '#4b5066', dark: '#353849', pad: '#2b2c38', chrome: '#c4c7d4', plate: '#262733', rim: '#4a4b5c',
+    stack: '#3a3d4e', cable: '#aeb2c4', rubber: '#1c1d26', wood: '#7a5a3c', box: '#46495c', bell: '#2f3140'
+  };
+  const OUTC = '#0c0c13';
 
-  function poseAt(p, t) {
-    let pa = p.a, pb = p.b;
-    if (p.frames) {
-      const n = p.frames.length, s0 = (((t % 1) + 1) % 1) * n, i = Math.floor(s0);
-      pa = p.frames[i]; pb = p.frames[(i + 1) % n]; t = s0 - i;
-    }
-    const pos = {};
-    for (const k in pa) { const a = pa[k], b = (pb && pb[k]) || a; pos[k] = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; }
-    return pos;
+  function el(tag, attrs) {
+    const e = document.createElementNS(NS, tag);
+    if (attrs) for (const k in attrs) e.setAttribute(k, attrs[k]);
+    return e;
   }
-  // segments: [from, to, width, layer] layer: 'far' | 'near'
-  function segsFor(view, pos) {
-    if (view === 'front') {
-      return [['lhip', 'lkn', W.thigh], ['lkn', 'lft', W.shin], ['rhip', 'rkn', W.thigh], ['rkn', 'rft', W.shin],
-        ['lsh', 'lel', W.upper], ['lel', 'lha', W.fore], ['rsh', 'rel', W.upper], ['rel', 'rha', W.fore]].map((s) => s.concat('near'));
-    }
-    const far = [];
-    if (view === 'side2') far.push(['hip', 'kn2', W.thigh], ['kn2', 'ft2', W.shin], ['sh', 'el2', W.upper], ['el2', 'ha2', W.fore]);
-    else far.push(['hip', 'kn', W.thigh, 'off'], ['kn', 'ft', W.shin, 'off'], ['sh', 'el', W.upper, 'off'], ['el', 'ha', W.fore, 'off']);
-    return far.map((s) => [s[0], s[1], s[2], 'far', s[3]])
-      .concat([['hip', 'kn', W.thigh, 'near'], ['kn', 'ft', W.shin, 'near'], ['sh', 'el', W.upper, 'near'], ['el', 'ha', W.fore, 'near']]);
+
+  // ---------- camera ----------
+  function camera(yaw, pitch, fit) {
+    const y = yaw * D2R, p = pitch * D2R;
+    return { cy: Math.cos(y), sy: Math.sin(y), cp: Math.cos(p), sp: Math.sin(p), s: fit.s, px: fit.px, py: fit.py, pz: fit.pz, ox: 60, oy: fit.oy };
   }
-  const FAR_OFF = [2.6, -1.4];
+  function proj(c, P) {
+    const X = P[0] - c.px, Y = P[1] - c.py, Z = P[2] - c.pz;
+    const x1 = X * c.cy + Z * c.sy, z1 = -X * c.sy + Z * c.cy;
+    const y2 = Y * c.cp + z1 * c.sp, z2 = -Y * c.sp + z1 * c.cp;
+    const k = 1 / (1 - z2 / 320);
+    return [c.ox + c.s * k * x1, c.oy + c.s * k * y2, z2, k];
+  }
+  // depth-only direction test (is this world vector pointing at the camera?)
+  function towards(c, v) {
+    const z1 = -v[0] * c.sy + v[2] * c.cy;
+    return -v[1] * c.sp + z1 * c.cp;
+  }
+  // camera-space vector (for lighting)
+  function camVec(c, v) {
+    const x1 = v[0] * c.cy + v[2] * c.sy, z1 = -v[0] * c.sy + v[2] * c.cy;
+    return [x1, v[1] * c.cp + z1 * c.sp, -v[1] * c.sp + z1 * c.cp];
+  }
+  const LIGHT = V.norm([-0.35, -0.8, 0.5]);
+  const f2 = (n) => Math.round(n * 100) / 100;
+  const pts = (arr) => arr.map((p) => f2(p[0]) + ',' + f2(p[1])).join(' ');
 
-  function create(patternId, color, fixedT) {
-    const p = P[patternId] || P.generic;
-    const id = ++seq, base = color || '#ffffff';
-    const light = shade(base, 0.28), dark = shade(base, -0.42), farC = shade(base, -0.3);
-    const svg = el('svg', { viewBox: '0 0 120 100', class: 'ex-anim v2' });
-    svg.style.setProperty('--fig', base);
-    const ghost = !p.frames && !p.linear;
-    svg.innerHTML = `<defs>
-        <linearGradient id="gb${id}" gradientUnits="userSpaceOnUse" x1="40" y1="0" x2="70" y2="100"><stop offset="0" stop-color="${light}"/><stop offset="1" stop-color="${base}"/></linearGradient>
-        <radialGradient id="gg${id}" cx="0.5" cy="0.55" r="0.5"><stop offset="0" stop-color="${base}" stop-opacity=".16"/><stop offset="1" stop-color="${base}" stop-opacity="0"/></radialGradient>
-        <radialGradient id="gp${id}" cx="0.4" cy="0.35" r="0.7"><stop offset="0" stop-color="#5b5b72"/><stop offset="1" stop-color="#2b2b3a"/></radialGradient>
-      </defs>
-      <ellipse cx="60" cy="56" rx="54" ry="44" fill="url(#gg${id})"/>
-      <line x1="4" y1="97.6" x2="116" y2="97.6" class="floor"/>` + (p.statics || '');
-    const g = (cls) => { const n = el('g', cls ? { class: cls } : {}); svg.appendChild(n); return n; };
-    const shadow = el('ellipse', { cy: 98, ry: 2.4, class: 'shadow' }); svg.appendChild(shadow);
-    const gGhost = g('ghost'), gCable = g(), gBack = g(), gFarO = g(), gFar = g('far'), gBodyO = g(), gBody = g('body'), gArmO = g(), gArm = g(), gProps = p.propsBehind ? gBack : g('props');
+  function hull(ps) {
+    const a = ps.slice().sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+    if (a.length < 3) return a;
+    const cr = (o, p, q) => (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0]);
+    const lo = [], hi = [];
+    for (const p of a) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }
+    for (let i = a.length - 1; i >= 0; i--) { const p = a[i]; while (hi.length >= 2 && cr(hi[hi.length - 2], hi[hi.length - 1], p) <= 0) hi.pop(); hi.push(p); }
+    return lo.slice(0, -1).concat(hi.slice(0, -1));
+  }
+  function perpBasis(n) {
+    const a = Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+    const e1 = V.norm(V.cross(n, a)), e2 = V.cross(n, e1);
+    return [e1, e2];
+  }
 
-    const view = p.view, segs = segsFor(view, p.a);
-    // outlines go in their own layer under the colour, so joints join seamlessly
-    const OL = new Map([[gFar, gFarO], [gBody, gBodyO], [gArm, gArmO]]);
-    const mk = (parent, w, col, cls) => {
-      const o = el('line', { class: 'ol', 'stroke-width': w + OUT * 2 });
-      const l = el('line', { class: 'limb ' + (cls || ''), 'stroke-width': w, stroke: col });
-      OL.get(parent).appendChild(o); parent.appendChild(l);
-      return [o, l];
-    };
-    // far limbs (behind the torso)
-    const farEls = segs.filter((s) => s[3] === 'far').map((s) => ({ s, els: mk(gFar, s[2] - 0.6, farC) }));
-    // torso / neck
-    let torsoEls = null, polyO = null, poly = null;
-    if (view === 'front') {
-      polyO = el('polygon', { class: 'ol', 'stroke-width': 4 + OUT * 2 });
-      poly = el('polygon', { class: 'torso2', fill: `url(#gb${id})`, stroke: `url(#gb${id})`, 'stroke-width': 4 });
-      gBodyO.appendChild(polyO); gBody.appendChild(poly);
+  // ---------- equipment pieces (world space) ----------
+  // Each piece keeps its own SVG group and is re-projected when the camera
+  // (or, for moving props, the pose) changes.
+  function boxCorners(a, b, th, d, hint) {
+    const e1 = V.norm(V.sub(b, a));
+    let h = hint || [0, 0, 1];
+    if (Math.abs(V.dot(h, e1)) > 0.95) h = [1, 0, 0];
+    const e2 = V.norm(V.sub(h, V.mul(e1, V.dot(h, e1)))), e3 = V.cross(e1, e2);
+    const c = [];
+    for (const A of [a, b]) for (const s2 of [-1, 1]) for (const s3 of [-1, 1]) c.push(V.add(V.add(A, e2, s2 * d / 2), e3, s3 * th / 2));
+    return { c, e: [e1, e2, e3] };
+  }
+  const BOX_FACES = [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]];
+
+  function makePiece(parent, spec) {
+    const g = el('g');
+    parent.appendChild(g);
+    const pc = { g, spec, depth: 0, nodes: [] };
+    const k = spec.k;
+    if (k === 'box') {
+      for (let i = 0; i < 6; i++) { const n = el('polygon', { 'stroke-linejoin': 'round' }); g.appendChild(n); pc.nodes.push(n); }
+    } else if (k === 'rod') {
+      pc.nodes.push(el('line', { stroke: OUTC, 'stroke-linecap': spec.cap || 'round' }), el('line', { stroke: spec.col, 'stroke-linecap': spec.cap || 'round' }));
+      if (spec.hl !== false) pc.nodes.push(el('line', { stroke: '#fff', 'stroke-opacity': 0.35, 'stroke-linecap': 'round' }));
+      pc.nodes.forEach((n) => g.appendChild(n));
+    } else if (k === 'disc') {
+      pc.nodes.push(el('polygon', { fill: shade(spec.col, -0.35), stroke: OUTC, 'stroke-width': 0.5, 'stroke-linejoin': 'round' }),
+        el('polygon', { fill: spec.col, stroke: OUTC, 'stroke-width': 0.4 }),
+        el('polygon', { fill: 'none', stroke: spec.rim || shade(spec.col, 0.25), 'stroke-width': 0.6 }),
+        el('polygon', { fill: spec.hub || MAT.chrome }));
+      pc.nodes.forEach((n) => g.appendChild(n));
+    } else if (k === 'ball') {
+      pc.nodes.push(el('circle', { fill: spec.col, stroke: OUTC, 'stroke-width': 0.6 }), el('circle', { fill: '#fff', 'fill-opacity': 0.18 }));
+      pc.nodes.forEach((n) => g.appendChild(n));
+    } else if (k === 'line') {
+      pc.nodes.push(el('line', { stroke: spec.col || MAT.cable, 'stroke-linecap': 'round' }));
+      g.appendChild(pc.nodes[0]);
+    } else if (k === 'poly') {
+      pc.nodes.push(el('polygon', { fill: spec.col, stroke: OUTC, 'stroke-width': 0.5, 'stroke-linejoin': 'round' }));
+      g.appendChild(pc.nodes[0]);
     }
-    const legEls = segs.filter((s) => s[3] === 'near' && /kn|ft/.test(s[1])).map((s) => ({ s, els: mk(gBody, s[2], `url(#gb${id})`) }));
-    if (view !== 'front') torsoEls = mk(gBody, W.torso, `url(#gb${id})`);
-    const neckEls = mk(gBody, W.neck, `url(#gb${id})`);
-    const headO = el('circle', { r: 6.6 + OUT, class: 'olf' });
-    const head = el('circle', { r: 6.6, fill: `url(#gb${id})` });
-    const shine = el('circle', { r: 1.7, class: 'shine' });
-    gBodyO.appendChild(headO); gBody.appendChild(head); gBody.appendChild(shine);
-    const armEls = segs.filter((s) => s[3] === 'near' && /el|ha/.test(s[1])).map((s) => ({ s, els: mk(gArm, s[2], `url(#gb${id})`) }));
-    const hands = (view === 'front' ? ['lha', 'rha'] : ['ha']).map((k) => { const c = el('circle', { r: 2.7, fill: light, class: 'hand' }); gArm.appendChild(c); return [k, c]; });
+    return pc;
+  }
 
-    // ghost of the end pose: shows the range of motion
-    if (ghost) {
-      const pe = poseAt(p, 1);
-      const gl = (a, b, w) => { const A = pe[a], B = pe[b]; if (!A || !B) return; gGhost.appendChild(el('line', { x1: A[0], y1: A[1], x2: B[0], y2: B[1], 'stroke-width': w, stroke: base })); };
-      segs.filter((s) => s[3] === 'near').forEach((s) => gl(s[0], s[1], s[2]));
-      if (view === 'front') gGhost.appendChild(el('polygon', { points: ['lsh', 'rsh', 'rhip', 'lhip'].map((k) => pe[k].join(',')).join(' '), fill: base, stroke: base, 'stroke-width': 4, 'stroke-linejoin': 'round' }));
-      else gl('sh', 'hip', W.torso);
-      gGhost.appendChild(el('circle', { cx: pe.head[0], cy: pe.head[1], r: 6.6, fill: base }));
+  function drawPiece(pc, cam, s) {
+    s = s || pc.spec;
+    const k = s.k, N = pc.nodes;
+    if (k === 'box') {
+      const bc = s.c8 || (s.c8cache && s.c8cache.key === s ? s.c8cache.v : boxCorners(s.a, s.b, s.th, s.d, s.hint));
+      const P2 = bc.c.map((p) => proj(cam, p));
+      const cen = bc.c.reduce((a, p) => V.add(a, p), [0, 0, 0]).map((v) => v / 8);
+      let dsum = 0;
+      BOX_FACES.forEach((f, i) => {
+        const fc = f.reduce((a, j) => V.add(a, bc.c[j]), [0, 0, 0]).map((v) => v / 4);
+        const nrm = V.norm(V.sub(fc, cen));
+        const vis = towards(cam, nrm) > 0.001;
+        const n = N[i];
+        if (!vis) { n.setAttribute('display', 'none'); return; }
+        n.removeAttribute('display');
+        const lc = camVec(cam, nrm);
+        const lum = 0.55 + 0.55 * Math.max(0, V.dot(lc, LIGHT));
+        const col = (s.top && nrm[1] < -0.7) ? s.top : s.col;
+        n.setAttribute('points', pts(f.map((j) => P2[j])));
+        n.setAttribute('fill', shade(col, lum > 1 ? (lum - 1) * 0.9 : lum - 1));
+        n.setAttribute('stroke', OUTC); n.setAttribute('stroke-width', 0.45);
+      });
+      for (const p of P2) dsum += p[2];
+      pc.depth = dsum / 8;
+    } else if (k === 'rod' || k === 'line') {
+      const A = proj(cam, s.a), Bp = proj(cam, s.b);
+      const w = (s.w || 1) * cam.s * (A[3] + Bp[3]) / 2;
+      N.forEach((n, i) => { n.setAttribute('x1', f2(A[0])); n.setAttribute('y1', f2(A[1])); n.setAttribute('x2', f2(Bp[0])); n.setAttribute('y2', f2(Bp[1])); });
+      if (k === 'rod') {
+        N[0].setAttribute('stroke-width', f2(w + 1));
+        N[1].setAttribute('stroke-width', f2(w));
+        if (N[2]) N[2].setAttribute('stroke-width', f2(Math.max(0.3, w * 0.28)));
+      } else N[0].setAttribute('stroke-width', f2(w));
+      pc.depth = (A[2] + Bp[2]) / 2;
+    } else if (k === 'disc') {
+      const n = V.norm(s.n), [e1, e2] = perpBasis(n), seg = s.seg || 18;
+      const ring = (c) => { const o = []; for (let i = 0; i < seg; i++) { const t = (i / seg) * Math.PI * 2 + (s.rot || 0); o.push(V.add(V.add(c, e1, Math.cos(t) * s.r), e2, Math.sin(t) * s.r)); } return o; };
+      const th = s.th || 1, cA = V.add(s.c, n, th / 2), cB = V.add(s.c, n, -th / 2);
+      const front = towards(cam, n) >= 0 ? cA : cB;
+      const RA = ring(cA).map((p) => proj(cam, p)), RB = ring(cB).map((p) => proj(cam, p));
+      const RF = front === cA ? RA : RB;
+      N[0].setAttribute('points', pts(hull(RA.concat(RB))));
+      N[1].setAttribute('points', pts(RF));
+      const inner = (fr) => { const o = []; for (let i = 0; i < seg; i++) { const t = (i / seg) * Math.PI * 2; o.push(proj(cam, V.add(V.add(front, e1, Math.cos(t) * s.r * fr), e2, Math.sin(t) * s.r * fr))); } return o; };
+      if (s.r > 3) N[2].setAttribute('points', pts(inner(0.72))); else N[2].setAttribute('points', '');
+      N[3].setAttribute('points', s.hubR === 0 ? '' : pts(inner(s.hubR || Math.min(0.28, 1.6 / s.r))));
+      pc.depth = proj(cam, s.c)[2];
+    } else if (k === 'ball') {
+      const C = proj(cam, s.c), r = s.r * cam.s * C[3];
+      N[0].setAttribute('cx', f2(C[0])); N[0].setAttribute('cy', f2(C[1])); N[0].setAttribute('r', f2(r));
+      N[1].setAttribute('cx', f2(C[0] - r * 0.3)); N[1].setAttribute('cy', f2(C[1] - r * 0.35)); N[1].setAttribute('r', f2(r * 0.45));
+      pc.depth = C[2];
+    } else if (k === 'poly') {
+      const P2 = s.p.map((p) => proj(cam, p));
+      N[0].setAttribute('points', pts(P2));
+      pc.depth = P2.reduce((a, p) => a + p[2], 0) / P2.length;
     }
+    pc.depth += s.bias || 0;
+  }
 
-    const propEls = (p.props || []).map((pr) => {
-      let node;
-      if (pr.t === 'cable') { node = el('line', { class: pr.solid ? 'eq-w' : 'cable' + (pr.dashed ? ' dashed' : '') }); gCable.appendChild(node); return node; }
-      if (pr.t === 'plate') node = el('g', {}, `<circle r="8.4" fill="url(#gp${id})" class="plate-rim"/><circle r="5.4" class="plate-in"/><circle r="1.8" class="plate-hub"/>`);
-      else if (pr.t === 'db') node = el('g', {}, '<rect x="-5.5" y="-1.1" width="11" height="2.2" rx="1" class="db-bar"/><rect x="-7" y="-3.6" width="3.6" height="7.2" rx="1.2" class="db-head"/><rect x="3.4" y="-3.6" width="3.6" height="7.2" rx="1.2" class="db-head"/>');
-      else if (pr.t === 'bar') node = el('g', {}, '<rect x="-8" y="-1.6" width="16" height="3.2" rx="1.6" class="db-bar"/><circle cx="-8" r="1.9" class="db-head"/><circle cx="8" r="1.9" class="db-head"/>');
-      else if (pr.t === 'handle') node = el('g', {}, '<circle r="3" class="db-head"/><circle r="1.2" class="plate-hub"/>');
-      else if (pr.t === 'rope') node = el('path', { class: 'cable thick' });
-      else if (pr.t === 'pad') node = el('line', { class: 'pad' });
-      else if (pr.t === 'plat') node = el('line', { class: 'eq-w' });
-      gProps.appendChild(node);
-      return node;
+  // ---------- equipment builder helpers (pattern coordinates) ----------
+  // all take native coords [x, y, z] (z = sideways, + towards the near side)
+  const EQ = {
+    box: (a, b, th, d, o) => Object.assign({ k: 'box', a: W3(a), b: W3(b), th, d, col: MAT.frame }, o),
+    pad: (a, b, th, d, o) => Object.assign({ k: 'box', a: W3(a), b: W3(b), th, d, col: MAT.pad, top: '#34364a' }, o),
+    rod: (a, b, w, o) => Object.assign({ k: 'rod', a: W3(a), b: W3(b), w: w || 2.2, col: MAT.frame }, o),
+    disc: (c, n, r, th, o) => Object.assign({ k: 'disc', c: W3(c), n, r, th, col: MAT.chrome, hub: MAT.dark }, o),
+    // a pair mirrored across the middle (z and -z)
+    pair: (f, ...args) => [f(...args.map((a) => a)), f(...args.map((a) => (Array.isArray(a) && a.length === 3 ? [a[0], a[1], -a[2]] : a)))],
+    pulley: (c, o) => Object.assign({ k: 'disc', c: W3(c), n: [0, 0, 1], r: 2.4, th: 1.4, col: MAT.chrome, hub: MAT.dark, seg: 14 }, o),
+    // a cable column: upright post, weight stack and a pulley at height y
+    tower: (x, z, top, o) => {
+      o = o || {};
+      const w = o.w || 7, out = [];
+      out.push(EQ.box([x, FLOOR, z], [x, top, z], w, 4.5, { col: MAT.frame, hint: [1, 0, 0] }));
+      if (o.stack !== false) out.push(EQ.box([x + (o.sx || 0), FLOOR - 2, z + (o.sz || 0)], [x + (o.sx || 0), FLOOR - 16, z + (o.sz || 0)], 4, 6, { col: MAT.stack, top: '#555970' }));
+      out.push(EQ.box([x - 3, FLOOR - 0.6, z], [x + 3, FLOOR - 0.6, z], 1.2, 12, { col: MAT.dark }));
+      return out;
+    }
+  };
+
+  // ---------- props that follow the body ----------
+  function barbell(c, axis, o) {
+    o = o || {};
+    const L = o.len || 33, out = [], sl = o.sleeve || 20.5;
+    out.push({ k: 'rod', a: V.add(c, axis, -sl), b: V.add(c, axis, sl), w: 1.25, col: MAT.chrome, part: 0 });
+    [1, -1].forEach((s) => {
+      out.push({ k: 'rod', a: V.add(c, axis, s * sl), b: V.add(c, axis, s * L), w: 2, col: MAT.chrome, part: s });
+      const plates = o.plates || [[10, 2.6], [10, 2.6]];
+      let z = sl + 1.6;
+      plates.forEach(([r, t], i) => {
+        out.push({ k: 'disc', c: V.add(c, axis, s * (z + t / 2)), n: axis, r, th: t, col: i % 2 ? '#2d2e3b' : MAT.plate, rim: o.rim || '#5a5c70', hub: MAT.chrome, seg: 20, part: s });
+        z += t + 0.3;
+      });
+      out.push({ k: 'disc', c: V.add(c, axis, s * (sl + 0.6)), n: axis, r: 1.9, th: 1.2, col: MAT.chrome, hubR: 0, seg: 10, part: s });
     });
+    return out;
+  }
+  function dumbbell(c, axis, o) {
+    o = o || {};
+    const hl = o.hl || 3.6, r = o.dr || 3.4, t = o.dt || 2.6;
+    return [{ k: 'rod', a: V.add(c, axis, -hl), b: V.add(c, axis, hl), w: 1.3, col: MAT.chrome },
+      { k: 'disc', c: V.add(c, axis, hl + t / 2), n: axis, r, th: t, col: MAT.bell, rim: '#55576b', hubR: 0, seg: 6, rot: Math.PI / 6 },
+      { k: 'disc', c: V.add(c, axis, -hl - t / 2), n: axis, r, th: t, col: MAT.bell, rim: '#55576b', hubR: 0, seg: 6, rot: Math.PI / 6 }];
+  }
 
-    const setL = (els, A, B, off) => {
-      if (!A || !B) return;
-      const dx = off ? FAR_OFF[0] : 0, dy = off ? FAR_OFF[1] : 0;
-      for (const l of els) { l.setAttribute('x1', A[0] + dx); l.setAttribute('y1', A[1] + dy); l.setAttribute('x2', B[0] + dx); l.setAttribute('y2', B[1] + dy); }
+  // Resolve a prop's anchor point on the skeleton
+  function at(B, ref, i) {
+    if (Array.isArray(ref)) return W3(ref);
+    switch (ref) {
+      case 'gr': return B.gr[i];
+      case 'grM': return B.grM;
+      case 'wr': return B.wr[i];
+      case 'el': return B.el[i];
+      case 'an': return B.an[i];
+      case 'anM': return B.anM;
+      case 'kn': return B.kn[i];
+      case 'to': return B.to[i];
+      case 'sh': return B.sh[i];
+      case 'shC': return B.shC;
+      case 'hip': return B.hip;
+      default: return B.grM;
+    }
+  }
+  const AX = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
+  function propPieces(p, B) {
+    const out = [];
+    const both = (f) => { f(0, 1); f(1, -1); };
+    (p.props || []).forEach((pr) => {
+      const side = pr.side; // 0 = near only, 1 = far only
+      const each = (f) => both((i, s) => { if (side == null || side === i) f(i, s); });
+      if (pr.t === 'bb') {
+        const c = pr.at ? at(B, pr.at) : B.grM;
+        const ax = pr.ax ? AX[pr.ax] : V.norm(V.sub(B.gr[0], B.gr[1]));
+        const off = pr.off ? V.add(c, pr.off) : c;
+        out.push(...barbell(off, ax, pr));
+      } else if (pr.t === 'db') {
+        each((i, s) => {
+          let ax = AX[pr.ax || 'z'];
+          if (pr.ax === 'perp') ax = V.norm(V.cross(B.fa[i], [0, 0, 1]));
+          if (pr.ax === 'fa') ax = B.fa[i];
+          out.push(...dumbbell(at(B, pr.at || 'gr', i), ax, pr));
+        });
+      } else if (pr.t === 'kb') {
+        const c = V.add(B.grM, [0, 5.2, 0]);
+        out.push({ k: 'ball', c, r: 5.2, col: MAT.bell }, { k: 'rod', a: V.add(B.gr[0], [0, 0.8, 0]), b: V.add(B.gr[1], [0, 0.8, 0]), w: 1.5, col: MAT.bell });
+      } else if (pr.t === 'bar') { // short straight cable bar / ez bar through both hands
+        const ax = V.norm(V.sub(B.gr[0], B.gr[1])), c = B.grM, L = pr.len || 12;
+        out.push({ k: 'rod', a: V.add(c, ax, -L), b: V.add(c, ax, L), w: 1.6, col: MAT.chrome });
+        if (pr.caps !== false) { out.push({ k: 'disc', c: V.add(c, ax, L + 0.6), n: ax, r: 1.4, th: 1.2, col: MAT.rubber, hubR: 0, seg: 8 }); out.push({ k: 'disc', c: V.add(c, ax, -L - 0.6), n: ax, r: 1.4, th: 1.2, col: MAT.rubber, hubR: 0, seg: 8 }); }
+      } else if (pr.t === 'cable') {
+        const to = pr.to === 'knot' ? knot(B, pr) : at(B, pr.to || 'grM', 0);
+        if (pr.each) each((i, s) => { const f = W3(pr.from); out.push({ k: 'line', a: [f[0], f[1], f[2] * s], b: at(B, pr.to || 'gr', i), w: 0.55, col: MAT.cable, bias: -0.5 }); });
+        else out.push({ k: 'line', a: W3(pr.from), b: to, w: 0.55, col: MAT.cable, bias: -0.5 });
+      } else if (pr.t === 'rope') {
+        const kn = knot(B, pr);
+        each((i) => { out.push({ k: 'rod', a: kn, b: B.gr[i], w: 1.7, col: '#222330', hl: false }); out.push({ k: 'ball', c: V.add(B.gr[i], V.norm(V.sub(B.gr[i], kn)), 1.2), r: 1.4, col: MAT.rubber }); });
+      } else if (pr.t === 'handle') { // D-handles, one per hand
+        each((i) => { const g = at(B, pr.at || 'gr', i), ax = pr.ax ? AX[pr.ax] : [0, 0, 1]; out.push({ k: 'rod', a: V.add(g, ax, -2.4), b: V.add(g, ax, 2.4), w: 1.5, col: MAT.rubber, hl: false }); });
+      } else if (pr.t === 'lever') { // machine lever arms from a fixed pivot to each hand
+        each((i, s) => { const f = W3(pr.from); const a = [f[0], f[1], f[2] * s]; const g = at(B, pr.to || 'gr', i); out.push({ k: 'rod', a, b: g, w: pr.w || 2.2, col: MAT.frame }); if (pr.grip !== false) out.push({ k: 'rod', a: V.add(g, pr.gax ? AX[pr.gax] : [0, 1, 0], -2.6), b: V.add(g, pr.gax ? AX[pr.gax] : [0, 1, 0], 2.6), w: 1.8, col: MAT.rubber, hl: false }); });
+      } else if (pr.t === 'pad') { // arm pads (pec deck)
+        each((i) => { out.push({ k: 'rod', a: B.el[i], b: B.wr[i], w: 5, col: MAT.pad, hl: false, bias: -1.5 }); });
+      } else if (pr.t === 'roller') { // ankle roller (leg extension / curl)
+        const c = V.add(B.anM, pr.off || [0, 0, 0]);
+        out.push({ k: 'disc', c: V.add(c, [0, 0, 5]), n: [0, 0, 1], r: 2.6, th: 6, col: MAT.pad, hub: MAT.dark, hubR: 0.3, seg: 12 });
+        out.push({ k: 'disc', c: V.add(c, [0, 0, -5]), n: [0, 0, 1], r: 2.6, th: 6, col: MAT.pad, hub: MAT.dark, hubR: 0.3, seg: 12 });
+        if (pr.from) { const f = W3(pr.from); out.push({ k: 'rod', a: [f[0], f[1], 10], b: [c[0], c[1], 10], w: 2.2, col: MAT.frame }); out.push({ k: 'rod', a: [c[0], c[1], -9], b: [c[0], c[1], 9], w: 1.3, col: MAT.chrome }); }
+      } else if (pr.t === 'plat') { // leg press platform under the feet
+        const c = V.add(B.anM, pr.off || [0, 0, 0]), n = V.norm(pr.n || [1, -1, 0]);
+        const up = V.norm(V.cross(n, [0, 0, 1]));
+        out.push({ k: 'box', a: V.add(c, up, -10), b: V.add(c, up, 10), th: 2.2, d: 30, col: MAT.frame, hint: [0, 0, 1] });
+        if (pr.sled) { out.push({ k: 'box', a: V.add(V.add(c, n, -6), up, -11), b: V.add(V.add(c, n, -6), up, 3), th: 7, d: 26, col: MAT.dark, hint: [0, 0, 1] }); [1, -1].forEach((s) => out.push({ k: 'rod', a: V.add(V.add(c, n, -6), [0, 0, 13 * s]), b: V.add(V.add(V.add(c, n, -6), [0, 0, 13 * s]), [0, 0, 6 * s]), w: 3, col: MAT.chrome })); }
+      } else if (pr.t === 'landmine') {
+        const piv = W3(pr.from), g = B.grM, d = V.norm(V.sub(g, piv)), end = V.add(g, d, 9);
+        out.push({ k: 'rod', a: piv, b: end, w: 1.6, col: MAT.chrome });
+        out.push({ k: 'disc', c: V.add(g, d, 5), n: d, r: 7.6, th: 2.4, col: MAT.plate, rim: '#5a5c70', seg: 20 });
+        out.push({ k: 'rod', a: V.add(V.add(g, d, -1.2), [0, 0, 6]), b: V.add(V.add(g, d, -1.2), [0, 0, -6]), w: 1.6, col: MAT.rubber, hl: false });
+      } else if (pr.t === 'belt') { // assisted pull-up knee pad etc.
+        const c = at(B, pr.at || 'kn', 0);
+        out.push({ k: 'box', a: V.add(c, [-4, 3, 0]), b: V.add(c, [4, 3, 0]), th: 2, d: 18, col: MAT.pad });
+      } else if (pr.t === 'hex') { // trap bar around the body
+        const c = B.grM, ax = [0, 0, 1], fx = [1, 0, 0];
+        const hx = [[-14, 0], [-7, 12], [7, 12], [14, 0], [7, -12], [-7, -12]].map(([x, z]) => V.add(c, [x * 0.9, 0, z * 1.35]));
+        for (let i = 0; i < 6; i++) out.push({ k: 'rod', a: hx[i], b: hx[(i + 1) % 6], w: 1.6, col: MAT.chrome });
+        each((i, s) => { const g = B.gr[i]; out.push({ k: 'rod', a: V.add(g, fx, -3.5), b: V.add(g, fx, 3.5), w: 1.7, col: MAT.chrome }); });
+        [1, -1].forEach((s) => {
+          out.push({ k: 'rod', a: V.add(c, ax, s * 16), b: V.add(c, ax, s * 30), w: 2, col: MAT.chrome });
+          out.push({ k: 'disc', c: V.add(c, ax, s * 19.5), n: ax, r: 10, th: 2.6, col: MAT.plate, rim: '#5a5c70', seg: 20 });
+          out.push({ k: 'disc', c: V.add(c, ax, s * 22.4), n: ax, r: 10, th: 2.6, col: '#2d2e3b', rim: '#5a5c70', seg: 20 });
+        });
+      } else if (pr.t === 'tpad') { // hack-squat back pad and shoulder pads moving with the body
+        const back = V.mul(B.fwd, -6.6);
+        out.push({ k: 'box', a: V.add(V.add(B.hip, back), B.up, -4), b: V.add(V.add(B.shC, back), B.up, 3), th: 4, d: 15, col: MAT.pad, hint: B.lat });
+        [0, 1].forEach((i) => out.push({ k: 'rod', a: V.add(V.add(B.sh[i], B.up, 3.6), B.fwd, -5), b: V.add(V.add(B.sh[i], B.up, 3.6), B.fwd, 4), w: 4.2, col: MAT.pad, hl: false }));
+        [1, -1].forEach((s) => out.push({ k: 'rod', a: V.add(V.add(V.add(B.hip, back), B.fwd, -3), [0, 0, 15 * s]), b: V.add(V.add(V.add(B.shC, back), B.fwd, -3), [0, 0, 15 * s]), w: 2.4, col: MAT.frame }));
+      } else if (pr.t === 'kpad') { // pads at the knees (hip machines, seated calf)
+        if (pr.side === 'top') {
+          const c = V.add(V.mid(B.kn[0], B.kn[1]), [1, -5, 0]);
+          out.push({ k: 'rod', a: V.add(c, [0, 0, -12]), b: V.add(c, [0, 0, 12]), w: 4.4, col: MAT.pad, hl: false });
+        } else each((i, s) => {
+          const o = (pr.side === 'in' ? -1 : 1) * s * 5.6;
+          const a = V.add(B.km[i], [0, 0, o]), b = V.add(B.kn[i], [2, 0, o]);
+          out.push({ k: 'rod', a, b, w: 5, col: MAT.pad, hl: false });
+          out.push({ k: 'rod', a: V.add(b, [0, 0, o * 0.3]), b: V.add(b, [0, 14, o * 0.6]), w: 2, col: MAT.frame });
+        });
+      } else if (pr.t === 'cuff') {
+        out.push({ k: 'disc', c: B.an[0], n: V.norm(V.sub(B.an[0], B.kn[0])), r: 3.6, th: 2.2, col: '#222330', hubR: 0, seg: 12 });
+      } else if (pr.t === 'band') {
+        out.push({ k: 'rod', a: B.gr[0], b: B.gr[1], w: 1.1, col: '#ff6b6b', hl: false });
+      } else if (pr.t === 'wheel') {
+        const c = V.add(B.grM, [0, 0.8, 0]);
+        out.push({ k: 'disc', c, n: [0, 0, 1], r: 4.6, th: 3, col: MAT.rubber, rim: '#4a4b5c', hub: MAT.chrome, seg: 18 });
+        out.push({ k: 'rod', a: V.add(c, [0, 0, -7]), b: V.add(c, [0, 0, 7]), w: 1.6, col: MAT.chrome });
+      } else if (pr.t === 'stack') { // moving top of a weight stack linked to the handle travel
+        const base = W3(pr.base), g = at(B, pr.to || 'grM', 0), ref = W3(pr.ref);
+        const lift = Math.max(0, Math.min(pr.max || 14, V.len(V.sub(g, ref)) * (pr.k || 0.6)));
+        out.push({ k: 'box', a: V.add(base, [0, -lift, 0]), b: V.add(base, [0, -lift - 5, 0]), th: 4, d: 6, col: '#6a6e88', top: '#8b8fa8', hint: [0, 0, 1] });
+      }
+    });
+    return out;
+  }
+  function knot(B, pr) {
+    const f = W3(pr.from || [60, 0, 0]);
+    return V.add(B.grM, V.norm(V.sub(f, B.grM)), pr.kd || 5);
+  }
+
+  // ---------- the figure ----------
+  const BW = { th: 8.6, sn: 6.4, ua: 6.2, fa: 5.2, foot: 4.4, neck: 4.6, head: 6.1 };
+  function makeFigure(root, color) {
+    const rgb = hexRgb(color);
+    const cols = {
+      shirt: shade(rgb, 0), shirtD: shade(rgb, -0.22),
+      skin: shade(rgb, 0.42), skinD: shade(rgb, 0.22),
+      shorts: shade(rgb, -0.48), shortsD: shade(rgb, -0.58),
+      shoe: '#1b1c26', hair: shade(rgb, -0.62)
     };
+    const mkChain = (segs) => {
+      const g = el('g');
+      const o = segs.map(() => el('line', { stroke: OUTC, 'stroke-linecap': 'round' }));
+      const f = segs.map(() => el('line', { 'stroke-linecap': 'round' }));
+      o.forEach((n) => g.appendChild(n)); f.forEach((n) => g.appendChild(n));
+      root.appendChild(g);
+      return { g, o, f, segs, depth: 0 };
+    };
+    const legs = [0, 1].map(() => mkChain([['hp', 'km', BW.th, 'shorts'], ['km', 'kn', BW.th * 0.86, 'skin'], ['kn', 'an', BW.sn, 'skin'], ['an', 'to', BW.foot, 'shoe']]));
+    const arms = [0, 1].map(() => mkChain([['sh', 'el', BW.ua, 'shirt'], ['el', 'wr', BW.fa, 'skin']]));
+    arms.forEach((a) => { a.hand = el('circle', { stroke: OUTC, 'stroke-width': 0.9 }); a.g.appendChild(a.hand); });
+    // torso
+    const torso = { g: el('g'), depth: 0 };
+    torso.ol = el('polygon', { stroke: OUTC, fill: OUTC, 'stroke-linejoin': 'round' });
+    torso.f = el('polygon', { 'stroke-linejoin': 'round' });
+    torso.shorts = el('polygon', { 'stroke-linejoin': 'round' });
+    torso.g.append(torso.ol, torso.shorts, torso.f);
+    root.appendChild(torso.g);
+    // head + neck
+    const head = { g: el('g'), depth: 0 };
+    head.neckO = el('line', { stroke: OUTC, 'stroke-linecap': 'round' });
+    head.neck = el('line', { 'stroke-linecap': 'round' });
+    head.o = el('circle', { fill: OUTC });
+    head.hair = el('circle', {});
+    head.cid = 'hc' + (++seq);
+    const clip = el('clipPath', { id: head.cid }); head.clipC = el('circle'); clip.appendChild(head.clipC);
+    head.face = el('circle', { 'clip-path': `url(#${head.cid})` });
+    head.shine = el('circle', { fill: '#fff', 'fill-opacity': 0.28, 'clip-path': `url(#${head.cid})` });
+    head.g.append(clip, head.neckO, head.neck, head.o, head.hair, head.face, head.shine);
+    root.appendChild(head.g);
+    return { legs, arms, torso, head, cols };
+  }
+  let seq = 0;
+
+  function drawFigure(F, B, cam) {
+    const s = cam.s, cols = F.cols;
+    const PJ = (p) => proj(cam, p);
+    const near = (d) => (d > 0 ? 0 : d < -3 ? -1 : 0); // unused hook
+    const segLine = (lineO, lineF, A, Bp, w, col) => {
+      const k = (A[3] + Bp[3]) / 2, ww = w * s * k;
+      for (const n of [lineO, lineF]) { n.setAttribute('x1', f2(A[0])); n.setAttribute('y1', f2(A[1])); n.setAttribute('x2', f2(Bp[0])); n.setAttribute('y2', f2(Bp[1])); }
+      lineO.setAttribute('stroke-width', f2(ww + 1.5));
+      lineF.setAttribute('stroke-width', f2(ww));
+      lineF.setAttribute('stroke', col);
+    };
+    // body-relative depth for limb shading: the far side is darker
+    const cenD = PJ(B.hip)[2];
+    const chain = (C, i, pick) => {
+      let dsum = 0, n = 0;
+      const darker = (PJ(B.kn[i])[2] < cenD - 1 || PJ(B.el[i])[2] < cenD - 1) ? 1 : 0;
+      C.segs.forEach((sg, j) => {
+        const A = PJ(pick(sg[0], i)), Bp = PJ(pick(sg[1], i));
+        const base = cols[sg[3]], col = (C.dark = darker) ? shade(base, -0.18) : base;
+        segLine(C.o[j], C.f[j], A, Bp, sg[2], col);
+        dsum += A[2] + Bp[2]; n += 2;
+      });
+      C.depth = dsum / n;
+    };
+    const pick = (k, i) => B[k][i];
+    [0, 1].forEach((i) => {
+      chain(F.legs[i], i, pick);
+      chain(F.arms[i], i, pick);
+      const h = PJ(B.gr[i]), a = F.arms[i];
+      a.hand.setAttribute('cx', f2(h[0])); a.hand.setAttribute('cy', f2(h[1])); a.hand.setAttribute('r', f2(2.5 * s * h[3]));
+      a.hand.setAttribute('fill', a.dark ? cols.skinD : cols.skin);
+      // a limb sorts by its own depth, nudged towards the side it is on
+      F.legs[i].depth += 0; F.arms[i].depth += 0.6;
+    });
+    // torso: hull of a box around shoulders and hips
+    const f = B.fwd, t = F.torso, ps = [];
+    const lat = B.lat;
+    for (const [c, hw, d] of [[V.add(B.shC, B.up, 0.6), 7.8, 4.2], [V.add(V.add(B.shC, B.up, -8), f, -B.arch), 7.4, 4.9], [V.add(V.add(B.hip, B.up, 8), f, -B.arch * 0.8), 6.0, 4.2], [B.hip, 6.5, 4.5]]) {
+      for (const sz of [-1, 1]) for (const sx of [-1, 1]) ps.push(PJ(V.add(V.add(c, lat, sz * hw), f, sx * d)));
+    }
+    const hp = hull(ps);
+    t.ol.setAttribute('points', pts(hp)); t.ol.setAttribute('stroke-width', f2(2.2 * s + 1.5));
+    t.f.setAttribute('points', pts(hp)); t.f.setAttribute('stroke-width', f2(2.2 * s));
+    t.f.setAttribute('fill', cols.shirt); t.f.setAttribute('stroke', cols.shirt);
+    // shorts band over the pelvis
+    const sp = [];
+    for (const [c, hw, d] of [[V.add(B.hip, B.up, 6), 6.7, 4.5], [V.add(B.hip, B.up, -1.5), 6.6, 4.6]]) for (const sz of [-1, 1]) for (const sx of [-1, 1]) sp.push(PJ(V.add(V.add(c, lat, sz * hw), f, sx * d)));
+    const sh = hull(sp);
+    t.shorts.setAttribute('points', pts(sh)); t.shorts.setAttribute('fill', cols.shorts); t.shorts.setAttribute('stroke', cols.shorts); t.shorts.setAttribute('stroke-width', f2(2.2 * s));
+    // shirt colour: lit from the front a little
+    const lum = towards(cam, f);
+    t.f.setAttribute('fill', shade(cols.shirt, lum * 0.08));
+    t.depth = ps.reduce((a, p) => a + p[2], 0) / ps.length;
+    // head
+    const H = F.head, hc = PJ(B.head), nb = PJ(V.add(B.shC, B.up, 1)), r = BW.head * s * hc[3];
+    segLine(H.neckO, H.neck, nb, hc, BW.neck, cols.skinD);
+    for (const c of [H.o]) { c.setAttribute('cx', f2(hc[0])); c.setAttribute('cy', f2(hc[1])); c.setAttribute('r', f2(r + 0.8)); }
+    for (const c of [H.hair, H.clipC]) { c.setAttribute('cx', f2(hc[0])); c.setAttribute('cy', f2(hc[1])); c.setAttribute('r', f2(r)); }
+    H.hair.setAttribute('fill', cols.hair);
+    // the face is a skin disc pushed towards where the head looks; hair shows behind it
+    const look = V.norm(V.add(f, B.up, 0.15)), fp = PJ(V.add(B.head, look, 3)), fz = towards(cam, look);
+    let dx = fp[0] - hc[0], dy = fp[1] - hc[1];
+    const dl = Math.hypot(dx, dy) || 1;
+    const push = fz < 0 ? (-fz) * r * 1.8 : 0;
+    dx += (dx / dl) * push; dy += (dy / dl) * push;
+    // hair sits on top/back: shift the face a little down
+    H.face.setAttribute('cx', f2(hc[0] + dx * 0.85)); H.face.setAttribute('cy', f2(hc[1] + dy * 0.85 + r * 0.2)); H.face.setAttribute('r', f2(r * 0.98));
+    H.face.setAttribute('fill', cols.skin);
+    H.shine.setAttribute('cx', f2(hc[0] - r * 0.35)); H.shine.setAttribute('cy', f2(hc[1] - r * 0.4)); H.shine.setAttribute('r', f2(r * 0.35));
+    H.depth = hc[2] + 0.5;
+    return [F.legs[0], F.legs[1], F.arms[0], F.arms[1], t, H];
+  }
+
+  // ---------- fitting: scale and pivot so every angle fits the box ----------
+  function fitFor(p, eqPieces) {
+    const pts3 = [];
+    const ts = [0, 0.25, 0.5, 0.75, 1];
+    for (const t of ts) {
+      const B = build(poseQ(p, t));
+      pts3.push(B.head, B.hip, B.shC, ...B.gr, ...B.an, ...B.kn, ...B.el, ...B.to);
+      for (const pc of propPieces(p, B)) { if (pc.a) pts3.push(pc.a, pc.b); if (pc.c && pc.k !== 'box') pts3.push(pc.c); }
+    }
+    const body = pts3.slice();
+    for (const s of eqPieces) { if (s.a) pts3.push(s.a, s.b); if (s.c && !Array.isArray(s.c[0])) pts3.push(s.c); if (s.p) pts3.push(...s.p); }
+    // pivot: middle of the body's footprint
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9, ymin = 1e9;
+    for (const q of body) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); z0 = Math.min(z0, q[2]); z1 = Math.max(z1, q[2]); }
+    for (const q of pts3) ymin = Math.min(ymin, q[1]);
+    const px = (x0 + x1) / 2, pz = 0;
+    let R = 0;
+    for (const q of pts3) R = Math.max(R, Math.hypot(q[0] - px, q[2] - pz) + (q === undefined ? 0 : 0));
+    R = Math.max(R + 5, 26);
+    const py = (ymin + FLOOR) / 2;
+    const pitch = (p.pitch != null ? p.pitch : 14) * D2R;
+    const needH = (FLOOR - ymin + 6) * Math.cos(pitch) + 2 * R * Math.sin(pitch);
+    const s = Math.min(1.05, 116 / (2 * R), 96 / needH);
+    return { s, px, py, pz, R, oy: 51 };
+  }
+
+  // ---------- create an animated (or still) figure ----------
+  const instances = new Set();
+  const yawMem = {};
+  function resolve(id) {
+    const [b, v] = String(id || '').split(':');
+    const base = P[b] || P.generic;
+    if (v && base.v && base.v[v]) return Object.assign({}, base, base.v[v], { id: b + ':' + v });
+    return Object.assign({}, base, { id: P[b] ? b : 'generic' });
+  }
+
+  function create(patternId, color, fixedT, opts) {
+    opts = opts || {};
+    const p = resolve(patternId);
+    const base = color || '#ffd23f';
+    const svg = el('svg', { viewBox: '0 0 120 100', class: 'ex-anim v3' });
+    svg.style.setProperty('--fig', base);
+    const eqSpecs = [];
+    (p.eq || []).forEach((e) => { if (Array.isArray(e)) eqSpecs.push(...e.flat(3)); else eqSpecs.push(e); });
+    // precompute box corners once for static boxes
+    eqSpecs.forEach((s) => { if (s.k === 'box' && !s.c8) s.c8 = boxCorners(s.a, s.b, s.th, s.d, s.hint); });
+    const fit = fitFor(p, eqSpecs);
+    const defs = el('defs');
+    const gid = 'fl' + (++seq);
+    defs.innerHTML = `<radialGradient id="${gid}" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#262638"/><stop offset="0.85" stop-color="#191926"/><stop offset="1" stop-color="#14141f"/></radialGradient>`;
+    svg.appendChild(defs);
+    const gFloor = el('g'); svg.appendChild(gFloor);
+    const floor = el('polygon', { fill: `url(#${gid})`, stroke: '#2c2c40', 'stroke-width': 0.6 });
+    const grid = [0, 1, 2, 3].map(() => el('line', { stroke: '#2a2a3d', 'stroke-width': 0.4 }));
+    const shadow = el('polygon', { fill: '#000', 'fill-opacity': 0.32, 'stroke-linejoin': 'round' });
+    gFloor.append(floor, ...grid, shadow);
+    const gLow = el('g'); svg.appendChild(gLow); // supports under the body (bench tops, seats)
+    const gScene = el('g'); svg.appendChild(gScene);
+    const lowPieces = [], scenePieces = [];
+    eqSpecs.forEach((s) => (s.low ? lowPieces : scenePieces).push(makePiece(s.low ? gLow : gScene, s)));
+    const F = makeFigure(gScene, base);
+    // prop pieces: created once from the first pose; their geometry is refreshed every frame
+    const B0 = build(poseQ(p, 0));
+    const propSpecs0 = propPieces(p, B0);
+    const propPcs = propSpecs0.map((s) => makePiece(gScene, s));
+
     const inst = {
       svg, p,
+      yaw: opts.yaw != null ? opts.yaw : (p.yaw != null ? p.yaw : -32),
+      pitch: p.pitch != null ? p.pitch : 14,
       period: p.period || 2600,
       offset: Math.random() * 400,
-      paused: false,
+      paused: false, t: 0, camKey: '', order: '',
       draw(t) {
-        const pos = poseAt(p, t);
-        farEls.forEach(({ s, els }) => setL(els, pos[s[0]], pos[s[1]], s[4] === 'off'));
-        legEls.forEach(({ s, els }) => setL(els, pos[s[0]], pos[s[1]]));
-        armEls.forEach(({ s, els }) => setL(els, pos[s[0]], pos[s[1]]));
-        if (view === 'front') {
-          const pts = ['lsh', 'rsh', 'rhip', 'lhip'].map((k) => pos[k].join(',')).join(' ');
-          polyO.setAttribute('points', pts); poly.setAttribute('points', pts);
-          const neck = [(pos.lsh[0] + pos.rsh[0]) / 2, (pos.lsh[1] + pos.rsh[1]) / 2];
-          setL(neckEls, neck, pos.head);
-        } else { setL(torsoEls, pos.sh, pos.hip); setL(neckEls, pos.sh, pos.head); }
-        for (const c of [headO, head]) { c.setAttribute('cx', pos.head[0]); c.setAttribute('cy', pos.head[1]); }
-        shine.setAttribute('cx', pos.head[0] - 2.2); shine.setAttribute('cy', pos.head[1] - 2.4);
-        hands.forEach(([k, c]) => { if (pos[k]) { c.setAttribute('cx', pos[k][0]); c.setAttribute('cy', pos[k][1]); } });
-        // ground shadow under whatever touches the floor
-        const xs = Object.values(pos).filter((v) => v[1] > 86).map((v) => v[0]);
-        if (xs.length) { const lo = Math.min(...xs), hi = Math.max(...xs); shadow.setAttribute('cx', (lo + hi) / 2); shadow.setAttribute('rx', (hi - lo) / 2 + 9); shadow.style.display = ''; }
-        else shadow.style.display = 'none';
-        (p.props || []).forEach((pr, i) => {
-          const n = propEls[i], at = pos[pr.at || pr.to];
-          if (!n || !at) return;
-          if (pr.t === 'cable') { n.setAttribute('x1', pr.from[0]); n.setAttribute('y1', pr.from[1]); n.setAttribute('x2', at[0]); n.setAttribute('y2', at[1]); }
-          else if (pr.t === 'plate' || pr.t === 'handle' || pr.t === 'db' || pr.t === 'bar') n.setAttribute('transform', `translate(${at[0]} ${at[1]})`);
-          else if (pr.t === 'rope') n.setAttribute('d', `M${at[0]} ${at[1]} l-3 6 M${at[0]} ${at[1]} l3 6`);
-          else if (pr.t === 'plat') { n.setAttribute('x1', at[0] - 5); n.setAttribute('y1', at[1] - 9); n.setAttribute('x2', at[0] + 5); n.setAttribute('y2', at[1] + 9); }
-          else if (pr.t === 'pad') { const a2 = pos[pr.at], b2 = pos[pr.to]; n.setAttribute('x1', a2[0]); n.setAttribute('y1', a2[1]); n.setAttribute('x2', b2[0]); n.setAttribute('y2', b2[1]); }
-        });
-      }
+        inst.t = t;
+        const cam = camera(inst.yaw, inst.pitch, fit);
+        const key = inst.yaw.toFixed(2) + '/' + inst.pitch.toFixed(2);
+        if (key !== inst.camKey) {
+          inst.camKey = key;
+          // floor disc and cross lines
+          const ring = [];
+          for (let i = 0; i < 40; i++) { const a = (i / 40) * Math.PI * 2; ring.push(proj(cam, [fit.px + Math.cos(a) * fit.R, FLOOR, fit.pz + Math.sin(a) * fit.R])); }
+          floor.setAttribute('points', pts(ring));
+          [[1, 0], [0, 1], [0.707, 0.707], [0.707, -0.707]].forEach(([cx, cz], i) => {
+            const r = fit.R * (i < 2 ? 0.98 : 0.6);
+            const A = proj(cam, [fit.px - cx * r, FLOOR, fit.pz - cz * r]), Bp = proj(cam, [fit.px + cx * r, FLOOR, fit.pz + cz * r]);
+            grid[i].setAttribute('x1', f2(A[0])); grid[i].setAttribute('y1', f2(A[1])); grid[i].setAttribute('x2', f2(Bp[0])); grid[i].setAttribute('y2', f2(Bp[1]));
+            grid[i].setAttribute('stroke-opacity', i < 2 ? 1 : 0.5);
+          });
+          lowPieces.forEach((pc) => drawPiece(pc, cam));
+          scenePieces.forEach((pc) => drawPiece(pc, cam));
+          // supports are drawn in their own back-to-front order
+          const lo = lowPieces.slice().sort((a, b) => a.depth - b.depth);
+          lo.forEach((pc) => gLow.appendChild(pc.g));
+        }
+        const B = build(poseQ(p, t));
+        const parts = drawFigure(F, B, cam);
+        const specs = propPieces(p, B);
+        specs.forEach((s, i) => { if (propPcs[i]) { propPcs[i].spec = s; drawPiece(propPcs[i], cam, s); } });
+        // shadow: footprint of the body on the floor
+        const fl = [];
+        const add = (q, r) => { for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; fl.push(proj(cam, [q[0] + Math.cos(a) * r, FLOOR - 0.05, q[2] + Math.sin(a) * r])); } };
+        const lowY = (q) => q[1] > FLOOR - 16;
+        [B.hip, ...B.an, ...B.to, ...B.kn, ...B.gr, B.head, B.shC].forEach((q) => { if (lowY(q)) add(q, 4.2); });
+        if (!fl.length) add(B.hip, 7);
+        shadow.setAttribute('points', pts(hull(fl)));
+        // painter's sort of everything in the scene
+        const all = scenePieces.concat(propPcs, parts);
+        all.sort((a, b) => a.depth - b.depth);
+        const ord = all.map((x) => x.g.__i || (x.g.__i = ++seq)).join(',');
+        if (ord !== inst.order) { inst.order = ord; all.forEach((x) => gScene.appendChild(x.g)); }
+      },
+      setYaw(y) { inst.yaw = y; yawMem[p.id] = y; inst.draw(inst.t); },
+      setPitch(v) { inst.pitch = Math.max(-5, Math.min(60, v)); inst.draw(inst.t); }
     };
+    svg.__ex = inst;
+    if (opts.rotate && yawMem[p.id] != null) inst.yaw = yawMem[p.id];
+    // only animate figures that are on screen
+    if (fixedT === undefined && io) io.observe(svg);
     inst.draw(fixedT === undefined ? 0 : fixedT);
     if (fixedT !== undefined) return svg; // static pose, no animation
     instances.add(inst);
@@ -563,6 +729,45 @@
     return svg;
   }
 
+  // drag-to-rotate on a container that holds one figure (the figure inside may be replaced)
+  function enableRotate(box) {
+    const cur = () => { const s = box.querySelector('svg.ex-anim'); return s && s.__ex; };
+    const inst0 = cur();
+    if (!inst0) return;
+    if (yawMem[inst0.p.id] != null && inst0.yaw !== yawMem[inst0.p.id]) inst0.setYaw(yawMem[inst0.p.id]);
+    box.classList.add('rot');
+    if (!box.querySelector('.rot-hint')) { const h = document.createElement('div'); h.className = 'rot-hint'; h.textContent = '↔ Drag to turn'; box.appendChild(h); }
+    if (box.__rot) return;
+    box.__rot = true;
+    let sx = 0, sy = 0, y0 = 0, p0 = 0, id = null, moved = false, inst = null;
+    box.style.touchAction = 'pan-y';
+    box.addEventListener('pointerdown', (e) => { inst = cur(); if (!inst) return; id = e.pointerId; sx = e.clientX; sy = e.clientY; y0 = inst.yaw; p0 = inst.pitch; moved = false; });
+    box.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== id || !inst) return;
+      const dx = e.clientX - sx, dy = e.clientY - sy;
+      if (!moved && Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+      if (!moved) {
+        // a mostly vertical swipe on a phone scrolls the page instead
+        if (Math.abs(dy) > Math.abs(dx) * 1.3 && e.pointerType === 'touch') { id = null; return; }
+        moved = true; try { box.setPointerCapture(id); } catch (_) {}
+        box.classList.add('turning');
+      }
+      const w = box.clientWidth || 300;
+      inst.setYaw(y0 + (dx / w) * 300);
+      inst.setPitch(p0 + (dy / w) * 120);
+      e.preventDefault();
+    });
+    const end = (e) => {
+      if (e.pointerId !== id) return;
+      id = null; box.classList.remove('turning');
+      if (moved) { box.__justTurned = Date.now(); const h = box.querySelector('.rot-hint'); if (h) h.classList.add('gone'); }
+    };
+    box.addEventListener('pointerup', end); box.addEventListener('pointercancel', end);
+    box.addEventListener('click', (e) => { if (box.__justTurned && Date.now() - box.__justTurned < 350) { e.stopPropagation(); e.preventDefault(); } }, true);
+    box.addEventListener('dblclick', () => { const i = cur(); if (!i) return; delete yawMem[i.p.id]; i.yaw = i.p.yaw != null ? i.p.yaw : -32; i.pitch = i.p.pitch != null ? i.p.pitch : 14; i.draw(i.t); });
+  }
+
+  const io = 'IntersectionObserver' in window ? new IntersectionObserver((es) => { for (const e of es) if (e.target.__ex) e.target.__ex.vis = e.isIntersecting; }) : null;
   let running = false;
   function ensureLoop() {
     if (running) return;
@@ -573,21 +778,33 @@
   function loop(now) {
     if (!instances.size) { running = false; return; }
     for (const inst of instances) {
-      if (!inst.svg.isConnected) { instances.delete(inst); continue; }
-      if (inst.paused) continue;
+      if (!inst.svg.isConnected) { instances.delete(inst); if (io) io.unobserve(inst.svg); continue; }
+      if (inst.paused || inst.vis === false) continue;
       const ph = ((now + inst.offset) % inst.period) / inst.period; // 0..1
+      if (inst.p.cyc) { inst.draw(ph); continue; }
       // go out (0->1) then back (1->0) with a little hold at each end
-      if (inst.p.frames) { inst.draw(ph); continue; }
       let x = ph < 0.5 ? ph * 2 : 2 - ph * 2;
-      if (!inst.p.linear) { x = Math.min(1, Math.max(0, (x - 0.08) / 0.84)); x = ease(x); }
+      if (inst.p.hold) x = 1; // isometric holds breathe a little instead
+      else if (!inst.p.linear) { x = Math.min(1, Math.max(0, (x - 0.08) / 0.84)); x = ease(x); }
       else x = (1 - Math.cos(x * Math.PI)) / 2;
+      if (inst.p.hold) x = 0.5 + 0.5 * Math.sin(ph * Math.PI * 2);
       inst.draw(x);
     }
     requestAnimationFrame(loop);
   }
 
   window.ExAnim = {
-    create, guessPattern,
-    patterns: Object.keys(P).filter((k) => k !== 'generic').map((k) => ({ id: k, label: P[k].label }))
+    create, enableRotate, guessPattern: (n) => (window.ExAnimGuess ? window.ExAnimGuess(n) : 'generic'),
+    get patterns() {
+      const out = [];
+      for (const k in P) {
+        if (k === 'generic' || P[k].hide) continue;
+        out.push({ id: k, label: P[k].label });
+        if (P[k].v) for (const v in P[k].v) if (P[k].v[v].label) out.push({ id: k + ':' + v, label: P[k].v[v].label });
+      }
+      return out;
+    },
+    has: (id) => { const [b, v] = String(id || '').split(':'); return !!P[b] && (!v || !!(P[b].v && P[b].v[v])); },
+    _P: P, _EQ: EQ, _MAT: MAT, _FLOOR: FLOOR, _build: build, _poseQ: poseQ
   };
 })();
