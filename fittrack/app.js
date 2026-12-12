@@ -724,7 +724,7 @@
     const cur = plannedWo(k) || 'rest';
     const opts = S.order.filter((id) => S.workouts[id]).map((id) => [id, S.workouts[id].name.replace(/^Workout\s*/i, '') || id]).concat([['rest', 'Rest']]);
     return `<div class="chips">${opts.map(([id, nm]) =>
-      `<button class="chip ${cur === id ? 'on' : ''}" data-act="set-wo" data-v="${id}">${esc(nm)}</button>`).join('')}</div>`;
+      `<button class="chip ${cur === id ? 'on' : ''}" data-act="set-wo" data-v="${id}">${esc(nm)}</button>`).join('')}</div>${S.days[k] && S.days[k].swap ? `<div class="muted tiny" style="margin-top:8px">🔄 Rest day swapped with ${DAYS[dateOf(S.days[k].swap).getDay()]}${S.days[k].swap >= todayKey() ? '. Pick the workout again to undo' : ''}</div>` : `<div class="muted tiny" style="margin-top:8px">Skipping the gym? Tap Rest to move this week's rest day here.</div>`}`;
   }
   function glassSvg(fill) {
     const top = 14, bot = 74, y = bot - (bot - top) * fill;
@@ -1541,6 +1541,45 @@ Judge only what is visible; never invent details. In "reason", speak to the user
       <button class="btn block" data-act="close-modal" style="margin-top:8px">Later</button>`);
   }
 
+  // ---------- moving a rest day ----------
+  // Rest on a gym day swaps with this week's next planned rest day, which takes the skipped workout.
+  // Rest days per week never go up, so Rest can't be used as a free pass.
+  const weekDays = (k) => { const ws = weekStart(k); return [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(ws, i)); };
+  const hasLifted = (x) => { const d = S.days[x]; return !!(d && Object.values(d.log || {}).some((l) => (l.sets || []).some((st) => st.done))); };
+  function clearSwap(x) { const d = S.days[x]; if (d) { delete d.wo; delete d.swap; } }
+  function setDayWo(k, v) {
+    const d = day(k, true), sched = schedWo(k) || 'rest', partner = d.swap, today = todayKey();
+    if (partner) {
+      // the day that took the moved workout can switch to another workout freely
+      if (plannedWo(k) && v !== 'rest') { d.wo = v; return true; }
+      // otherwise undo the swap: put both days back the way the schedule had them
+      if (partner < today || hasLifted(partner) || hasLifted(k)) {
+        toast('💤', `This day was swapped with ${DAYS[dateOf(partner).getDay()]}, which has already happened. It can't be swapped back now`);
+        return false;
+      }
+      clearSwap(partner); clearSwap(k);
+      toast('↩️', `Swap undone. ${DAYS[dateOf(partner).getDay()]} is back to normal`);
+      if ((plannedWo(k) || 'rest') === v) return true;
+    }
+    if (v !== 'rest') { if (v === sched) delete d.wo; else d.wo = v; return true; }
+    // v === 'rest' on a gym day: find this week's next rest day to swap with
+    const wk = weekDays(k), moving = plannedWo(k);
+    const allowed = wk.filter((x) => !schedWo(x)).length, used = wk.filter((x) => !plannedWo(x)).length;
+    if (used < allowed || !moving) { if (sched === 'rest') delete d.wo; else d.wo = 'rest'; return true; }
+    const cand = wk.filter((x) => x !== k && x >= today && !plannedWo(x) && !hasLifted(x) && !(S.days[x] && S.days[x].swap));
+    const target = cand.find((x) => !schedWo(x)) || cand[0];
+    if (!target) {
+      toast('💤', "You've used this week's rest day. A missed day is still covered by your free rest day or an excuse");
+      return false;
+    }
+    const wn = S.workouts[moving].name, dn = DAYS[dateOf(target).getDay()];
+    if (!confirm(`Rest ${k === today ? 'today' : 'on ' + DAYS[dateOf(k).getDay()]} instead of ${dn}?\n\n${dn} becomes your ${wn} day, so you still get every workout in this week.`)) return false;
+    d.wo = 'rest'; d.swap = target;
+    const td = day(target, true); td.wo = moving; td.swap = k;
+    toast('🔄', `Rest day moved. ${dn}: ${wn}`);
+    return true;
+  }
+
   // rest timer
   let audioCtx;
   function beep() {
@@ -2235,8 +2274,8 @@ Judge only what is visible; never invent details. In "reason", speak to the user
       case 'set-wo': {
         ev.stopPropagation();
         const d = day(k, true), v = t.dataset.v;
-        const sched = schedWo(k) || 'rest';
-        if (v === sched) delete d.wo; else d.wo = v;
+        if ((plannedWo(k) || 'rest') === v) break;
+        if (!setDayWo(k, v)) break;
         d.finished = false; ui.open = null;
         save(); render(); celebrate(before); break;
       }
