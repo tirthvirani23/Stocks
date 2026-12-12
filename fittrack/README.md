@@ -26,11 +26,13 @@ Every **perfect week** (all 7 days complete) banks one extra rest day, up to 3. 
 Photos must be taken on the day they prove. The app reads each photo's date and refuses photos from other days.
 
 ## Features
-- An exercise library of 120+ well-known lifts with 110+ 3D animations on real equipment (racks, benches, cables, machines): search or browse by muscle when adding an exercise, and its sets, reps, type and animation are filled in for you.
+- Swap suggestions when editing an exercise: other exercises that train the same muscles.
+- Day and night mode (More → Appearance: Night, Day or Auto to follow the phone).
+- An exercise library of 165+ well-known lifts with 125+ 3D animations on real equipment (racks, benches, cables, machines): search or browse by muscle when adding an exercise, and its sets, reps, type and animation are filled in for you.
 - Ready-made workouts: search "legs", "abs", "chest", "push", "full body" and so on to get 2–3 complete workouts. Add one as a new workout (then pick its day) or add all its exercises to an existing workout.
 - Cardio timer with 12 cardio types, calorie estimates from your bodyweight, distance and pace, interval sessions with beeps (walk/jog, HIIT, 12-3-30 and an 8-level walk-to-run plan), and a cardio progress chart with personal bests on the Streaks tab.
 - Workouts A, B and C from the programme: A Mon, B Tue, C Wed, then A Thu, B Fri, C Sat. Sunday is rest. Edit exercises, sets, reps, order and schedule any time in **Plan**.
-- A 3D demo for each exercise that you can drag to turn and see from any angle, posture instructions (set up, move, avoid) written for every exercise, editable weight and reps for each set, the numbers from last time, a hint to add weight, and a rest timer.
+- A 3D demo for each exercise that you can drag to turn and see from any angle, with the muscles it works highlighted and named on the figure (main muscles in red, helpers in orange), posture instructions (set up, move, avoid) written for every exercise, editable weight and reps for each set, the numbers from last time, a hint to add weight, and a rest timer.
 - A strength chart for every exercise and 🏆 personal-record alerts.
 - Recommended weight and reps for each exercise, using double progression: add reps until every set hits the top of the range for 2 sessions, then add weight (+2.5 kg compound, +2 kg isolation) and start again at the bottom of the range. Tap *Apply* to fill in your sets.
 - A weekly recap every Monday comparing last week with the week before.

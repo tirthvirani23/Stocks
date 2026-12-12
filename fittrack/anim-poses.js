@@ -865,6 +865,124 @@
   P.generic = P.curl;
 
   // ---------- name -> animation guess for custom exercises ----------
+
+  // ================= MORE EXERCISES =================
+  const MAT_MAT = (x0, x1) => [E.box([x0, FL - 0.4, 0], [x1, FL - 0.4, 0], 0.8, 24, { col: '#3a2f4a', low: true })];
+  P.pushup.v.pike = { label: 'Pike push-up', yaw: -30, k: [
+    { hip: [56, 56], tr: -48, hd: -48, ap: [40, 92, 6], kp: [0, 1, 0], fo: -72, gp: [88, 96, 11], ep: [-1, 0.3, 0.5] },
+    { hip: [59, 60], tr: -60, hd: -45, ap: [40, 92, 6], kp: [0, 1, 0], fo: -72, gp: [88, 96, 11], ep: [-1, 0.4, 0.6] }] };
+  P.rdl.v.single = { label: 'Single-leg RDL', props: [{ t: 'db', ax: 'z' }], k: [
+    { hip: [56, 55], tr: 92, hd: 92, ap: [56, ANK, 6], kp: [1, 0, 0.3], ap2: [50, 89, -6], kp2: [1, 0, 0], fo2: -40, gp: [58, 58, 11], ep: [0, 1, 0.2] },
+    { hip: [40, 58], tr: 14, hd: 22, ap: [56, ANK, 6], kp: [1, 0, 0.3], ap2: [1, 63, -6], kp2: [0, -1, 0], fo2: -96, gp: [62, 87, 9], ep: [0, 1, 0.2] }] };
+  P.squat.v.box = { label: 'Box squat', eq: [squatRack(40, 27), [E.box([33, FL, 0], [33, 80.5, 0], 13, 16, { col: M.box, top: '#5a5e74', hint: [0, 0, 1] })]], k: [
+    legsIK([57, 55.3], { tr: 90, ap: [59, ANK, 10], kp: [1, 0, 0.6], ftb: 20, gpr: [-4.2, 1, 15], ep: [-0.6, 1, 0.3] }),
+    legsIK([37, 76], { tr: 54, hd: 62, ap: [59, ANK, 10], kp: [1, 0, 0.6], ftb: 20, gpr: [-4.2, 1, 15], ep: [-0.6, 1, 0.3] })] };
+  Object.assign(P, {
+    invrow: {
+      label: 'Inverted row', yaw: -36,
+      eq: [[...pairZ(E.box, [45.3, FL, 30], [45.3, 14, 30], 3, 3, { hint: [1, 0, 0] }), ...pairZ(E.rod, [37, FL - 0.8, 30], [53, FL - 0.8, 30], 2.6), E.rod([45.3, 47.4, -30], [45.3, 47.4, 30], 1.6, { col: M.chrome }), E.box([45.3, 13, -31], [45.3, 13, 31], 3, 3)]],
+      k: [
+        { hip: [58.2, 81.6], tr: 161, hd: 158, ap: [96, ANK, 6], kp: [0, -1, 0], gp: [45.3, 47.4, 13], ep: [0.3, 0, 1] },
+        { hip: [64.5, 70], tr: 142, hd: 136, ap: [96, ANK, 6], kp: [0, -1, 0], gp: [45.3, 47.4, 13], ep: [-1, 0.2, 0.8] }
+      ]
+    },
+    landpress: {
+      label: 'Landmine press', yaw: -40,
+      eq: [[E.box([112, FL - 1.5, 0], [118, FL - 1.5, 0], 3, 8, { col: M.dark })]],
+      k: [
+        { an: 'hip', hip: [52, 56], tr: 82, hd: 86, ap: [62, ANK, 6], kp: [1, 0, 0.2], ap2: [36, ANK, -6], kp2: [1, 0.2, 0], fo2: -20, gp: [66, 37, 2.5], gp2: [66, 37, -2.5], ep: [0.2, -1, 1], ep2: [0.2, -1, -1] },
+        { an: 'hip', hip: [54, 56], tr: 80, hd: 84, ap: [62, ANK, 6], kp: [1, 0, 0.2], ap2: [36, ANK, -6], kp2: [1, 0.2, 0], fo2: -20, gp: [85, 17, 2.5], gp2: [85, 17, -2.5], ep: [0, -1, 0.6], ep2: [0, -1, -0.6] }
+      ],
+      props: [{ t: 'landmine', from: [115, 95, 0], pl: -7, ext: 1.5, pr: 6, th: false }]
+    },
+    wallsit: {
+      label: 'Wall sit', yaw: -40, hold: true, period: 3600,
+      eq: [wall(36)],
+      k: [
+        { an: 'ft', at: [62, ANK], tr: 90, hd: 92, th: [0, 5], sn: [-90, 3], ua: [-90, 10], fa: [-90, 6] },
+        { an: 'ft', at: [62, ANK], tr: 90, hd: 92, th: [1, 5], sn: [-89, 3], ua: [-90, 10], fa: [-90, 6] }
+      ]
+    },
+    deadbug: {
+      label: 'Dead bug', yaw: -50, cyc: true, period: 3200,
+      eq: [MAT_MAT(8, 100)],
+      k: (() => {
+        const b = { hip: [56, 92], tr: 180, hd: 178, th: [90, 4], sn: [0, 0], fo: 90, ua: [90, 8], fa: [90, 8] };
+        const A = Q(b, { th: [8, 4], sn: [4, 0], fo: 95, ua2: [172, 8], fa2: [172, 8], th2: [90, 4], sn2: [0, 0], ua: [90, 8], fa: [90, 8] });
+        const C = Q(b, { th2: [8, 4], sn2: [4, 0], fo2: 95, ua: [172, 8], fa: [172, 8], th: [90, 4], sn: [0, 0], ua2: [90, 8], fa2: [90, 8] });
+        const B0 = Q(b, { th2: [90, 4], sn2: [0, 0], ua2: [90, 8], fa2: [90, 8], fo2: 90 });
+        return [B0, A, B0, C, B0];
+      })()
+    },
+    birddog: {
+      label: 'Bird dog', yaw: -30, period: 3000,
+      eq: [MAT_MAT(16, 104)],
+      k: [
+        { an: 'kn', at: [42, 93.4], th: [-90, 2], sn: [180, 0], fo: 270, th2: [-90, 2], sn2: [180, 0], fo2: 270, tr: 0, hd: -10, gp: [71, 96, 9], ep: [-1, 0, 0] },
+        { an: 'kn', at: [42, 93.4], th: [-90, 2], sn: [180, 0], fo: 270, th2: [-178, 2], sn2: [-178, 0], fo2: 266, tr: 0, hd: 2, gp: [101, 70, 5], gp2: [71, 96, -9], ep: [0, 1, 0.2], ep2: [-1, 0, 0] }
+      ]
+    },
+    climber: {
+      label: 'Mountain climber', yaw: -30, cyc: true, period: 1000,
+      eq: [MAT_MAT(10, 104)],
+      k: (() => {
+        const b = { hip: [62.5, 74.5], tr: 22, hd: 22, kp: [0, 1, 0.2], fo: -72, gp: [90, 96, 12.5], ep: [-0.6, -1, 0.7] };
+        const A = Q(b, { ap: [58, 84, 5], kp: [1, 0.4, 0.2], fo: -40, ap2: [26, 92, -6], kp2: [0, 1, 0], fo2: -72 });
+        const C = Q(b, { ap2: [58, 84, -5], kp2: [1, 0.4, -0.2], fo2: -40, ap: [26, 92, 6], fo: -72 });
+        return [A, C, A];
+      })()
+    },
+    vup: {
+      label: 'V-up', yaw: -40,
+      eq: [MAT_MAT(4, 108)],
+      k: [
+        { hip: [54, 92], tr: 180, hd: 178, th: [-2, 3], sn: [-2, 0], fo: 80, ua: [178, 8], fa: [178, 8] },
+        { hip: [54, 92], tr: 126, hd: 118, arch: 2, th: [50, 3], sn: [50, 0], fo: 130, ua: [10, 8], fa: [12, 8] }
+      ],
+      v: {
+        hollow: { label: 'Hollow hold', hold: true, period: 3600, k: [
+          { hip: [54, 92], tr: 164, hd: 150, arch: 1.5, th: [14, 3], sn: [14, 0], fo: 100, ua: [168, 8], fa: [168, 8] },
+          { hip: [54, 92], tr: 162, hd: 148, arch: 1.5, th: [15, 3], sn: [15, 0], fo: 100, ua: [166, 8], fa: [166, 8] }] }
+      }
+    },
+    bicycle: {
+      label: 'Bicycle crunch', yaw: -40, cyc: true, period: 1800,
+      eq: [MAT_MAT(8, 100)],
+      k: (() => {
+        const b = { hip: [52, 92], tr: 150, hd: 140, arch: 2, gpr: [-1, 10, 7.5], ep: [0, -0.6, 1] };
+        const A = Q(b, { tw: 30, th: [58, 4], sn: [-30, 0], fo: 60, th2: [12, 4], sn2: [10, 0], fo2: 95 });
+        const C = Q(b, { tw: -30, th2: [58, 4], sn2: [-30, 0], fo2: 60, th: [12, 4], sn: [10, 0], fo: 95 });
+        return [A, C, A];
+      })()
+    },
+    superman: {
+      label: 'Superman', yaw: -40,
+      eq: [MAT_MAT(0, 116)],
+      k: [
+        { hip: [42, 92], tr: 0, hd: 0, th: [180, 4], sn: [180, 0], fo: -90, ua: [0, 10], fa: [0, 10] },
+        { hip: [42, 91.5], tr: 12, hd: 18, arch: -1.5, th: [170, 4], sn: [170, 0], fo: -95, ua: [16, 10], fa: [16, 10] }
+      ]
+    },
+    pallof: {
+      label: 'Pallof press', yaw: -58,
+      eq: [tower(58, 46, 10, { sz: 4 }), [E.pulley([58, 40, 41])]],
+      k: [
+        legsIK([56, 57], { tr: 90, ap: [57, ANK, 10], kp: [1, 0, 0.6], gp: [67, 42, 1.5], gp2: [67, 42, -1.5], ep: [0, 1, 0.8], ep2: [0, 1, -0.8] }),
+        legsIK([56, 57], { tr: 90, ap: [57, ANK, 10], kp: [1, 0, 0.6], gp: [87, 42, 1.5], gp2: [87, 42, -1.5], ep: [0, 1, 0.6], ep2: [0, 1, -0.6] })
+      ],
+      props: [{ t: 'cable', from: [58, 40, 41] }, { t: 'handle', ax: 'y' }]
+    },
+    pullthrough: {
+      label: 'Cable pull-through', yaw: -36,
+      eq: [tower(14, 0, 40, { sx: -4 }), [E.pulley([18, 90, 0])]],
+      k: [
+        legsIK([56, 55], { tr: 90, hd: 90, ap: [58, ANK, 10], kp: [1, 0, 0.5], gp: [62, 66, 2], ep: [0, 1, 0.5] }),
+        legsIK([40, 61], { tr: 26, hd: 34, ap: [58, ANK, 10], kp: [1, 0, 0.5], gp: [44, 76, 2], ep: [0, 1, 0.5] })
+      ],
+      props: [{ t: 'rope', from: [18, 90, 0], kd: 4 }, { t: 'cable', from: [18, 90, 0], to: 'knot', kd: 4 }]
+    }
+  });
+
   window.ExAnimGuess = function (name) {
     const n = (name || '').toLowerCase();
     const has = (...w) => w.some((x) => n.includes(x));
@@ -877,6 +995,26 @@
     if (has('nordic')) return 'nordic';
     if (has('leg curl', 'hamstring curl')) return 'legcurl';
     if (has('abduct')) return 'hipabd';
+    if (has('pike')) return 'pushup:pike';
+    if (has('inverted row', 'australian', 'body row')) return 'invrow';
+    if (has('landmine') && has('press')) return 'landpress';
+    if (has('meadows')) return 'tbar';
+    if (has('wall sit', 'wall squat')) return 'wallsit';
+    if (has('dead bug', 'deadbug')) return 'deadbug';
+    if (has('bird dog', 'birddog')) return 'birddog';
+    if (has('mountain climber')) return 'climber';
+    if (has('hollow')) return 'vup:hollow';
+    if (has('v-up', 'v up', 'jackknife')) return 'vup';
+    if (has('bicycle')) return 'bicycle';
+    if (has('pallof')) return 'pallof';
+    if (has('superman')) return 'superman';
+    if (has('pull-through', 'pull through')) return 'pullthrough';
+    if (has('single-leg', 'single leg', 'one leg') && has('rdl', 'romanian', 'deadlift')) return 'rdl:single';
+    if (has('box squat')) return 'squat:box';
+    if (has('bodyweight squat', 'air squat', 'jump squat')) return 'bwsquat';
+    if (has('frog pump')) return 'hipthrust:bridge';
+    if (has('glute-ham', 'glute ham')) return 'nordic';
+    if (has('pull-apart', 'pull apart')) return 'pullapart';
     if (has('adduct')) return 'hipabd:add';
     if (has('seated calf')) return 'calf:seated';
     if (has('calf')) return 'calf';

@@ -433,10 +433,10 @@
         out.push({ k: 'box', a: V.add(c, up, -10), b: V.add(c, up, 10), th: 2.2, d: 30, col: MAT.frame, hint: [0, 0, 1] });
         if (pr.sled) { out.push({ k: 'box', a: V.add(V.add(c, n, -6), up, -11), b: V.add(V.add(c, n, -6), up, 3), th: 7, d: 26, col: MAT.dark, hint: [0, 0, 1] }); [1, -1].forEach((s) => out.push({ k: 'rod', a: V.add(V.add(c, n, -6), [0, 0, 13 * s]), b: V.add(V.add(V.add(c, n, -6), [0, 0, 13 * s]), [0, 0, 6 * s]), w: 3, col: MAT.chrome })); }
       } else if (pr.t === 'landmine') {
-        const piv = W3(pr.from), g = B.grM, d = V.norm(V.sub(g, piv)), end = V.add(g, d, 9);
+        const piv = W3(pr.from), g = B.grM, d = V.norm(V.sub(g, piv)), end = V.add(g, d, pr.ext != null ? pr.ext : 9);
         out.push({ k: 'rod', a: piv, b: end, w: 1.6, col: MAT.chrome });
-        out.push({ k: 'disc', c: V.add(g, d, 5), n: d, r: 7.6, th: 2.4, col: MAT.plate, rim: '#5a5c70', seg: 20 });
-        out.push({ k: 'rod', a: V.add(V.add(g, d, -1.2), [0, 0, 6]), b: V.add(V.add(g, d, -1.2), [0, 0, -6]), w: 1.6, col: MAT.rubber, hl: false });
+        out.push({ k: 'disc', c: V.add(g, d, pr.pl != null ? pr.pl : 5), n: d, r: pr.pr || 7.6, th: 2.4, col: MAT.plate, rim: '#5a5c70', seg: 20 });
+        if (pr.th !== false) out.push({ k: 'rod', a: V.add(V.add(g, d, -1.2), [0, 0, 6]), b: V.add(V.add(g, d, -1.2), [0, 0, -6]), w: 1.6, col: MAT.rubber, hl: false });
       } else if (pr.t === 'belt') { // assisted pull-up knee pad etc.
         const c = at(B, pr.at || 'kn', 0);
         out.push({ k: 'box', a: V.add(c, [-4, 3, 0]), b: V.add(c, [4, 3, 0]), th: 2, d: 18, col: MAT.pad });
@@ -603,6 +603,145 @@
     return [F.legs[0], F.legs[1], F.arms[0], F.arms[1], t, H];
   }
 
+  // ---------- muscles: where each one sits on the body, for highlights and labels ----------
+  // every region gives, for a side i (0 = near, 1 = far), a patch: centre c, half-axes u and v, and its outward normal n
+  const perp = (v, a, fb) => { const p = V.sub(v, V.mul(a, V.dot(v, a))); return V.len(p) > 0.25 ? V.norm(p) : (fb ? perp(fb, a) : V.norm(p)); };
+  const patch = (c, n, a, la, lb) => { const w = V.norm(V.cross(n, a)); return { c, n, u: V.mul(a, la), v: V.mul(w, lb) }; };
+  const armFrame = (B, i) => {
+    const a = V.norm(V.sub(B.el[i], B.sh[i]));
+    const nb = perp(B.fa[i], a, B.fwd);
+    return { a, nb };
+  };
+  const legFrame = (B, i) => {
+    const a = V.norm(V.sub(B.kn[i], B.hp[i])), sv = V.norm(V.sub(B.an[i], B.kn[i]));
+    const nq = perp(V.mul(sv, -1), a, B.fwd);
+    return { a, sv, nq };
+  };
+  const tor = (B, base, up, fw, lt, s) => V.add(V.add(V.add(base, B.up, up), B.fwd, fw), B.lat, lt * s);
+  const MREG = {
+    chestU: { part: 't', f: (B, s) => patch(tor(B, B.shC, -3.4, 4.6, 3.7, s), V.norm(V.add(B.fwd, B.up, 0.35)), B.lat, 3.3, 1.7) },
+    chestM: { part: 't', f: (B, s) => patch(tor(B, B.shC, -6.2, 4.9 - B.arch * 0.5, 3.9, s), B.fwd, B.lat, 3.5, 1.7) },
+    chestL: { part: 't', f: (B, s) => patch(tor(B, B.shC, -8.9, 4.7 - B.arch, 3.8, s), V.norm(V.add(B.fwd, B.up, -0.3)), B.lat, 3.2, 1.3) },
+    abs: { part: 't', one: true, f: (B) => patch(tor(B, B.hip, 12, 4.5 - B.arch * 0.9, 0, 1), B.fwd, B.up, 6.2, 2.6) },
+    obliques: { part: 't', f: (B, s) => patch(tor(B, B.hip, 11, 2.2, 5.7, s), V.mul(B.lat, s), B.up, 5, 1.9) },
+    hipflex: { part: 't', f: (B, s) => patch(tor(B, B.hip, 2.4, 4.2, 3.4, s), B.fwd, B.up, 1.8, 1.6) },
+    traps: { part: 't', f: (B, s) => patch(tor(B, B.shC, 1.3, -1.6, 3.5, s), V.norm(V.add(B.up, B.fwd, -0.8)), B.lat, 3.1, 1.7) },
+    midback: { part: 't', f: (B, s) => patch(tor(B, B.shC, -4.6, -4.5, 2.4, s), V.mul(B.fwd, -1), B.up, 3, 1.9) },
+    lats: { part: 't', f: (B, s) => patch(tor(B, B.shC, -10, -3.4, 5.4, s), V.norm(V.add(V.mul(B.fwd, -1), B.lat, 0.65 * s)), B.up, 6, 2.5) },
+    lowback: { part: 't', f: (B, s) => patch(tor(B, B.hip, 7.2, -4.4, 1.9, s), V.mul(B.fwd, -1), B.up, 4.4, 1.3) },
+    glutes: { part: 't', f: (B, s) => patch(tor(B, B.hip, -0.6, -4.5, 3.2, s), V.mul(B.fwd, -1), B.up, 3.3, 2.8) },
+    gluteMed: { part: 't', f: (B, s) => patch(tor(B, B.hip, 2.2, -1.2, 6.5, s), V.mul(B.lat, s), B.up, 2.4, 2.2) },
+    deltF: { part: 'a', f: (B, s, i) => { const { a } = armFrame(B, i), n = perp(B.fwd, a, B.up); return patch(V.add(V.add(B.sh[i], a, 2), n, 2.9), n, a, 2.6, 2) } },
+    deltS: { part: 'a', f: (B, s, i) => { const { a } = armFrame(B, i), n = perp(V.mul(B.lat, s), a, B.up); return patch(V.add(V.add(B.sh[i], a, 2), n, 3), n, a, 2.7, 2.1) } },
+    deltR: { part: 'a', f: (B, s, i) => { const { a } = armFrame(B, i), n = perp(V.mul(B.fwd, -1), a, B.up); return patch(V.add(V.add(B.sh[i], a, 2), n, 2.9), n, a, 2.6, 2) } },
+    biceps: { part: 'a', f: (B, s, i) => { const { a, nb } = armFrame(B, i); return patch(V.add(V.add(V.mid(B.sh[i], B.el[i]), a, 1), nb, 2.6), nb, a, 4.4, 1.7) } },
+    triceps: { part: 'a', f: (B, s, i) => { const { a, nb } = armFrame(B, i), n = V.mul(nb, -1); return patch(V.add(V.mid(B.sh[i], B.el[i]), n, 2.7), n, a, 5, 1.8) } },
+    brach: { part: 'a', f: (B, s, i) => { const { a, nb } = armFrame(B, i), n = perp(V.add(V.mul(B.lat, s), nb, 0.6), a, nb); return patch(V.add(V.add(B.el[i], a, -3.4), n, 2.6), n, a, 2.4, 1.4) } },
+    forearm: { part: 'a', f: (B, s, i) => { const fv = B.fa[i], n = perp(V.add(V.mul(B.lat, s), B.up, 0.4), fv, B.fwd); return patch(V.add(V.add(B.el[i], fv, 4.4), n, 2.1), n, fv, 4, 1.5) } },
+    quads: { part: 'l', f: (B, s, i) => { const { a, nq } = legFrame(B, i); return patch(V.add(V.add(V.mid(B.hp[i], B.kn[i]), a, 1.2), nq, 3.4), nq, a, 6.8, 2.7) } },
+    hams: { part: 'l', f: (B, s, i) => { const { a, nq } = legFrame(B, i), n = V.mul(nq, -1); return patch(V.add(V.add(V.mid(B.hp[i], B.kn[i]), a, 0.8), n, 3.4), n, a, 6.6, 2.5) } },
+    adductors: { part: 'l', f: (B, s, i) => { const { a } = legFrame(B, i), n = perp(V.mul(B.lat, -s), a, B.fwd); return patch(V.add(V.add(V.mid(B.hp[i], B.kn[i]), a, -1.6), n, 3.2), n, a, 5, 1.9) } },
+    calves: { part: 'l', f: (B, s, i) => { const sv = V.norm(V.sub(B.an[i], B.kn[i])), n = perp(V.sub(B.an[i], B.to[i]), sv, V.mul(B.fwd, -1)); return patch(V.add(V.add(B.kn[i], sv, 6.4), n, 2.6), n, sv, 4.6, 1.9) } }
+  };
+  const MNAME = {
+    chestU: 'Upper pecs', chestM: 'Mid pecs', chestL: 'Lower pecs', abs: 'Abs', obliques: 'Obliques', hipflex: 'Hip flexors',
+    traps: 'Upper traps', midback: 'Rhomboids & mid traps', lats: 'Lats', lowback: 'Lower back', glutes: 'Glutes', gluteMed: 'Glute med',
+    deltF: 'Front delts', deltS: 'Side delts', deltR: 'Rear delts', biceps: 'Biceps', triceps: 'Triceps', brach: 'Brachialis', forearm: 'Forearms',
+    quads: 'Quads', hams: 'Hamstrings', adductors: 'Adductors', calves: 'Calves'
+  };
+  const MCOL = { p: '#ff4d5e', s: '#ffaa2b' };
+  function makeMuscles(F, root, spec) {
+    const list = [];
+    const add = (id, lvl) => {
+      const R = MREG[id]; if (!R) return;
+      const sides = R.one ? [0] : [0, 1];
+      const ps = sides.map((i) => {
+        const parent = R.part === 't' ? F.torso.g : R.part === 'a' ? F.arms[i].g : F.legs[i].g;
+        const n = el('polygon', { fill: MCOL[lvl], stroke: shade(hexRgb(MCOL[lvl]), -0.35), 'stroke-width': 0.35, 'stroke-linejoin': 'round' });
+        parent.appendChild(n);
+        return { i, n };
+      });
+      list.push({ id, lvl, R, ps });
+    };
+    (spec.p || []).forEach((id) => add(id, 'p'));
+    (spec.s || []).forEach((id) => { if (!(spec.p || []).includes(id)) add(id, 's'); });
+    const gLab = el('g', { class: 'mlab' });
+    root.appendChild(gLab);
+    list.forEach((m) => {
+      m.line = el('line', { stroke: MCOL[m.lvl], 'stroke-width': 0.45 });
+      m.dot = el('circle', { r: 0.95, fill: MCOL[m.lvl], stroke: '#0c0c13', 'stroke-width': 0.3 });
+      m.rect = el('rect', { rx: 2.6, height: 5.6, fill: '#0f0f18', 'fill-opacity': 0.88, stroke: MCOL[m.lvl], 'stroke-width': 0.45 });
+      m.txt = el('text', { 'font-size': 3.4, 'font-weight': 700, fill: '#fff', 'dominant-baseline': 'central' });
+      m.txt.textContent = MNAME[m.id];
+      m.w = MNAME[m.id].length * 1.86 + 4.2;
+      gLab.append(m.line, m.rect, m.txt, m.dot);
+    });
+    return { list, gLab, labels: spec.labels !== false };
+  }
+  function drawMuscles(Mu, B, cam, relayout) {
+    for (const m of Mu.list) {
+      let best = null;
+      for (const p of m.ps) {
+        const g = m.R.f(B, p.i ? -1 : 1, p.i);
+        const vis = towards(cam, g.n);
+        const al = Math.max(0, Math.min(1, (vis + 0.12) / 0.4));
+        const ring = [];
+        for (let k = 0; k < 16; k++) { const t = (k / 16) * Math.PI * 2; ring.push(proj(cam, V.add(V.add(g.c, g.u, 1.36 * Math.cos(t)), g.v, 1.36 * Math.sin(t)))); }
+        p.n.setAttribute('points', pts(ring));
+        p.n.setAttribute('fill-opacity', f2(al * (m.lvl === 'p' ? 0.92 : 0.8)));
+        p.n.setAttribute('stroke-opacity', f2(al));
+        const c = proj(cam, g.c);
+        const score = vis + c[2] * 0.004;
+        if (!best || score > best.score) best = { score, c, vis };
+      }
+      m.anchor = best;
+    }
+    if (!Mu.labels) { Mu.gLab.style.display = 'none'; return; }
+    // label slots are worked out once per camera angle so they don't jump around while the figure moves
+    if (relayout || !Mu.laid) {
+      Mu.laid = true;
+      const cols = { L: [], R: [] };
+      Mu.list.forEach((m) => { m.side = m.anchor.c[0] < 60 ? 'L' : 'R'; cols[m.side].push(m); });
+      for (const k of ['L', 'R']) {
+        const c = cols[k].sort((a, b) => a.anchor.c[1] - b.anchor.c[1]);
+        let y = 4;
+        c.forEach((m) => { m.ly = Math.max(y, Math.min(95, m.anchor.c[1])); y = m.ly + 6.6; });
+        const over = c.length ? c[c.length - 1].ly - 95 : 0;
+        if (over > 0) c.forEach((m) => { m.ly -= over; });
+        c.forEach((m, j) => { if (j && m.ly < c[j - 1].ly + 6.6) m.ly = c[j - 1].ly + 6.6; });
+      }
+    }
+    for (const m of Mu.list) {
+      const L = m.side === 'L', x = L ? 1.5 : 118.5 - m.w, ex = L ? x + m.w : x;
+      m.rect.setAttribute('x', f2(x)); m.rect.setAttribute('y', f2(m.ly - 2.8)); m.rect.setAttribute('width', f2(m.w));
+      m.txt.setAttribute('x', f2(x + 2.1)); m.txt.setAttribute('y', f2(m.ly + 0.1));
+      const a = m.anchor.c, hid = m.anchor.vis < -0.05;
+      m.line.setAttribute('x1', f2(ex)); m.line.setAttribute('y1', f2(m.ly)); m.line.setAttribute('x2', f2(a[0])); m.line.setAttribute('y2', f2(a[1]));
+      m.line.setAttribute('stroke-dasharray', hid ? '1 1' : 'none');
+      m.dot.setAttribute('cx', f2(a[0])); m.dot.setAttribute('cy', f2(a[1]));
+      m.dot.setAttribute('fill-opacity', hid ? 0.3 : 1);
+      m.rect.setAttribute('stroke-dasharray', hid ? '1 0.8' : 'none');
+      m.txt.setAttribute('fill-opacity', hid ? 0.6 : 1);
+    }
+  }
+
+  // the camera angle (near the pattern's own) that shows the main muscles best
+  function muscleView(p, spec, y0) {
+    const B = build(poseQ(p, 0.6));
+    const fit = { s: 1, px: 60, py: 50, pz: 0, oy: 50 };
+    const p0 = p.pitch != null ? p.pitch : 14;
+    let best = [y0, p0], bs = -1e9;
+    for (const pt of [p0, 32, 50]) for (const dy of [0, 40, -40, 80, -80, 125, -125, 180]) {
+      const cam = camera(y0 + dy, pt, fit);
+      let sc = -Math.abs(dy) * 0.004 - Math.abs(pt - p0) * 0.006;
+      const one = (id, w) => { const R = MREG[id]; if (!R) return; let v = -1; for (const i of (R.one ? [0] : [0, 1])) v = Math.max(v, towards(cam, R.f(B, i ? -1 : 1, i).n)); sc += w * Math.min(0.75, v); };
+      (spec.p || []).forEach((id) => one(id, 1));
+      (spec.s || []).forEach((id) => one(id, 0.3));
+      if (sc > bs + 0.04) { bs = sc; best = [y0 + dy, pt]; }
+    }
+    return best;
+  }
+
   // ---------- fitting: scale and pivot so every angle fits the box ----------
   function fitFor(p, eqPieces) {
     const pts3 = [];
@@ -649,14 +788,16 @@
     (p.eq || []).forEach((e) => { if (Array.isArray(e)) eqSpecs.push(...e.flat(3)); else eqSpecs.push(e); });
     // precompute box corners once for static boxes
     eqSpecs.forEach((s) => { if (s.k === 'box' && !s.c8) s.c8 = boxCorners(s.a, s.b, s.th, s.d, s.hint); });
-    const fit = fitFor(p, eqSpecs);
+    const mv = opts.muscles && opts.yaw == null ? muscleView(p, opts.muscles, p.yaw != null ? p.yaw : -32) : null;
+    const fit = fitFor(mv ? Object.assign({}, p, { pitch: mv[1] }) : p, eqSpecs);
+    if (opts.muscles && opts.muscles.labels !== false) { fit.s *= 0.84; }
     const defs = el('defs');
     const gid = 'fl' + (++seq);
-    defs.innerHTML = `<radialGradient id="${gid}" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#262638"/><stop offset="0.85" stop-color="#191926"/><stop offset="1" stop-color="#14141f"/></radialGradient>`;
+    defs.innerHTML = `<radialGradient id="${gid}" cx="0.5" cy="0.5" r="0.5"><stop class="f1" offset="0" stop-color="#262638"/><stop class="f2" offset="0.85" stop-color="#191926"/><stop class="f3" offset="1" stop-color="#14141f"/></radialGradient>`;
     svg.appendChild(defs);
     const gFloor = el('g'); svg.appendChild(gFloor);
-    const floor = el('polygon', { fill: `url(#${gid})`, stroke: '#2c2c40', 'stroke-width': 0.6 });
-    const grid = [0, 1, 2, 3].map(() => el('line', { stroke: '#2a2a3d', 'stroke-width': 0.4 }));
+    const floor = el('polygon', { fill: `url(#${gid})`, stroke: '#2c2c40', 'stroke-width': 0.6, class: 'fe' });
+    const grid = [0, 1, 2, 3].map(() => el('line', { stroke: '#2a2a3d', 'stroke-width': 0.4, class: 'gl' }));
     const shadow = el('polygon', { fill: '#000', 'fill-opacity': 0.32, 'stroke-linejoin': 'round' });
     gFloor.append(floor, ...grid, shadow);
     const gLow = el('g'); svg.appendChild(gLow); // supports under the body (bench tops, seats)
@@ -668,6 +809,7 @@
     const B0 = build(poseQ(p, 0));
     const propSpecs0 = propPieces(p, B0);
     const propPcs = propSpecs0.map((s) => makePiece(gScene, s));
+    const Mu = opts.muscles ? makeMuscles(F, svg, opts.muscles) : null;
 
     const inst = {
       svg, p,
@@ -700,6 +842,7 @@
         }
         const B = build(poseQ(p, t));
         const parts = drawFigure(F, B, cam);
+        if (Mu) drawMuscles(Mu, B, cam, inst.muKey !== key && (inst.muKey = key));
         const specs = propPieces(p, B);
         specs.forEach((s, i) => { if (propPcs[i]) { propPcs[i].spec = s; drawPiece(propPcs[i], cam, s); } });
         // shadow: footprint of the body on the floor
@@ -719,6 +862,8 @@
       setPitch(v) { inst.pitch = Math.max(-5, Math.min(60, v)); inst.draw(inst.t); }
     };
     svg.__ex = inst;
+    if (mv) { inst.yaw = mv[0]; inst.pitch = mv[1]; }
+    inst.home = [inst.yaw, inst.pitch];
     if (opts.rotate && yawMem[p.id] != null) inst.yaw = yawMem[p.id];
     // only animate figures that are on screen
     if (fixedT === undefined && io) io.observe(svg);
@@ -764,7 +909,7 @@
     };
     box.addEventListener('pointerup', end); box.addEventListener('pointercancel', end);
     box.addEventListener('click', (e) => { if (box.__justTurned && Date.now() - box.__justTurned < 350) { e.stopPropagation(); e.preventDefault(); } }, true);
-    box.addEventListener('dblclick', () => { const i = cur(); if (!i) return; delete yawMem[i.p.id]; i.yaw = i.p.yaw != null ? i.p.yaw : -32; i.pitch = i.p.pitch != null ? i.p.pitch : 14; i.draw(i.t); });
+    box.addEventListener('dblclick', () => { const i = cur(); if (!i) return; delete yawMem[i.p.id]; i.yaw = i.home[0]; i.pitch = i.home[1]; i.draw(i.t); });
   }
 
   const io = 'IntersectionObserver' in window ? new IntersectionObserver((es) => { for (const e of es) if (e.target.__ex) e.target.__ex.vis = e.isIntersecting; }) : null;
@@ -805,6 +950,6 @@
       return out;
     },
     has: (id) => { const [b, v] = String(id || '').split(':'); return !!P[b] && (!v || !!(P[b].v && P[b].v[v])); },
-    _P: P, _EQ: EQ, _MAT: MAT, _FLOOR: FLOOR, _build: build, _poseQ: poseQ
+    muscleName: (id) => MNAME[id] || id, muscleIds: Object.keys(MNAME), _P: P, _EQ: EQ, _MAT: MAT, _FLOOR: FLOOR, _build: build, _poseQ: poseQ
   };
 })();
