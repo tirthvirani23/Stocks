@@ -372,3 +372,25 @@ textarea.input { resize: none; font: inherit; }
 .rep-g-sm { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; font-weight: 900; font-size: 18px; color: var(--gc); border: 3px solid var(--gc); flex: none; }
 .rep-row { gap: 12px; align-items: center; }
 .rep-today { border-color: var(--gc); }
+
+/* figure renderer v2 */
+.ex-anim.v2 .ol { stroke: #0e0e16; stroke-linecap: round; stroke-linejoin: round; fill: #0e0e16; }
+.ex-anim.v2 .olf { fill: #0e0e16; }
+.ex-anim.v2 .limb { stroke-linecap: round; }
+.ex-anim.v2 .torso2 { stroke-linejoin: round; }
+.ex-anim.v2 .shine { fill: #fff; opacity: .45; }
+.ex-anim.v2 .hand { stroke: #0e0e16; stroke-width: 1; }
+.ex-anim.v2 .shadow { fill: #000; opacity: .38; }
+.ex-anim.v2 .ghost { opacity: .13; }
+.ex-anim.v2 .ghost line { stroke-linecap: round; }
+.ex-anim.v2 .floor { stroke: #34344a; stroke-width: 1.2; stroke-linecap: round; }
+.ex-anim.v2 .eq { fill: #3a3a50; stroke: #5a5a74; stroke-width: .8; }
+.ex-anim.v2 .eq-l { stroke: #44445a; stroke-width: 3; stroke-linecap: round; }
+.ex-anim.v2 .eq-w { stroke: #565670; stroke-width: 4.4; stroke-linecap: round; }
+.ex-anim.v2 .cable { stroke: #b4b4c8; stroke-width: 1.1; }
+.ex-anim.v2 .plate-rim { stroke: var(--yellow); stroke-width: 2.2; }
+.ex-anim.v2 .plate-in { fill: none; stroke: #ffffff22; stroke-width: 1; }
+.ex-anim.v2 .plate-hub { fill: #d8d8e4; }
+.ex-anim.v2 .db-bar { fill: #c9c9d6; }
+.ex-anim.v2 .db-head { fill: var(--yellow); stroke: #0e0e16; stroke-width: .8; }
+.ex-anim.v2 .pad { stroke: #565670; stroke-width: 5; stroke-linecap: round; }
