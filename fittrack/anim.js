@@ -136,7 +136,7 @@
   const L = (o) => o; // readability
   Object.assign(P, {
     squat: {
-      label: 'Squat', view: 'side',
+      label: 'Squat', view: 'side', propsBehind: true,
       a: { head: [58, 16], sh: [58, 26], hip: [56, 56], kn: [57, 76], ft: [56, 96], el: [48, 34], ha: [55, 24] },
       b: { head: [61, 39], sh: [57, 47], hip: [40, 73], kn: [63, 76], ft: [56, 96], el: [47, 55], ha: [54, 45] },
       props: [{ t: 'plate', at: 'ha' }]
@@ -401,100 +401,158 @@
     return 'generic';
   }
 
-  function el(tag, attrs) {
+  function el(tag, attrs, html) {
     const e = document.createElementNS(NS, tag);
     for (const k in attrs) e.setAttribute(k, attrs[k]);
+    if (html) e.innerHTML = html;
     return e;
   }
 
+  // ---- renderer: athletic pictogram figure with depth, outline, shadow and a ghost of the end pose ----
+  let seq = 0;
+  function hexRgb(c) {
+    const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec((c || '').trim());
+    if (!m) return null;
+    let h = m[1]; if (h.length === 3) h = h.split('').map((x) => x + x).join('');
+    return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
+  }
+  function shade(c, f) { // f > 0 lighter, f < 0 darker
+    const rgb = hexRgb(c); if (!rgb) return c;
+    return '#' + rgb.map((v) => Math.round(f > 0 ? v + (255 - v) * f : v * (1 + f)).toString(16).padStart(2, '0')).join('');
+  }
+  const W = { thigh: 8, shin: 6.6, upper: 6.2, fore: 5.2, torso: 10.8, neck: 4.8 };
+  const OUT = 2.6; // outline thickness
+
+  function poseAt(p, t) {
+    let pa = p.a, pb = p.b;
+    if (p.frames) {
+      const n = p.frames.length, s0 = (((t % 1) + 1) % 1) * n, i = Math.floor(s0);
+      pa = p.frames[i]; pb = p.frames[(i + 1) % n]; t = s0 - i;
+    }
+    const pos = {};
+    for (const k in pa) { const a = pa[k], b = (pb && pb[k]) || a; pos[k] = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; }
+    return pos;
+  }
+  // segments: [from, to, width, layer] layer: 'far' | 'near'
+  function segsFor(view, pos) {
+    if (view === 'front') {
+      return [['lhip', 'lkn', W.thigh], ['lkn', 'lft', W.shin], ['rhip', 'rkn', W.thigh], ['rkn', 'rft', W.shin],
+        ['lsh', 'lel', W.upper], ['lel', 'lha', W.fore], ['rsh', 'rel', W.upper], ['rel', 'rha', W.fore]].map((s) => s.concat('near'));
+    }
+    const far = [];
+    if (view === 'side2') far.push(['hip', 'kn2', W.thigh], ['kn2', 'ft2', W.shin], ['sh', 'el2', W.upper], ['el2', 'ha2', W.fore]);
+    else far.push(['hip', 'kn', W.thigh, 'off'], ['kn', 'ft', W.shin, 'off'], ['sh', 'el', W.upper, 'off'], ['el', 'ha', W.fore, 'off']);
+    return far.map((s) => [s[0], s[1], s[2], 'far', s[3]])
+      .concat([['hip', 'kn', W.thigh, 'near'], ['kn', 'ft', W.shin, 'near'], ['sh', 'el', W.upper, 'near'], ['el', 'ha', W.fore, 'near']]);
+  }
+  const FAR_OFF = [2.6, -1.4];
+
   function create(patternId, color, fixedT) {
     const p = P[patternId] || P.generic;
-    const svg = el('svg', { viewBox: '0 0 120 100', class: 'ex-anim' });
-    svg.style.setProperty('--fig', color || '#fff');
-    svg.innerHTML = '<line x1="2" y1="97.5" x2="118" y2="97.5" class="floor"/>' + (p.statics || '');
-    const gProps = el('g', {});
-    const gFig = el('g', { class: 'fig' });
-    svg.appendChild(gProps);
-    svg.appendChild(gFig);
+    const id = ++seq, base = color || '#ffffff';
+    const light = shade(base, 0.28), dark = shade(base, -0.42), farC = shade(base, -0.3);
+    const svg = el('svg', { viewBox: '0 0 120 100', class: 'ex-anim v2' });
+    svg.style.setProperty('--fig', base);
+    const ghost = !p.frames && !p.linear;
+    svg.innerHTML = `<defs>
+        <linearGradient id="gb${id}" gradientUnits="userSpaceOnUse" x1="40" y1="0" x2="70" y2="100"><stop offset="0" stop-color="${light}"/><stop offset="1" stop-color="${base}"/></linearGradient>
+        <radialGradient id="gg${id}" cx="0.5" cy="0.55" r="0.5"><stop offset="0" stop-color="${base}" stop-opacity=".16"/><stop offset="1" stop-color="${base}" stop-opacity="0"/></radialGradient>
+        <radialGradient id="gp${id}" cx="0.4" cy="0.35" r="0.7"><stop offset="0" stop-color="#5b5b72"/><stop offset="1" stop-color="#2b2b3a"/></radialGradient>
+      </defs>
+      <ellipse cx="60" cy="56" rx="54" ry="44" fill="url(#gg${id})"/>
+      <line x1="4" y1="97.6" x2="116" y2="97.6" class="floor"/>` + (p.statics || '');
+    const g = (cls) => { const n = el('g', cls ? { class: cls } : {}); svg.appendChild(n); return n; };
+    const shadow = el('ellipse', { cy: 98, ry: 2.4, class: 'shadow' }); svg.appendChild(shadow);
+    const gGhost = g('ghost'), gCable = g(), gBack = g(), gFarO = g(), gFar = g('far'), gBodyO = g(), gBody = g('body'), gArmO = g(), gArm = g(), gProps = p.propsBehind ? gBack : g('props');
 
-    const view = p.view;
-    const bones = view === 'front' ? FRONT_BONES : view === 'side2' ? SIDE_BONES_2LEG : SIDE_BONES;
-    const lines = bones.map((b, i) => {
-      const back = view === 'side2' && i >= 1 && i <= 4;
-      const l = el('line', { class: back ? 'bone back' : 'bone' });
-      gFig.appendChild(l);
-      return l;
-    });
-    let torso = null;
+    const view = p.view, segs = segsFor(view, p.a);
+    // outlines go in their own layer under the colour, so joints join seamlessly
+    const OL = new Map([[gFar, gFarO], [gBody, gBodyO], [gArm, gArmO]]);
+    const mk = (parent, w, col, cls) => {
+      const o = el('line', { class: 'ol', 'stroke-width': w + OUT * 2 });
+      const l = el('line', { class: 'limb ' + (cls || ''), 'stroke-width': w, stroke: col });
+      OL.get(parent).appendChild(o); parent.appendChild(l);
+      return [o, l];
+    };
+    // far limbs (behind the torso)
+    const farEls = segs.filter((s) => s[3] === 'far').map((s) => ({ s, els: mk(gFar, s[2] - 0.6, farC) }));
+    // torso / neck
+    let torsoEls = null, polyO = null, poly = null;
     if (view === 'front') {
-      torso = el('polygon', { class: 'torso' });
-      gFig.insertBefore(torso, gFig.firstChild);
+      polyO = el('polygon', { class: 'ol', 'stroke-width': 4 + OUT * 2 });
+      poly = el('polygon', { class: 'torso2', fill: `url(#gb${id})`, stroke: `url(#gb${id})`, 'stroke-width': 4 });
+      gBodyO.appendChild(polyO); gBody.appendChild(poly);
     }
-    const head = el('circle', { r: view === 'front' ? 7 : 6.5, class: 'head' });
-    gFig.appendChild(head);
+    const legEls = segs.filter((s) => s[3] === 'near' && /kn|ft/.test(s[1])).map((s) => ({ s, els: mk(gBody, s[2], `url(#gb${id})`) }));
+    if (view !== 'front') torsoEls = mk(gBody, W.torso, `url(#gb${id})`);
+    const neckEls = mk(gBody, W.neck, `url(#gb${id})`);
+    const headO = el('circle', { r: 6.6 + OUT, class: 'olf' });
+    const head = el('circle', { r: 6.6, fill: `url(#gb${id})` });
+    const shine = el('circle', { r: 1.7, class: 'shine' });
+    gBodyO.appendChild(headO); gBody.appendChild(head); gBody.appendChild(shine);
+    const armEls = segs.filter((s) => s[3] === 'near' && /el|ha/.test(s[1])).map((s) => ({ s, els: mk(gArm, s[2], `url(#gb${id})`) }));
+    const hands = (view === 'front' ? ['lha', 'rha'] : ['ha']).map((k) => { const c = el('circle', { r: 2.7, fill: light, class: 'hand' }); gArm.appendChild(c); return [k, c]; });
+
+    // ghost of the end pose: shows the range of motion
+    if (ghost) {
+      const pe = poseAt(p, 1);
+      const gl = (a, b, w) => { const A = pe[a], B = pe[b]; if (!A || !B) return; gGhost.appendChild(el('line', { x1: A[0], y1: A[1], x2: B[0], y2: B[1], 'stroke-width': w, stroke: base })); };
+      segs.filter((s) => s[3] === 'near').forEach((s) => gl(s[0], s[1], s[2]));
+      if (view === 'front') gGhost.appendChild(el('polygon', { points: ['lsh', 'rsh', 'rhip', 'lhip'].map((k) => pe[k].join(',')).join(' '), fill: base, stroke: base, 'stroke-width': 4, 'stroke-linejoin': 'round' }));
+      else gl('sh', 'hip', W.torso);
+      gGhost.appendChild(el('circle', { cx: pe.head[0], cy: pe.head[1], r: 6.6, fill: base }));
+    }
 
     const propEls = (p.props || []).map((pr) => {
       let node;
-      if (pr.t === 'cable') node = el('line', { class: pr.solid ? 'eq-w' : 'cable' + (pr.dashed ? ' dashed' : '') });
-      else if (pr.t === 'plate') node = el('circle', { r: 7.5, class: 'plate' });
-      else if (pr.t === 'db') node = el('rect', { width: 10, height: 6, rx: 2, class: 'db' });
-      else if (pr.t === 'bar') node = el('rect', { width: 14, height: 3, rx: 1.5, class: 'db' });
-      else if (pr.t === 'handle') node = el('circle', { r: 2.6, class: 'db' });
+      if (pr.t === 'cable') { node = el('line', { class: pr.solid ? 'eq-w' : 'cable' + (pr.dashed ? ' dashed' : '') }); gCable.appendChild(node); return node; }
+      if (pr.t === 'plate') node = el('g', {}, `<circle r="8.4" fill="url(#gp${id})" class="plate-rim"/><circle r="5.4" class="plate-in"/><circle r="1.8" class="plate-hub"/>`);
+      else if (pr.t === 'db') node = el('g', {}, '<rect x="-5.5" y="-1.1" width="11" height="2.2" rx="1" class="db-bar"/><rect x="-7" y="-3.6" width="3.6" height="7.2" rx="1.2" class="db-head"/><rect x="3.4" y="-3.6" width="3.6" height="7.2" rx="1.2" class="db-head"/>');
+      else if (pr.t === 'bar') node = el('g', {}, '<rect x="-8" y="-1.6" width="16" height="3.2" rx="1.6" class="db-bar"/><circle cx="-8" r="1.9" class="db-head"/><circle cx="8" r="1.9" class="db-head"/>');
+      else if (pr.t === 'handle') node = el('g', {}, '<circle r="3" class="db-head"/><circle r="1.2" class="plate-hub"/>');
       else if (pr.t === 'rope') node = el('path', { class: 'cable thick' });
       else if (pr.t === 'pad') node = el('line', { class: 'pad' });
       else if (pr.t === 'plat') node = el('line', { class: 'eq-w' });
-      (pr.t === 'cable' ? gProps : svg).appendChild(node);
+      gProps.appendChild(node);
       return node;
     });
 
+    const setL = (els, A, B, off) => {
+      if (!A || !B) return;
+      const dx = off ? FAR_OFF[0] : 0, dy = off ? FAR_OFF[1] : 0;
+      for (const l of els) { l.setAttribute('x1', A[0] + dx); l.setAttribute('y1', A[1] + dy); l.setAttribute('x2', B[0] + dx); l.setAttribute('y2', B[1] + dy); }
+    };
     const inst = {
-      svg, p, lines, bones, head, torso, propEls,
+      svg, p,
       period: p.period || 2600,
       offset: Math.random() * 400,
       paused: false,
       draw(t) {
-        const pos = {};
-        let pa = p.a, pb = p.b;
-        if (p.frames) { // cyclic keyframes (e.g. arm circles): t runs 0..1 around the loop
-          const n = p.frames.length, s0 = (((t % 1) + 1) % 1) * n, i = Math.floor(s0);
-          pa = p.frames[i]; pb = p.frames[(i + 1) % n]; t = s0 - i;
-        }
-        for (const k in pa) {
-          const a = pa[k], b = pb[k] || a;
-          pos[k] = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-        }
-        bones.forEach(([s, e], i) => {
-          const A = pos[s], B = pos[e];
-          if (!A || !B) return;
-          const l = lines[i];
-          l.setAttribute('x1', A[0]); l.setAttribute('y1', A[1]);
-          l.setAttribute('x2', B[0]); l.setAttribute('y2', B[1]);
-        });
-        if (torso) torso.setAttribute('points', ['lsh', 'rsh', 'rhip', 'lhip'].map((k) => pos[k].join(',')).join(' '));
-        head.setAttribute('cx', pos.head[0]); head.setAttribute('cy', pos.head[1]);
+        const pos = poseAt(p, t);
+        farEls.forEach(({ s, els }) => setL(els, pos[s[0]], pos[s[1]], s[4] === 'off'));
+        legEls.forEach(({ s, els }) => setL(els, pos[s[0]], pos[s[1]]));
+        armEls.forEach(({ s, els }) => setL(els, pos[s[0]], pos[s[1]]));
+        if (view === 'front') {
+          const pts = ['lsh', 'rsh', 'rhip', 'lhip'].map((k) => pos[k].join(',')).join(' ');
+          polyO.setAttribute('points', pts); poly.setAttribute('points', pts);
+          const neck = [(pos.lsh[0] + pos.rsh[0]) / 2, (pos.lsh[1] + pos.rsh[1]) / 2];
+          setL(neckEls, neck, pos.head);
+        } else { setL(torsoEls, pos.sh, pos.hip); setL(neckEls, pos.sh, pos.head); }
+        for (const c of [headO, head]) { c.setAttribute('cx', pos.head[0]); c.setAttribute('cy', pos.head[1]); }
+        shine.setAttribute('cx', pos.head[0] - 2.2); shine.setAttribute('cy', pos.head[1] - 2.4);
+        hands.forEach(([k, c]) => { if (pos[k]) { c.setAttribute('cx', pos[k][0]); c.setAttribute('cy', pos[k][1]); } });
+        // ground shadow under whatever touches the floor
+        const xs = Object.values(pos).filter((v) => v[1] > 86).map((v) => v[0]);
+        if (xs.length) { const lo = Math.min(...xs), hi = Math.max(...xs); shadow.setAttribute('cx', (lo + hi) / 2); shadow.setAttribute('rx', (hi - lo) / 2 + 9); shadow.style.display = ''; }
+        else shadow.style.display = 'none';
         (p.props || []).forEach((pr, i) => {
-          const n = propEls[i];
-          const at = pos[pr.at || pr.to];
-          if (pr.t === 'cable') {
-            const f = pr.from;
-            n.setAttribute('x1', f[0]); n.setAttribute('y1', f[1]);
-            n.setAttribute('x2', at[0]); n.setAttribute('y2', at[1]);
-          } else if (pr.t === 'plate' || pr.t === 'handle') {
-            n.setAttribute('cx', at[0]); n.setAttribute('cy', at[1]);
-          } else if (pr.t === 'db') {
-            n.setAttribute('x', at[0] - 5); n.setAttribute('y', at[1] - 3);
-          } else if (pr.t === 'bar') {
-            n.setAttribute('x', at[0] - 7); n.setAttribute('y', at[1] - 1.5);
-          } else if (pr.t === 'rope') {
-            n.setAttribute('d', `M${at[0]} ${at[1]} l-3 6 M${at[0]} ${at[1]} l3 6`);
-          } else if (pr.t === 'plat') {
-            n.setAttribute('x1', at[0] - 5); n.setAttribute('y1', at[1] - 9);
-            n.setAttribute('x2', at[0] + 5); n.setAttribute('y2', at[1] + 9);
-          } else if (pr.t === 'pad') {
-            const a2 = pos[pr.at], b2 = pos[pr.to];
-            n.setAttribute('x1', a2[0]); n.setAttribute('y1', a2[1]);
-            n.setAttribute('x2', b2[0]); n.setAttribute('y2', b2[1]);
-          }
+          const n = propEls[i], at = pos[pr.at || pr.to];
+          if (!n || !at) return;
+          if (pr.t === 'cable') { n.setAttribute('x1', pr.from[0]); n.setAttribute('y1', pr.from[1]); n.setAttribute('x2', at[0]); n.setAttribute('y2', at[1]); }
+          else if (pr.t === 'plate' || pr.t === 'handle' || pr.t === 'db' || pr.t === 'bar') n.setAttribute('transform', `translate(${at[0]} ${at[1]})`);
+          else if (pr.t === 'rope') n.setAttribute('d', `M${at[0]} ${at[1]} l-3 6 M${at[0]} ${at[1]} l3 6`);
+          else if (pr.t === 'plat') { n.setAttribute('x1', at[0] - 5); n.setAttribute('y1', at[1] - 9); n.setAttribute('x2', at[0] + 5); n.setAttribute('y2', at[1] + 9); }
+          else if (pr.t === 'pad') { const a2 = pos[pr.at], b2 = pos[pr.to]; n.setAttribute('x1', a2[0]); n.setAttribute('y1', a2[1]); n.setAttribute('x2', b2[0]); n.setAttribute('y2', b2[1]); }
         });
       }
     };

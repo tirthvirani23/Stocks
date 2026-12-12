@@ -196,7 +196,7 @@
     }
     const finished = n === total && w.exercises.length > 0;
     const photo = !!(d && d.proof.gym) || !S.settings.requireProof;
-    const need = warmNeeded(k), warm = !need || !!(d && d.warm), str = !need || !!(d && d.stretch);
+    const need = warmNeeded(k), warm = !need || isWarm(d), str = !need || !!(d && d.stretch);
     const done = finished && photo && warm && str;
     const frac = done ? 1 : (need ? (warm ? 0.1 : 0) + 0.6 * n / total + (str ? 0.1 : 0) : 0.8 * n / total) + (photo ? 0.15 : 0);
     return { rest: false, id, n, total, finished, photo, done, pun, need, warm, str, frac: Math.min(frac, done ? 1 : 0.99) };
@@ -1577,6 +1577,11 @@ Judge only what is visible; never invent details. In "reason", speak to the user
   const WARM_FOR = { chest: 'chestopen', back: 'pullapart', shoulders: 'armcircle', arms: 'armcircle', legs: 'bwsquat', core: 'twist' };
   const WARM_EXTRA = { legs: 'legswing', back: 'catcow' };
   const STRETCH_FOR = { chest: ['doorway'], back: ['childpose'], shoulders: ['crossbody'], arms: ['triceps'], legs: ['quad', 'hamstring', 'calfwall'], core: ['cobra'] };
+  // 10+ minutes of cardio before the first set counts as the warm-up
+  const CARDIO_WARM_MIN = 10;
+  const anySetDone = (d) => Object.values(d.log || {}).some((l) => (l.sets || []).some((x) => x.done));
+  const cardioWarm = (d) => !!d && !anySetDone(d) && (d.cardio || []).reduce((a, c) => a + num(c.min), 0) >= CARDIO_WARM_MIN;
+  const isWarm = (d) => !!d && (!!d.warm || cardioWarm(d));
   const warmNeeded = (k) => S.settings.warmup !== false && k >= (S.settings.warmFrom || '');
   function musclesOf(w) {
     const c = {};
@@ -1610,13 +1615,16 @@ Judge only what is visible; never invent details. In "reason", speak to the user
   }
   const routineMin = (r) => Math.max(1, Math.round(r.reduce((a, m) => a + (m.s || 45), 0) / 60));
   function routineCard(kind, k, w, d, locked) {
-    const r = routineFor(kind, w, k), done = !!d[kind === 'warm' ? 'warm' : 'stretch'];
+    const r = routineFor(kind, w, k), done = kind === 'warm' ? isWarm(d) : !!d.stretch;
+    const byCardio = kind === 'warm' && done && (d.warm === 'cardio' || (!d.warm && cardioWarm(d)));
+    const ramp = byCardio ? rampStep(w, k) : null;
     const t = kind === 'warm' ? ['🔥', 'Warm-up', 'Before lifting'] : ['🧘', 'Stretches', 'After lifting'];
     return `<div class="card routine ${done ? 'done' : ''} ${locked ? 'locked' : ''}">
       <div class="row"><div class="task-icon" style="background:${kind === 'warm' ? '#ff6b3d22' : '#39d98a22'}">${t[0]}</div>
         <div class="grow"><div class="bold">${t[1]} <span class="muted small">· ${t[2]} · ~${routineMin(r)} min</span></div>
-          <div class="muted small">${done ? 'Done ✓' : locked ? 'Unlocks when every exercise is ticked' : r.map((m) => m.nm).join(' · ')}</div></div>
+          <div class="muted small">${byCardio ? 'Done by your cardio ✓' : done ? 'Done ✓' : locked ? 'Unlocks when every exercise is ticked' : r.map((m) => m.nm).join(' · ')}</div></div>
         ${done ? `<button class="check on" data-act="routine" data-kind="${kind}">${CHECK_SVG}</button>` : `<button class="btn sm ${locked ? '' : 'primary'}" data-act="routine" data-kind="${kind}">${locked ? '🔒' : '▶ Start'}</button>`}</div>
+      ${ramp ? `<div class="tip" style="margin:10px 0 0">🏋️ Still do 2 quick ramp-up sets: ${ramp.how.replace(/^Before your first working set of /, 'before ')}</div>` : ''}
       ${done ? '' : `<div class="routine-thumbs">${r.map((m) => `<div class="rt-thumb" data-anim="${m.anim}" data-color="${w.color}"></div>`).join('')}</div>`}
     </div>`;
   }
@@ -2540,7 +2548,9 @@ Judge only what is visible; never invent details. In "reason", speak to the user
         if (!min && !cal) { toast('🏃', 'Enter the minutes. Calories are estimated if you leave them blank'); break; }
         if (!cal) { cal = kcalFor(type, min); est = true; }
         ui.cardioType = type;
+        const wasWarm = isWarm(S.days[k]);
         day(k, true).cardio.push({ id: uid(), type, min, cal, km: km ? Math.round(km * 1000) / 1000 : 0, est });
+        if (!wasWarm && plannedWo(k) && warmNeeded(k) && cardioWarm(S.days[k])) setTimeout(() => toast('🔥', 'Cardio before lifting counts as your warm-up ✓'), 2400);
         save(); render(); celebrate(before); cardioPhotoNudge(k); break;
       }
       case 'run-open': runModal(); break;
@@ -2569,12 +2579,14 @@ Judge only what is visible; never invent details. In "reason", speak to the user
       case 'run-save': {
         const r = S.run; if (!r) { closeModal(); break; }
         const p = runPreset(), min = num($('#rs-min').value), km = fromDist(num($('#rs-km').value)), cal = num($('#rs-cal').value);
+        const wasWarm2 = isWarm(S.days[r.k]);
         day(r.k, true).cardio.push({ id: uid(), type: r.type, min, cal, km: km ? Math.round(km * 1000) / 1000 : 0, est: cal === kcalFor(r.type, min), preset: p && p.segs ? p.name : '', timed: true });
         if (p && p.plan && runElapsed() >= p.total * 0.9) wrProgress();
+        if (!wasWarm2 && plannedWo(r.k) && warmNeeded(r.k) && cardioWarm(S.days[r.k])) setTimeout(() => toast('🔥', 'Cardio before lifting counts as your warm-up ✓'), 2400);
         delete S.run; save(); closeModal(); keepAwake(false); render(); runTick(); celebrate(before); cardioPhotoNudge(r.k); break;
       }
       case 'cstat': ui.cStat = t.dataset.v; render(); break;
-      case 'del-cardio': { const d = day(k); d.cardio = d.cardio.filter((c) => c.id !== t.dataset.id); save(); render(); break; }
+      case 'del-cardio': { const d = day(k); d.cardio = d.cardio.filter((c) => c.id !== t.dataset.id); if (d.warm === 'cardio' && !anySetDone(d)) delete d.warm; save(); render(); break; }
       case 'protein-add': {
         const d = day(k, true); d.protein = (d.protein || 0) + 1; save(); render();
         if (S.settings.requireProof && !d.proof.protein) toast('📸', 'Add a photo of your shake to tick it off');
@@ -2597,7 +2609,10 @@ Judge only what is visible; never invent details. In "reason", speak to the user
       }
       case 'tick-set': case 'tick-ex': {
         ev.stopPropagation();
-        if (warmNeeded(k) && !(S.days[k] && S.days[k].warm)) { toast('🔥', 'Warm up first. It takes about 3 minutes'); break; }
+        if (warmNeeded(k) && !(S.days[k] && S.days[k].warm)) {
+          if (cardioWarm(S.days[k])) S.days[k].warm = 'cardio'; // cardio first = warmed up; lock it in before sets change it
+          else { toast('🔥', 'Warm up first (about 3 min), or do 10+ min of cardio before lifting'); break; }
+        }
         const w = S.workouts[plannedWo(k)], e = w.exercises.find((x) => x.id === t.dataset.ex), d = day(k, true);
         const log = d.log[e.id], wasDone = exDone(d, e);
         if (a === 'tick-set') {
@@ -2735,7 +2750,7 @@ Judge only what is visible; never invent details. In "reason", speak to the user
       case 'exc-new': excuseModal(ui.date); break;
       case 'routine': {
         const l = liftProgress(k), kind = t.dataset.kind;
-        if ((kind === 'warm' ? l.warm : l.str)) { toast('✅', kind === 'warm' ? 'Warm-up already done' : 'Stretches already done'); break; }
+        if ((kind === 'warm' ? l.warm : l.str)) { toast('✅', kind === 'warm' ? (S.days[k] && S.days[k].warm && S.days[k].warm !== 'cardio' ? 'Warm-up already done' : 'Your cardio counted as the warm-up') : 'Stretches already done'); break; }
         if (kind === 'stretch' && !l.finished) { toast('🧘', `Stretches unlock when every exercise is ticked (${l.n}/${l.total})`); break; }
         openRoutine(kind); break;
       }
