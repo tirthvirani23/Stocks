@@ -983,9 +983,148 @@
     }
   });
 
+  // ================= CONDITIONING & BANDS =================
+  P.curl.v.band = { label: 'Band curl', props: [{ t: 'bands' }] };
+  P.lunge.v.smith = { label: 'Smith machine lunge', yaw: -58, eq: [smith(56, 6)], props: [BB], k: [
+    { hip: [56, 56.5], tr: 90, ap: [71, ANK, 7], ap2: [37, 91, -7], kp2: [1, 0.3, 0], fo2: -50, gpr: [-4.2, 1, 15], ep: [-0.6, 1, 0.3] },
+    { hip: [55, 74], tr: 88, ap: [71, ANK, 7], ap2: [37, 91, -7], kp2: [1, 0.3, 0], fo2: -50, gpr: [-4.2, 1, 15], ep: [-0.6, 1, 0.3] }] };
+  const BAND_POST = [post(108, 0), [E.rod([108, 50, -3], [108, 50, 3], 2.6, { col: M.chrome })]];
+  Object.assign(P, {
+    bandrow: {
+      label: 'Band row', yaw: -40, eq: BAND_POST,
+      k: [
+        legsIK([54, 57], { tr: 84, hd: 88, ap: [58, ANK, 8], kp: [1, 0, 0.5], gp: [80, 54, 8], ep: [0, 1, 0.4] }),
+        legsIK([52, 57], { tr: 90, hd: 90, ap: [58, ANK, 8], kp: [1, 0, 0.5], gp: [62, 52, 9], ep: [-1, 0.3, 0.6] })
+      ],
+      props: [{ t: 'bands', from: [108, 50, 2], col: '#3fb6ff' }, { t: 'handle', ax: 'y' }]
+    },
+    sledpush: {
+      label: 'Sled push', yaw: -34, cyc: true, timed: true, period: 1500,
+      eq: [[E.box([90, FL - 3, 0], [116, FL - 3, 0], 6, 24, { col: M.dark, top: '#4a4d60', hint: [0, 0, 1] }),
+        ...pairZ(E.rod, [96, FL - 6, 9], [88, 48, 9], 2.6, { col: M.chrome }), E.rod([108, FL - 6, 0], [108, 74, 0], 2.4, { col: M.chrome }),
+        E.disc([108, 80, 0], [0, 1, 0], 9, 2.4, { col: M.plate, rim: '#5a5c70', seg: 20 })]],
+      k: (() => {
+        const b = { an: 'hip', hip: [54, 64], tr: 36, hd: 42, gp: [88, 49, 9], ep: [-0.5, 1, 0.6] };
+        const A = Q(b, { th: [-44, 4], sn: [-112, 0], fo: -20, th2: [-140, 4], sn2: [-128, 0], fo2: -48 });
+        const B1 = Q(b, { hip: [55, 62.5], th: [-92, 4], sn: [-120, 0], fo: -30, th2: [-96, 4], sn2: [-124, 0], fo2: -36 });
+        const C2 = Q(b, { th2: [-44, 4], sn2: [-112, 0], fo2: -20, th: [-140, 4], sn: [-128, 0], fo: -48 });
+        const D = Q(B1, { th: B1.th2, sn: B1.sn2, fo: B1.fo2, th2: B1.th, sn2: B1.sn, fo2: B1.fo });
+        return [A, B1, C2, D, A];
+      })()
+    },
+    ropes: {
+      label: 'Battle ropes', yaw: -40, cyc: true, timed: true, period: 700,
+      eq: [[E.box([112, FL - 3, 0], [118, FL - 3, 0], 6, 10, { col: M.dark, hint: [0, 0, 1] })]],
+      k: (() => {
+        const b = legsIK([47, 66], { tr: 72, hd: 80, ap: [58, ANK, 10], kp: [1, 0, 0.7], ep: [0, 1, 0.8], ep2: [0, 1, -0.8] });
+        return [Q(b, { gp: [74, 50, 9], gp2: [74, 72, -9] }), Q(b, { gp: [74, 72, 9], gp2: [74, 50, -9] }), Q(b, { gp: [74, 50, 9], gp2: [74, 72, -9] })];
+      })(),
+      props: [{ t: 'ropes', from: [114, 92, 0], mid: 61 }]
+    },
+    boxjump: {
+      label: 'Box jump', yaw: -32, cyc: true, period: 2600,
+      eq: [[E.box([86, FL, 0], [86, 74, 0], 22, 30, { col: M.box, top: '#5a5e74', hint: [0, 0, 1] })]],
+      k: (() => {
+        const stand = legsIK([50, 55.3], { tr: 90, hd: 90, ap: [50, ANK, 8], kp: [1, 0, 0.5], ua: [-90, 8], fa: [-80, 6] });
+        const load = legsIK([38, 72], { tr: 50, hd: 62, ap: [50, ANK, 8], kp: [1, 0, 0.5], ua: [-150, 8], fa: [-140, 6] });
+        const air = legsIK([66, 46], { tr: 82, hd: 84, ap: [80, 64, 8], kp: [1, -0.2, 0.5], ua: [40, 8], fa: [60, 6] });
+        const land = legsIK([74, 54], { tr: 56, hd: 64, ap: [86, 71.5, 8], kp: [1, 0, 0.5], ua: [-20, 8], fa: [0, 6] });
+        const top = legsIK([86, 34.6], { tr: 90, hd: 90, ap: [86, 71.5, 8], kp: [1, 0, 0.5], ua: [-90, 8], fa: [-80, 6] });
+        const down = legsIK([62, 60], { tr: 86, hd: 88, ap: [56, ANK - 4, 8], kp: [1, 0, 0.5], ua: [-90, 8], fa: [-80, 6] });
+        return [stand, load, air, land, top, top, down, stand];
+      })()
+    },
+    burpee: {
+      label: 'Burpee', yaw: -32, cyc: true, period: 3000,
+      eq: [MAT_MAT(0, 106)],
+      k: (() => {
+        const stand = { hip: [56, 55.3], tr: 90, hd: 90, ap: [57, ANK, 7], kp: [1, 0, 0.4], fo: -2, gp: [60, 86, 12], ep: [-1, 0.4, 0.4] };
+        const squat = { hip: [44, 77], tr: 40, hd: 40, ap: [57, ANK, 7], kp: [1, 0, 0.4], fo: -2, gp: [70, 96, 11], ep: [-0.4, -1, 0.5] };
+        const plank = { hip: [48, 77], tr: 24, hd: 20, ap: [12, 92, 6], kp: [0, 1, 0], fo: -72, gp: [72, 96, 11], ep: [-0.6, -1, 0.7] };
+        const low = { hip: [51, 90], tr: 3, hd: 4, ap: [12, 92, 6], kp: [0, 1, 0], fo: -72, gp: [72, 96, 11], ep: [-0.8, -1, 0.6] };
+        const jump = { hip: [56, 46], tr: 90, hd: 96, ap: [57, ANK - 9, 7], kp: [1, 0, 0.4], fo: -20, gp: [60, 6, 9], ep: [0, -1, 0.6] };
+        return [stand, squat, plank, low, plank, squat, jump, stand];
+      })()
+    },
+    rower: {
+      label: 'Rowing machine', yaw: -38, cyc: true, timed: true, period: 2600,
+      eq: [[E.box([6, 92, 0], [100, 92, 0], 2.4, 6, { col: M.frame, low: true }), E.rod([10, 93, -6], [10, FL, -6], 2.4), E.rod([10, 93, 6], [10, FL, 6], 2.4),
+        E.box([100, FL, 0], [112, 72, 0], 8, 16, { col: M.dark, top: '#4a4d60', hint: [0, 0, 1] }), E.box([84, 92, 0], [92, 80, 0], 1.6, 18, { col: M.frame })]],
+      k: (() => {
+        const catchP = { an: 'hip', hip: [58, 85.5], tr: 112, hd: 106, ap: [86, 84, 6], kp: [0.2, -1, 0.3], fo: 60, gp: [88, 74, 6], ep: [0, 1, 0.6] };
+        const drive = Q(catchP, { hip: [40, 85.5], tr: 96, hd: 96, gp: [72, 74, 6] });
+        const finish = Q(catchP, { hip: [28, 85.5], tr: 74, hd: 80, gp: [40, 72, 7], ep: [-1, 0.3, 0.8] });
+        const rec = Q(catchP, { hip: [32, 85.5], tr: 96, hd: 96, gp: [62, 76, 6] });
+        return [catchP, drive, finish, rec, catchP];
+      })(),
+      props: [{ t: 'seat' }, { t: 'bar', len: 6 }, { t: 'cable', from: [100, 76, 0] }]
+    },
+    bike: {
+      label: 'Exercise bike', yaw: -36, cyc: true, timed: true, period: 1100,
+      eq: [[E.box([40, 61, 0], [53, 61, 0], 3, 12, { col: M.pad, top: '#34364a' }), E.rod([48, 62, 0], [56, 88, 0], 2.6), E.rod([56, 88, 0], [80, 70, 0], 2.6), E.rod([80, 70, 0], [76, 44, 0], 2.4),
+        E.rod([74, 44, -9], [74, 44, 9], 2, { col: M.rubber }), E.box([40, FL - 1, 0], [96, FL - 1, 0], 2, 24, { col: M.frame, low: true }), E.rod([82, FL - 2, 0], [80, 70, 0], 2.6)]],
+      k: (() => {
+        const hub = [62, 86], R = 7;
+        return [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => {
+          const a = (i / 8) * Math.PI * 2;
+          return { an: 'hip', hip: [47, 55.6], tr: 62, hd: 70, gp: [74, 44, 8], ep: [-0.6, 1, 0.6],
+            ap: [hub[0] + Math.cos(a) * R - 1.2, hub[1] + Math.sin(a) * R - 1.6, 6], kp: [1, -0.4, 0.2], fo: -6,
+            ap2: [hub[0] - Math.cos(a) * R - 1.2, hub[1] - Math.sin(a) * R - 1.6, -6], kp2: [1, -0.4, -0.2], fo2: -6 };
+        });
+      })(),
+      props: [{ t: 'crank', from: [62, 86, 0] }]
+    },
+    sideplank: {
+      label: 'Side plank', yaw: -10, pitch: 10, hold: true, period: 3600,
+      eq: [MAT_MAT(6, 110)],
+      k: [
+        { hip: [60, 70], roll: 90, tilt: 17, ground: true, hw: 2.6, tr: 0, hd: 2, th: [180, 0], sn: [180, 0], fo: -90, ua: [0, 90], fa: [0, 90], ua2: [0, 90], fa2: [0, 0] },
+        { hip: [60, 70], roll: 90, tilt: 15.5, ground: true, hw: 2.6, tr: 0, hd: 2, th: [180, 0], sn: [180, 0], fo: -90, ua: [0, 90], fa: [0, 90], ua2: [0, 90], fa2: [0, 0] }
+      ]
+    }
+  });
+
+  // ================= COMMON MISTAKES (shown with "Mistake" on the demo) =================
+  const F = (ids, f) => ids.forEach((id) => { if (P[id]) P[id].fault = f; });
+  const flare = { label: 'Elbows flared out to 90°', at: 'el', mod: (q) => (q.gp ? { gp: [q.gp[0] + 2, q.gp[1], (q.gp[2] || 0) + 4], ep: [0, 0.2, 1.8] } : {}) };
+  F(['bench', 'incline', 'machinepress'], flare);
+  const sag = { label: 'Hips sagging', at: 'hip', mod: (q) => (q.hip ? { hip: [q.hip[0], q.hip[1] + 4.5], tr: (q.tr || 0) + 9, arch: -2.5 } : {}) };
+  F(['pushup', 'plank', 'climber'], sag);
+  F(['invrow'], { label: 'Hips sagging', at: 'hip', mod: (q) => ({ hip: [q.hip[0], q.hip[1] + 5], tr: q.tr - 7 }) });
+  const rounded = { label: 'Rounded back', at: 'back', mod: (q) => ({ arch: 5, hd: (q.hd != null ? q.hd : q.tr || 90) - 14 }) };
+  F(['deadlift', 'rdl', 'bbrow', 'tbar', 'clean', 'pullthrough'], rounded);
+  const valgus = { label: 'Knees caving in', at: 'kn', mod: () => ({ kp: [1, 0, -0.55] }) };
+  F(['squat', 'frontsquat', 'goblet', 'bwsquat', 'thruster', 'legpress', 'hack', 'lunge', 'wallsit'], valgus);
+  F(['ohpress', 'dbpress', 'landpress'], { label: 'Leaning back, lower back arched', at: 'back', mod: (q) => ({ tr: (q.tr || 90) + 14, arch: -3.5 }) });
+  F(['pulldown'], { label: 'Leaning way back', at: 'back', mod: (q, i) => (i ? { tr: (q.tr || 90) + 26 } : {}) });
+  F(['row', 'csrow'], { label: 'Rocking the torso', at: 'back', mod: (q, i) => ({ tr: (q.tr || 90) + (i ? 20 : -14) }) });
+  F(['curl', 'inclinecurl'], { label: 'Swinging, elbows drifting forward', at: 'el', mod: (q, i) => (i ? { tr: 102, ua: [-38, 6] } : { tr: 84 }) });
+  F(['pushdown'], { label: 'Elbows drifting forward', at: 'el', mod: (q) => ({ ua: [-58, 4] }) });
+  F(['skull'], { label: 'Elbows flaring out', at: 'el', mod: (q) => ({ ua: [q.ua ? q.ua[0] : 100, 32] }) });
+  F(['lateral', 'uprightrow', 'shrug'], { label: 'Shrugging the shoulders up', at: 'shC', mod: () => ({ se: 3.2 }) });
+  F(['hipthrust'], { label: 'Over-arching the lower back', at: 'back', mod: (q, i) => (i ? { arch: -3.5, tr: (q.tr || 180) + 12 } : {}) });
+  F(['crunch', 'bicycle'], { label: 'Pulling on the neck', at: 'head', mod: (q) => ({ hd: (q.hd != null ? q.hd : q.tr) - 34 }) });
+  F(['legraise', 'deadbug', 'vup'], { label: 'Lower back arching off the floor', at: 'back', mod: () => ({ arch: -3 }) });
+  F(['birddog'], { label: 'Hips twisting', at: 'hip', mod: (q, i) => (i ? { tw: 20 } : {}) });
+  F(['dip'], { label: 'Going too deep, shoulders rolling forward', at: 'shC', mod: (q, i) => (i ? { hip: [q.hip[0] - 1, q.hip[1] + 6], tr: (q.tr || 90) - 12 } : {}) });
+  F(['burpee'], { label: 'Hips sagging in the plank', at: 'hip', mod: (q, i) => (i === 2 || i === 4 ? { hip: [q.hip[0], q.hip[1] + 6], tr: q.tr + 8, arch: -2.5 } : {}) });
+  F(['rower'], { label: 'Rounded back at the catch', at: 'back', mod: (q, i) => (i === 0 || i === 4 ? { arch: 5, hd: q.hd - 18 } : {}) });
+  F(['boxjump'], { label: 'Knees caving in on landing', at: 'kn', mod: (q, i) => (i === 3 ? { kp: [1, 0, -0.6] } : {}) });
+  F(['backext'], { label: 'Over-extending at the top', at: 'back', mod: (q, i) => (i ? { tr: q.tr + 14, arch: -3.5 } : {}) });
+
   window.ExAnimGuess = function (name) {
     const n = (name || '').toLowerCase();
     const has = (...w) => w.some((x) => n.includes(x));
+    if (has('sled', 'prowler')) return 'sledpush';
+    if (has('battle rope', 'rope wave', 'rope slam')) return 'ropes';
+    if (has('box jump', 'plyo')) return 'boxjump';
+    if (has('burpee')) return 'burpee';
+    if (has('rowing machine', 'rower', 'erg', 'ergometer')) return 'rower';
+    if (has('bike', 'cycling', 'cycle', 'spin', 'assault')) return 'bike';
+    if (has('side plank')) return 'sideplank';
+    if (has('band') && has('curl')) return 'curl:band';
+    if (has('band') && has('row')) return 'bandrow';
+    if (has('smith') && has('lunge', 'split squat')) return 'lunge:smith';
     if (has('farmer', 'carry')) return 'walk:farmer';
     if (has('walk', 'jog', 'run', 'cardio', 'treadmill')) return 'walk';
     if (has('hack squat')) return 'hack';

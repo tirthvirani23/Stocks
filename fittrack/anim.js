@@ -9,6 +9,13 @@
   // body lengths (1 unit ~ 2 cm, figure ~ 175 cm tall)
   const LEN = { tr: 29, nk: 10, th: 20, sn: 20, ua: 15.5, fa: 14.5, hand: 2.4, foot: 6.8 };
   const P = {}; // patterns, filled in by anim-poses below
+  // the figure's body: sex 'm' | 'f', build 'lean' | 'regular' | 'muscular'
+  const BODY = { sex: 'm', build: 'regular' };
+  const bodyK = () => {
+    const L = { lean: 0.8, regular: 1, muscular: 1.28 }[BODY.build] || 1, T = { lean: 0.86, regular: 1, muscular: 1.16 }[BODY.build] || 1;
+    const f = BODY.sex === 'f';
+    return { L, T, sh: T * (f ? 0.84 : 1.04), waist: T * (f ? 0.78 : 0.94), hip: T * (f ? 1.16 : 0.96), sw: (f ? 8.2 : 9) * (0.92 + 0.08 * T), hw: f ? 5.8 : 5.2, f };
+  };
 
   // ---------- small vector maths ----------
   const V = {
@@ -53,7 +60,8 @@
   }
   const mz = (v, s) => (v && s < 0 ? [v[0], v[1], -(v[2] || 0)] : v);
   function build(q) {
-    const hw = q.hw != null ? q.hw : 5.2, sw = q.sw != null ? q.sw : 9;
+    const bk = bodyK();
+    const hw = q.hw != null ? q.hw : bk.hw, sw = q.sw != null ? q.sw : bk.sw;
     const g = (k, s) => (s < 0 && q[k + '2'] != null ? q[k + '2'] : q[k]);
     const gm = (k, s) => (s < 0 && q[k + '2'] != null ? q[k + '2'] : mz(q[k], s)); // '2' = the far side, given as is
     const th = (s) => dir(g('th', s) != null ? g('th', s) : -90, s), sn = (s) => dir(g('sn', s) != null ? g('sn', s) : -90, s);
@@ -123,6 +131,23 @@
       const r = ik(B.sh[i], T, LEN.ua, LEN.fa + LEN.hand, gm('ep', s) || mz([0.3, 1, 0.4], s));
       B.el[i] = r[0]; B.gr[i] = r[1]; B.fa[i] = V.norm(V.sub(r[1], r[0])); B.wr[i] = V.add(r[1], B.fa[i], -LEN.hand);
     });
+    // roll the whole body about the x axis through the hips (side plank); dy lifts it afterwards
+    if (q.roll) {
+      const a = q.roll * D2R, c = Math.cos(a), sn0 = Math.sin(a), py = hip[1], dy = q.rdy || 0;
+      const rp = (p) => { const y = p[1] - py, z = p[2]; return [p[0], py + y * c - z * sn0 + dy, y * sn0 + z * c]; };
+      const rv = (p) => [p[0], p[1] * c - p[2] * sn0, p[1] * sn0 + p[2] * c];
+      B.hip = rp(B.hip); B.shC = rp(B.shC); B.head = rp(B.head);
+      ['sh', 'hp', 'el', 'wr', 'gr', 'kn', 'km', 'an', 'to'].forEach((k) => { B[k] = B[k].map(rp); });
+      B.fa = B.fa.map(rv); B.up = rv(B.up); B.fwd = rv(B.fwd); B.lat = rv(B.lat);
+      // tilt about the lower elbow (feet down, head up), then rest that elbow on the floor
+      const pv = B.el[1].slice(), t2 = (q.tilt || 0) * D2R, c2 = Math.cos(t2), s2 = Math.sin(t2);
+      const gy = q.ground ? (FLOOR - 1.8) - pv[1] : 0;
+      const tp = (p) => { const dx = p[0] - pv[0], dy2 = p[1] - pv[1]; return [pv[0] + dx * c2 + dy2 * s2, pv[1] + dy2 * c2 - dx * s2 + gy, p[2]]; };
+      const tv = (p) => [p[0] * c2 + p[1] * s2, p[1] * c2 - p[0] * s2, p[2]];
+      B.hip = tp(B.hip); B.shC = tp(B.shC); B.head = tp(B.head);
+      ['sh', 'hp', 'el', 'wr', 'gr', 'kn', 'km', 'an', 'to'].forEach((k) => { B[k] = B[k].map(tp); });
+      B.fa = B.fa.map(tv); B.up = tv(B.up); B.fwd = tv(B.fwd); B.lat = tv(B.lat);
+    }
     B.grM = V.mid(B.gr[0], B.gr[1]);
     B.anM = V.mid(B.an[0], B.an[1]);
     return B;
@@ -469,6 +494,28 @@
         out.push({ k: 'disc', c: B.an[0], n: V.norm(V.sub(B.an[0], B.kn[0])), r: 3.6, th: 2.2, col: '#222330', hubR: 0, seg: 12 });
       } else if (pr.t === 'band') {
         out.push({ k: 'rod', a: B.gr[0], b: B.gr[1], w: 1.1, col: '#ff6b6b', hl: false });
+      } else if (pr.t === 'bands') { // resistance band from under the feet, or from an anchor, to each hand
+        each((i, s) => { const f = pr.from ? (() => { const w = W3(pr.from); return [w[0], w[1], w[2] * s]; })() : V.add(B.an[i], [1.5, 2.6, 0]); out.push({ k: 'rod', a: f, b: B.gr[i], w: 1.2, col: pr.col || '#ff6b6b', hl: false, bias: -0.4 }); });
+      } else if (pr.t === 'ropes') { // battle ropes: a wave from each hand to the anchor
+        const anc = W3(pr.from);
+        each((i, s) => {
+          const g = B.gr[i], a0 = [anc[0], anc[1], anc[2] + 3 * s], n = 9, amp = (g[1] - (pr.mid || 62)) * 0.5;
+          let prev = g;
+          for (let j = 1; j <= n; j++) {
+            const f = j / n, base = V.add(g, V.sub(a0, g), f);
+            const q2 = V.add(base, [0, Math.sin(f * Math.PI * 2.2 - amp * 0.35) * amp * (1 - f) * 0.9 + Math.sin(f * Math.PI) * 4, 0]);
+            out.push({ k: 'rod', a: prev, b: q2, w: 1.9, col: '#2a2b38', hl: false });
+            prev = q2;
+          }
+          out.push({ k: 'rod', a: V.add(g, [-1.6, 0, 0]), b: V.add(g, [1.8, 0, 0]), w: 2.4, col: MAT.rubber, hl: false });
+        });
+      } else if (pr.t === 'seat') { // a seat that rides under the hips (rowing machine)
+        const c = V.add(B.hip, pr.off || [0, 5.2, 0]);
+        out.push({ k: 'box', a: V.add(c, [-5, 0, 0]), b: V.add(c, [5, 0, 0]), th: 2.6, d: 13, col: MAT.pad, hint: [0, 0, 1] });
+      } else if (pr.t === 'crank') { // bike pedals: crank arms from the hub to each foot
+        const h = W3(pr.from);
+        each((i, s) => { const a = [h[0], h[1], h[2] + 3.5 * s], f = V.add(B.an[i], [1.2, 1.6, 0]); out.push({ k: 'rod', a, b: [f[0], f[1], a[2]], w: 1.4, col: MAT.chrome }); out.push({ k: 'rod', a: [f[0] - 2.4, f[1], a[2]], b: [f[0] + 2.4, f[1], a[2]], w: 1.6, col: MAT.rubber, hl: false }); });
+        out.push({ k: 'disc', c: h, n: [0, 0, 1], r: 3.2, th: 2.4, col: MAT.dark, rim: MAT.chrome, seg: 14 });
       } else if (pr.t === 'wheel') {
         const c = V.add(B.grM, [0, 0.8, 0]);
         out.push({ k: 'disc', c, n: [0, 0, 1], r: 4.6, th: 3, col: MAT.rubber, rim: '#4a4b5c', hub: MAT.chrome, seg: 18 });
@@ -494,7 +541,7 @@
       shirt: shade(rgb, 0), shirtD: shade(rgb, -0.22),
       skin: shade(rgb, 0.42), skinD: shade(rgb, 0.22),
       shorts: shade(rgb, -0.48), shortsD: shade(rgb, -0.58),
-      shoe: '#1b1c26', hair: shade(rgb, -0.62)
+      shoe: '#1b1c26', hair: BODY.sex === 'f' ? '#7a4a2c' : shade(rgb, -0.62)
     };
     const mkChain = (segs) => {
       const g = el('g');
@@ -504,15 +551,18 @@
       root.appendChild(g);
       return { g, o, f, segs, depth: 0 };
     };
-    const legs = [0, 1].map(() => mkChain([['hp', 'km', BW.th, 'shorts'], ['km', 'kn', BW.th * 0.86, 'skin'], ['kn', 'an', BW.sn, 'skin'], ['an', 'to', BW.foot, 'shoe']]));
-    const arms = [0, 1].map(() => mkChain([['sh', 'el', BW.ua, 'shirt'], ['el', 'wr', BW.fa, 'skin']]));
+    const bk = bodyK(), L = bk.L;
+    const legs = [0, 1].map(() => mkChain([['hp', 'km', BW.th * L * (bk.f ? 1.04 : 1), 'shorts'], ['km', 'kn', BW.th * 0.86 * L, 'skin'], ['kn', 'an', BW.sn * L, 'skin'], ['an', 'to', BW.foot, 'shoe']]));
+    const arms = [0, 1].map(() => mkChain([['sh', 'el', BW.ua * L * (bk.f ? 0.9 : 1), 'shirt'], ['el', 'wr', BW.fa * L * (bk.f ? 0.9 : 1), 'skin']]));
     arms.forEach((a) => { a.hand = el('circle', { stroke: OUTC, 'stroke-width': 0.9 }); a.g.appendChild(a.hand); });
     // torso
     const torso = { g: el('g'), depth: 0 };
     torso.ol = el('polygon', { stroke: OUTC, fill: OUTC, 'stroke-linejoin': 'round' });
     torso.f = el('polygon', { 'stroke-linejoin': 'round' });
     torso.shorts = el('polygon', { 'stroke-linejoin': 'round' });
-    torso.g.append(torso.ol, torso.shorts, torso.f);
+    torso.ol2 = el('polygon', { stroke: OUTC, fill: OUTC, 'stroke-linejoin': 'round' });
+    torso.f2 = el('polygon', { 'stroke-linejoin': 'round' });
+    torso.g.append(torso.ol, torso.ol2, torso.shorts, torso.f2, torso.f);
     root.appendChild(torso.g);
     // head + neck
     const head = { g: el('g'), depth: 0 };
@@ -524,9 +574,14 @@
     const clip = el('clipPath', { id: head.cid }); head.clipC = el('circle'); clip.appendChild(head.clipC);
     head.face = el('circle', { 'clip-path': `url(#${head.cid})` });
     head.shine = el('circle', { fill: '#fff', 'fill-opacity': 0.28, 'clip-path': `url(#${head.cid})` });
+    if (bk.f) {
+      head.tailO = el('line', { stroke: OUTC, 'stroke-linecap': 'round' }); head.tail = el('line', { 'stroke-linecap': 'round' }); head.g.append(head.tailO, head.tail);
+      // shoulder-length hair falling at both sides of the face
+      head.locks = [0, 1].map(() => { const o = el('line', { stroke: OUTC, 'stroke-linecap': 'round' }), l = el('line', { 'stroke-linecap': 'round' }); head.g.append(o, l); return [o, l]; });
+    }
     head.g.append(clip, head.neckO, head.neck, head.o, head.hair, head.face, head.shine);
     root.appendChild(head.g);
-    return { legs, arms, torso, head, cols };
+    return { legs, arms, torso, head, cols, bk };
   }
   let seq = 0;
 
@@ -567,21 +622,26 @@
     // torso: hull of a box around shoulders and hips
     const f = B.fwd, t = F.torso, ps = [];
     const lat = B.lat;
-    for (const [c, hw, d] of [[V.add(B.shC, B.up, 0.6), 7.8, 4.2], [V.add(V.add(B.shC, B.up, -8), f, -B.arch), 7.4, 4.9], [V.add(V.add(B.hip, B.up, 8), f, -B.arch * 0.8), 6.0, 4.2], [B.hip, 6.5, 4.5]]) {
+    const bk = F.bk;
+    for (const [c, hw, d] of [[V.add(B.shC, B.up, 0.6), 7.8 * bk.sh, 4.2 * bk.T], [V.add(V.add(B.shC, B.up, -8), f, -B.arch), 7.4 * bk.sh, 4.9 * bk.T * (bk.f ? 1.04 : 1)], [V.add(V.add(B.hip, B.up, 8), f, -B.arch * 0.8), 6.0 * bk.waist, 4.2 * bk.T], [B.hip, 6.5 * bk.hip, 4.5 * bk.T]]) {
       for (const sz of [-1, 1]) for (const sx of [-1, 1]) ps.push(PJ(V.add(V.add(c, lat, sz * hw), f, sx * d)));
     }
-    const hp = hull(ps);
+    // chest (shoulders to waist) and pelvis (waist to hips) as two shapes, so a waist can show
+    const hp = hull(ps.slice(0, 12)), hp2 = hull(ps.slice(8));
     t.ol.setAttribute('points', pts(hp)); t.ol.setAttribute('stroke-width', f2(2.2 * s + 1.5));
+    t.ol2.setAttribute('points', pts(hp2)); t.ol2.setAttribute('stroke-width', f2(2.2 * s + 1.5));
     t.f.setAttribute('points', pts(hp)); t.f.setAttribute('stroke-width', f2(2.2 * s));
+    t.f2.setAttribute('points', pts(hp2)); t.f2.setAttribute('stroke-width', f2(2.2 * s));
     t.f.setAttribute('fill', cols.shirt); t.f.setAttribute('stroke', cols.shirt);
     // shorts band over the pelvis
     const sp = [];
-    for (const [c, hw, d] of [[V.add(B.hip, B.up, 6), 6.7, 4.5], [V.add(B.hip, B.up, -1.5), 6.6, 4.6]]) for (const sz of [-1, 1]) for (const sx of [-1, 1]) sp.push(PJ(V.add(V.add(c, lat, sz * hw), f, sx * d)));
+    for (const [c, hw, d] of [[V.add(B.hip, B.up, 6), 6.7 * bk.waist, 4.5 * bk.T], [V.add(B.hip, B.up, -1.5), 6.6 * bk.hip, 4.6 * bk.T]]) for (const sz of [-1, 1]) for (const sx of [-1, 1]) sp.push(PJ(V.add(V.add(c, lat, sz * hw), f, sx * d)));
     const sh = hull(sp);
     t.shorts.setAttribute('points', pts(sh)); t.shorts.setAttribute('fill', cols.shorts); t.shorts.setAttribute('stroke', cols.shorts); t.shorts.setAttribute('stroke-width', f2(2.2 * s));
     // shirt colour: lit from the front a little
     const lum = towards(cam, f);
     t.f.setAttribute('fill', shade(cols.shirt, lum * 0.08));
+    t.f2.setAttribute('fill', shade(cols.shirt, lum * 0.08)); t.f2.setAttribute('stroke', shade(cols.shirt, lum * 0.08));
     t.depth = ps.reduce((a, p) => a + p[2], 0) / ps.length;
     // head
     const H = F.head, hc = PJ(B.head), nb = PJ(V.add(B.shC, B.up, 1)), r = BW.head * s * hc[3];
@@ -589,6 +649,11 @@
     for (const c of [H.o]) { c.setAttribute('cx', f2(hc[0])); c.setAttribute('cy', f2(hc[1])); c.setAttribute('r', f2(r + 0.8)); }
     for (const c of [H.hair, H.clipC]) { c.setAttribute('cx', f2(hc[0])); c.setAttribute('cy', f2(hc[1])); c.setAttribute('r', f2(r)); }
     H.hair.setAttribute('fill', cols.hair);
+    if (H.tail) { const a = PJ(V.add(V.add(B.head, f, -5), B.up, 2)), b = PJ(V.add(V.add(B.head, f, -7.5), B.up, -7)); segLine(H.tailO, H.tail, a, b, 3.6, cols.hair); }
+    if (H.locks) H.locks.forEach(([o, l], i) => {
+      const sd = i ? -1 : 1, a = PJ(V.add(V.add(V.add(B.head, B.lat, sd * 5.2), B.up, 2.5), f, -1.5)), b = PJ(V.add(V.add(V.add(B.head, B.lat, sd * 5.9), B.up, -8.6), f, -2.2));
+      segLine(o, l, a, b, 4.2, cols.hair);
+    });
     // the face is a skin disc pushed towards where the head looks; hair shows behind it
     const look = V.norm(V.add(f, B.up, 0.15)), fp = PJ(V.add(B.head, look, 3)), fz = towards(cam, look);
     let dx = fp[0] - hc[0], dy = fp[1] - hc[1];
@@ -643,6 +708,35 @@
     adductors: { part: 'l', f: (B, s, i) => { const { a } = legFrame(B, i), n = perp(V.mul(B.lat, -s), a, B.fwd); return patch(V.add(V.add(V.mid(B.hp[i], B.kn[i]), a, -1.6), n, 3.2), n, a, 5, 1.9) } },
     calves: { part: 'l', f: (B, s, i) => { const sv = V.norm(V.sub(B.an[i], B.kn[i])), n = perp(V.sub(B.an[i], B.to[i]), sv, V.mul(B.fwd, -1)); return patch(V.add(V.add(B.kn[i], sv, 6.4), n, 2.6), n, sv, 4.6, 1.9) } }
   };
+  // how contracted each muscle is in a pose (bigger = shorter); used to make it glow as it works
+  const SHORT = (() => {
+    const ua = (B, i) => V.norm(V.sub(B.el[i], B.sh[i])), th = (B, i) => V.norm(V.sub(B.kn[i], B.hp[i])), sn = (B, i) => V.norm(V.sub(B.an[i], B.kn[i]));
+    const hipFlex = (B, i) => V.dot(th(B, i), B.fwd) + V.dot(th(B, i), B.up);
+    const thAvg = (B) => V.norm(V.add(th(B, 0), th(B, 1)));
+    const chest = (B, i, s) => V.dot(ua(B, i), B.fwd) + 0.6 * V.dot(ua(B, i), V.mul(B.lat, -s));
+    return {
+      chestU: (B, i, s) => chest(B, i, s) + 0.3 * V.dot(ua(B, i), B.up), chestM: chest, chestL: (B, i, s) => chest(B, i, s) - 0.3 * V.dot(ua(B, i), B.up),
+      deltF: (B, i) => V.dot(ua(B, i), B.fwd) + 0.6 * V.dot(ua(B, i), B.up),
+      deltS: (B, i, s) => V.dot(ua(B, i), V.mul(B.lat, s)) + 0.5 * V.dot(ua(B, i), B.up),
+      deltR: (B, i, s) => -V.dot(ua(B, i), B.fwd) + 0.5 * V.dot(ua(B, i), V.mul(B.lat, s)),
+      lats: (B, i) => -V.dot(ua(B, i), B.up) - 0.4 * V.dot(ua(B, i), B.fwd),
+      midback: (B, i) => -V.dot(V.sub(B.el[i], B.sh[i]), B.fwd) / LEN.ua,
+      traps: (B, i) => V.dot(V.sub(B.sh[i], B.shC), B.up) * 0.3 + 0.2 * V.dot(ua(B, i), B.up),
+      lowback: (B) => -V.dot(B.up, thAvg(B)) - B.arch * 0.1,
+      abs: (B) => V.dot(B.up, thAvg(B)) + B.arch * 0.15,
+      obliques: (B) => V.dot(B.up, thAvg(B)) + Math.abs(V.dot(B.fwd, [0, 0, 1])) * 0.8,
+      hipflex: (B, i) => hipFlex(B, i),
+      glutes: (B, i, s) => -hipFlex(B, i) + 0.3 * V.dot(th(B, i), V.mul(B.lat, s)),
+      gluteMed: (B, i, s) => V.dot(th(B, i), V.mul(B.lat, s)),
+      adductors: (B, i, s) => -V.dot(th(B, i), V.mul(B.lat, s)),
+      hams: (B, i) => -hipFlex(B, i) + 0.8 * (1 - V.dot(th(B, i), sn(B, i))),
+      quads: (B, i) => V.dot(th(B, i), sn(B, i)),
+      calves: (B, i) => V.dot(sn(B, i), V.norm(V.sub(B.to[i], B.an[i]))),
+      biceps: (B, i) => -V.dot(ua(B, i), B.fa[i]), brach: (B, i) => -V.dot(ua(B, i), B.fa[i]), forearm: (B, i) => -V.dot(ua(B, i), B.fa[i]),
+      triceps: (B, i) => V.dot(ua(B, i), B.fa[i])
+    };
+  })();
+  const shortOf = (id, B) => { const f = SHORT[id]; return f ? (f(B, 0, 1) + (MREG[id] && MREG[id].one ? f(B, 0, 1) : f(B, 1, -1))) / 2 : 0; };
   const MNAME = {
     chestU: 'Upper pecs', chestM: 'Mid pecs', chestL: 'Lower pecs', abs: 'Abs', obliques: 'Obliques', hipflex: 'Hip flexors',
     traps: 'Upper traps', midback: 'Rhomboids & mid traps', lats: 'Lats', lowback: 'Lower back', glutes: 'Glutes', gluteMed: 'Glute med',
@@ -695,6 +789,13 @@
         if (!best || score > best.score) best = { score, c, vis };
       }
       m.anchor = best;
+      // glow: bright while contracted, dim while stretched
+      if (Mu.rng && Mu.rng[m.id]) {
+        const [lo, hi] = Mu.rng[m.id], v = shortOf(m.id, B);
+        const k = hi - lo > 0.12 ? Math.max(0, Math.min(1, (v - lo) / (hi - lo))) : 1;
+        m.glow = 0.28 + 0.72 * k;
+        for (const p of m.ps) p.n.setAttribute('fill-opacity', f2(+p.n.getAttribute('fill-opacity') * m.glow));
+      }
     }
     if (!Mu.labels) { Mu.gLab.style.display = 'none'; return; }
     // label slots are worked out once per camera angle so they don't jump around while the figure moves
@@ -722,6 +823,8 @@
       m.dot.setAttribute('fill-opacity', hid ? 0.3 : 1);
       m.rect.setAttribute('stroke-dasharray', hid ? '1 0.8' : 'none');
       m.txt.setAttribute('fill-opacity', hid ? 0.6 : 1);
+      m.rect.setAttribute('stroke-width', f2(0.35 + 0.6 * (m.glow || 1)));
+      m.dot.setAttribute('r', f2(0.8 + 0.6 * (m.glow || 1)));
     }
   }
 
@@ -810,6 +913,24 @@
     const propSpecs0 = propPieces(p, B0);
     const propPcs = propSpecs0.map((s) => makePiece(gScene, s));
     const Mu = opts.muscles ? makeMuscles(F, svg, opts.muscles) : null;
+    // which end of the movement has the main muscles contracted (for tempo and glow)
+    const prim = (opts.muscles && opts.muscles.p) || (window.Muscles ? window.Muscles.of('', p.id).p : []);
+    const sumShort = (t) => { const B = build(poseQ(p, t)); return prim.reduce((a, id) => a + shortOf(id, B), 0); };
+    const conAt1 = sumShort(1) > sumShort(0);
+    if (Mu) {
+      Mu.rng = {};
+      const Bs = [0, 0.2, 0.4, 0.6, 0.8, 1].map((t) => build(poseQ(p, t)));
+      Mu.list.forEach((m) => { const v = Bs.map((B) => shortOf(m.id, B)); Mu.rng[m.id] = [Math.min(...v), Math.max(...v)]; });
+    }
+    // a faulty version of the movement (the common mistake), shown on request
+    const faultP = p.fault ? Object.assign({}, p, { k: p.k.map((q, i) => Object.assign({}, q, p.fault.mod(Object.assign({}, q), i))) }) : null;
+    let curP = p;
+    const fx = el('g', { class: 'fault', style: 'display:none' });
+    const fxRing = el('circle', { fill: 'none', stroke: '#ff3b4e', 'stroke-width': 0.9 });
+    const fxDot = el('circle', { r: 1.1, fill: '#ff3b4e' });
+    const fxRect = el('rect', { rx: 2.8, height: 6, y: 92, fill: '#ff3b4e' });
+    const fxTxt = el('text', { 'font-size': 3.5, 'font-weight': 800, fill: '#fff', 'text-anchor': 'middle', 'dominant-baseline': 'central', x: 60, y: 95.1 });
+    fx.append(fxRing, fxDot, fxRect, fxTxt);
 
     const inst = {
       svg, p,
@@ -840,7 +961,7 @@
           const lo = lowPieces.slice().sort((a, b) => a.depth - b.depth);
           lo.forEach((pc) => gLow.appendChild(pc.g));
         }
-        const B = build(poseQ(p, t));
+        const B = build(poseQ(curP, t));
         const parts = drawFigure(F, B, cam);
         if (Mu) drawMuscles(Mu, B, cam, inst.muKey !== key && (inst.muKey = key));
         const specs = propPieces(p, B);
@@ -857,7 +978,45 @@
         all.sort((a, b) => a.depth - b.depth);
         const ord = all.map((x) => x.g.__i || (x.g.__i = ++seq)).join(',');
         if (ord !== inst.order) { inst.order = ord; all.forEach((x) => gScene.appendChild(x.g)); }
+        if (curP !== p && p.fault) {
+          const at = p.fault.at, q = at === 'back' ? V.add(V.mid(B.shC, B.hip), B.fwd, -4.5) : at === 'hip' ? B.hip : at === 'head' ? B.head : at === 'shC' ? B.shC : B[at] ? B[at][0] : B.hip;
+          const c = proj(cam, q), pulse = 0.5 + 0.5 * Math.sin(performance.now() / 160);
+          fxRing.setAttribute('cx', f2(c[0])); fxRing.setAttribute('cy', f2(c[1])); fxRing.setAttribute('r', f2(4 + pulse * 2.4)); fxRing.setAttribute('stroke-opacity', f2(0.5 + pulse * 0.5));
+          fxDot.setAttribute('cx', f2(c[0])); fxDot.setAttribute('cy', f2(c[1]));
+          svg.appendChild(fx);
+        }
       },
+      // the common mistake for this movement, if it has one
+      hasFault: !!p.fault, faultLabel: p.fault ? p.fault.label : '',
+      setFault(on) {
+        curP = on && faultP ? faultP : p;
+        fx.style.display = curP === p ? 'none' : '';
+        if (p.fault) { fxTxt.textContent = '✕ ' + p.fault.label; const w = p.fault.label.length * 1.95 + 9; fxRect.setAttribute('x', f2(60 - w / 2)); fxRect.setAttribute('width', f2(w)); }
+        inst.draw(inst.t);
+      },
+      faultOn: () => curP !== p,
+      conAt1,
+      // a rep with a tempo (seconds): e = lowering, p = pause in the stretch, c = lifting, top = pause at the top
+      tempo: null, speed: 1, clock: 0,
+      tAt(ms) {
+        const P0 = inst.p;
+        if (inst.tempo && !P0.cyc && !P0.hold) {
+          const T = inst.tempo, tot = (T.e + T.p + T.c + T.top) * 1000, x0 = ((ms % tot) + tot) % tot / 1000;
+          let x;
+          if (x0 < T.top) x = 0; else if (x0 < T.top + T.e) x = ease((x0 - T.top) / T.e); else if (x0 < T.top + T.e + T.p) x = 1; else x = 1 - ease(Math.min(1, (x0 - T.top - T.e - T.p) / T.c));
+          return conAt1 ? 1 - x : x;
+        }
+        const ph = (((ms % inst.period) + inst.period) % inst.period) / inst.period;
+        if (P0.cyc) return ph;
+        if (P0.hold) return 0.5 + 0.5 * Math.sin(ph * Math.PI * 2);
+        let x = ph < 0.5 ? ph * 2 : 2 - ph * 2;
+        if (!P0.linear) { x = Math.min(1, Math.max(0, (x - 0.08) / 0.84)); x = ease(x); } else x = (1 - Math.cos(x * Math.PI)) / 2;
+        return x;
+      },
+      cycleMs() { const T = inst.tempo; return T && !inst.p.cyc && !inst.p.hold ? (T.e + T.p + T.c + T.top) * 1000 : inst.period; },
+      setTempo(T) { inst.tempo = T; },
+      // scrub: f = 0..1 through one rep
+      scrub(f) { inst.paused = true; inst.offset = 0; inst.clock = f * inst.cycleMs(); inst.draw(inst.tAt(inst.clock)); },
       setYaw(y) { inst.yaw = y; yawMem[p.id] = y; inst.draw(inst.t); },
       setPitch(v) { inst.pitch = Math.max(-5, Math.min(60, v)); inst.draw(inst.t); }
     };
@@ -920,20 +1079,17 @@
     requestAnimationFrame(loop);
   }
   function ease(x) { return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; }
+  let lastNow = 0;
   function loop(now) {
-    if (!instances.size) { running = false; return; }
+    if (!instances.size) { running = false; lastNow = 0; return; }
+    const dt = lastNow ? Math.min(100, now - lastNow) : 16;
+    lastNow = now;
     for (const inst of instances) {
       if (!inst.svg.isConnected) { instances.delete(inst); if (io) io.unobserve(inst.svg); continue; }
       if (inst.paused || inst.vis === false) continue;
-      const ph = ((now + inst.offset) % inst.period) / inst.period; // 0..1
-      if (inst.p.cyc) { inst.draw(ph); continue; }
-      // go out (0->1) then back (1->0) with a little hold at each end
-      let x = ph < 0.5 ? ph * 2 : 2 - ph * 2;
-      if (inst.p.hold) x = 1; // isometric holds breathe a little instead
-      else if (!inst.p.linear) { x = Math.min(1, Math.max(0, (x - 0.08) / 0.84)); x = ease(x); }
-      else x = (1 - Math.cos(x * Math.PI)) / 2;
-      if (inst.p.hold) x = 0.5 + 0.5 * Math.sin(ph * Math.PI * 2);
-      inst.draw(x);
+      inst.clock += dt * (inst.speed || 1);
+      inst.draw(inst.tAt(inst.clock + inst.offset));
+      if (inst.onTick) inst.onTick(inst);
     }
     requestAnimationFrame(loop);
   }
@@ -950,6 +1106,6 @@
       return out;
     },
     has: (id) => { const [b, v] = String(id || '').split(':'); return !!P[b] && (!v || !!(P[b].v && P[b].v[v])); },
-    muscleName: (id) => MNAME[id] || id, muscleIds: Object.keys(MNAME), _P: P, _EQ: EQ, _MAT: MAT, _FLOOR: FLOOR, _build: build, _poseQ: poseQ
+    muscleName: (id) => MNAME[id] || id, muscleIds: Object.keys(MNAME), setBody: (b) => { Object.assign(BODY, b || {}); }, body: () => Object.assign({}, BODY), _P: P, _EQ: EQ, _MAT: MAT, _FLOOR: FLOOR, _build: build, _poseQ: poseQ
   };
 })();
