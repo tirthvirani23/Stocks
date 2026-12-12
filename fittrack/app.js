@@ -499,8 +499,17 @@
     $$('[data-anim]', root).forEach((h) => {
       if (h.querySelector('svg')) return;
       const big = h.classList.contains('ex-big') || h.classList.contains('rt-anim');
-      h.insertBefore(ExAnim.create(h.dataset.anim, h.dataset.color, undefined, big ? { rotate: true } : undefined), h.firstChild);
+      const o = big ? { rotate: true } : undefined;
+      const mus = big && h.dataset.mus != null && window.Muscles;
+      if (mus && S.settings.muscleLabels !== false) o.muscles = Muscles.of(h.dataset.mus, h.dataset.anim);
+      h.insertBefore(ExAnim.create(h.dataset.anim, h.dataset.color, undefined, o), h.firstChild);
       if (big) ExAnim.enableRotate(h);
+      if (mus) {
+        let b = h.querySelector('.mus-tog');
+        if (!b) { b = document.createElement('button'); b.className = 'mus-tog'; b.dataset.act = 'mus-toggle'; h.appendChild(b); }
+        b.classList.toggle('on', S.settings.muscleLabels !== false);
+        b.textContent = S.settings.muscleLabels !== false ? '💪 Muscles on' : '💪 Muscles off';
+      }
     });
   }
   function mountPhotos(root) {
@@ -516,6 +525,13 @@
     if (l && (!e.anim || e.anim === 'auto' || e.anim === l.oldAnim || e.anim === l.anim.split(':')[0])) return l.anim;
     return e.anim && e.anim !== 'auto' && ExAnim.has(e.anim) ? e.anim : autoAnim(e.name);
   };
+  // the muscles an exercise works, as a legend under the 3D figure
+  function musclesHtml(name, anim) {
+    if (!window.Muscles) return '';
+    const m = Muscles.of(name, anim);
+    const chip = (id, k) => `<span class="mus ${k}">${esc(Muscles.name(id))}</span>`;
+    return `<div class="mus-row"><span class="muted tiny bold" style="margin-right:2px">WORKS</span>${m.p.map((id) => chip(id, 'p')).join('')}${m.s.filter((id) => !m.p.includes(id)).map((id) => chip(id, 's')).join('')}</div>`;
+  }
   function postureHtml(e) {
     const p = window.Posture && Posture.get(e.name, animFor(e));
     if (!p) return '';
@@ -957,7 +973,7 @@
         <button class="check ${done ? 'on' : ''}" data-act="tick-ex" data-ex="${e.id}">${CHECK_SVG}</button>
       </div>
       <div class="ex-body">
-        ${open ? `<div class="ex-big" data-anim="${anim}" data-color="${w.color}"></div>` : ''}
+        ${open ? `<div class="ex-big" data-anim="${anim}" data-color="${w.color}" data-mus="${esc(e.name)}"></div>${musclesHtml(e.name, anim)}` : ''}
         ${open ? postureHtml(e) : ''}
         ${e.notes ? `<div class="tip">${esc(e.notes)}</div>` : ''}
         <table class="sets"><thead><tr><th>Set</th><th>Last</th><th>${u}</th><th>Reps</th><th>Done</th></tr></thead><tbody>${rows}</tbody></table>
@@ -1471,7 +1487,17 @@ Judge only what is visible; never invent details. In "reason", speak to the user
     { id: 'freeze', ico: '🧊', nm: 'Streak freeze', ds: 'Covers 1 missed day from today on, after your free and banked rest days. Hold up to 2.', cost: 200 },
     { id: 'fx', ico: '🎆', nm: 'Fire confetti', ds: 'Celebrations burst with 🔥 💪 ⭐ instead of paper.', cost: 120 }
   ].concat(Object.keys(THEMES).filter(Boolean).map((id) => ({ id: 'theme-' + id, ico: '🎨', nm: THEMES[id][0] + ' theme', ds: "Changes the app's accent colour.", cost: 150, col: THEMES[id][1] })));
-  function applyTheme() { document.documentElement.style.setProperty('--yellow', (THEMES[shop().theme] || THEMES[''])[1]); }
+  // day / night mode: 'dark' (default), 'light', or 'auto' (follows the phone)
+  const isLight = () => { const m = S.settings.mode || 'dark'; return m === 'light' || (m === 'auto' && matchMedia('(prefers-color-scheme: light)').matches); };
+  function applyTheme() {
+    const light = isLight(), root = document.documentElement;
+    root.classList.toggle('light', light);
+    let acc = (THEMES[shop().theme] || THEMES[''])[1];
+    if (light) { const n = parseInt(acc.slice(1), 16), k = 0.82; acc = '#' + [16, 8, 0].map((b) => Math.round(((n >> b) & 255) * k).toString(16).padStart(2, '0')).join(''); }
+    root.style.setProperty('--yellow', acc);
+    const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.setAttribute('content', light ? '#f2f3f7' : '#0b0b12');
+  }
+  try { matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if ((S.settings.mode || 'dark') === 'auto') applyTheme(); }); } catch (_) {}
   function shopModal() {
     const c = coinState(), sh = shop(), left = allStreaks().perfect.freezesLeft;
     const item = (it) => {
@@ -1664,7 +1690,7 @@ Judge only what is visible; never invent details. In "reason", speak to the user
       <div class="row" style="justify-content:space-between"><span class="muted small bold">${r.kind === 'warm' ? '🔥 WARM-UP' : '🧘 STRETCHES'} · ${r.i + 1}/${r.moves.length}</span>
         <button class="btn sm" data-act="rt-close">✕</button></div>
       <div class="rt-dots">${r.moves.map((_, i) => `<i class="${i < r.i ? 'on' : i === r.i ? 'cur' : ''}"></i>`).join('')}</div>
-      <div class="rt-anim" data-anim="${m.anim}" data-color="${r.color}"></div>
+      <div class="rt-anim" data-anim="${m.anim}" data-color="${r.color}" data-mus=""></div>
       <h3 style="margin:6px 0 4px">${esc(m.nm)}</h3>
       <p class="muted" style="margin:0 0 12px;line-height:1.5">${m.how}</p>
       ${m.ramp ? '' : `<div class="rt-timer"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" class="bg"/><circle cx="60" cy="60" r="52" class="fg" id="rt-ring"/></svg><div class="t" id="rt-t">${m.s}</div></div>
@@ -2299,10 +2325,12 @@ Judge only what is visible; never invent details. In "reason", speak to the user
     const e = exId ? w.exercises.find((x) => x.id === exId) : { id: '', name: '', sets: 3, repMin: 8, repMax: 12, type: 'compound', anim: 'auto', notes: '' };
     ui.edit = { woId, exId };
     showModal(`<h3>${exId ? 'Edit exercise' : 'New exercise'}</h3>
-      <div class="ex-big" id="ed-prev" style="margin-bottom:12px"></div>
+      <div class="ex-big" id="ed-prev" style="margin-bottom:8px"></div>
+      <div id="ed-mus" style="margin-bottom:10px"></div>
       <div class="field" style="margin-bottom:10px"><label>${exId ? 'Name' : 'Search exercises or type your own'}</label>
         <input class="input" id="ed-name" value="${esc(e.name)}" placeholder="e.g. squat, curl, lat pulldown" autocomplete="off"></div>
       <div id="ed-sug"></div>
+      <div id="ed-alt"></div>
       <div class="grid3">
         <div class="field"><label>Sets</label><input class="input" id="ed-sets" inputmode="numeric" value="${e.sets}"></div>
         <div class="field"><label>Reps min</label><input class="input" id="ed-min" inputmode="numeric" value="${e.repMin}"></div>
@@ -2322,16 +2350,35 @@ Judge only what is visible; never invent details. In "reason", speak to the user
       <button class="btn block" data-act="close-modal" style="margin-top:8px">Cancel</button>`);
     const prev = () => {
       const box = $('#ed-prev'); box.innerHTML = '';
-      const a = $('#ed-anim').value;
-      box.appendChild(ExAnim.create(a === 'auto' ? autoAnim($('#ed-name').value) : a, w.color, undefined, { rotate: true }));
-      ExAnim.enableRotate(box);
+      const a0 = $('#ed-anim').value, nm = $('#ed-name').value, a = a0 === 'auto' ? autoAnim(nm) : a0;
+      box.dataset.anim = a; box.dataset.mus = nm; box.dataset.color = w.color;
+      mountAnims(box.parentNode);
+      $('#ed-mus').innerHTML = musclesHtml(nm, a);
+      renderAlt();
     };
     ui.edit.prev = prev;
     prev();
     $('#ed-anim').onchange = prev;
-    $('#ed-name').oninput = () => { if ($('#ed-anim').value === 'auto') prev(); renderSug(); };
+    $('#ed-name').oninput = () => { prev(); renderSug(); };
     renderSug();
     if (!exId) setTimeout(() => $('#ed-name').focus(), 350);
+  }
+  // other exercises for the same muscles, to swap in
+  function renderAlt() {
+    const box = $('#ed-alt'); if (!box || !window.Muscles) return;
+    const nm = $('#ed-name').value.trim(), a0 = $('#ed-anim').value;
+    const known = ExLib.find(nm);
+    if (!nm || !(known || ui.edit.exId) || (!known && a0 === 'auto' && autoAnim(nm) === 'generic')) { box.innerHTML = ''; return; }
+    const a = a0 === 'auto' ? autoAnim(nm) : a0;
+    const alts = Muscles.alternatives(nm, a, 6);
+    if (!alts.length) { box.innerHTML = ''; return; }
+    const m = Muscles.of(nm, a), color = S.workouts[ui.edit.woId].color;
+    box.innerHTML = `<div class="muted tiny bold" style="margin:0 2px 6px">🔁 SAME MUSCLES (${esc(m.p.map(Muscles.name).join(', ').toUpperCase())}): SWAP FOR</div>
+      <div class="sug" style="margin-bottom:12px">${alts.map((x) => { const xm = Muscles.of(x.name, x.anim); return `<button class="sug-item" data-act="lib-pick" data-name="${esc(x.name)}">
+        <div class="sug-thumb" data-anim="${x.anim}" data-color="${color}"></div>
+        <div class="grow"><div class="bold">${esc(x.name)}</div><div class="muted tiny">${xm.p.map(Muscles.name).join(' · ')}${xm.s.length ? ` <span style="opacity:.7">+ ${xm.s.slice(0, 2).map(Muscles.name).join(', ')}</span>` : ''}</div></div>
+        <span class="sug-add">⇄</span></button>`; }).join('')}</div>`;
+    mountAnims(box);
   }
   // library suggestions under the name field
   function renderSug(group) {
@@ -2342,7 +2389,7 @@ Judge only what is visible; never invent details. In "reason", speak to the user
     if (group) items = ExLib.byGroup(group);
     else if (q) {
       items = ExLib.search(q, 8);
-      if (items.length === 1 && items[0].name.toLowerCase() === q.toLowerCase()) items = []; // already picked
+      if (items.some((x) => x.name.toLowerCase() === q.toLowerCase())) items = []; // already picked
     } else items = null;
     const tpls = ui.edit.exId ? [] : group ? ExLib.templates.forGroup(group) : q ? ExLib.templates.match(q) : [];
     const tplHtml = tpls.length ? tplCards(tpls, ui.edit.woId) : '';
@@ -2418,7 +2465,7 @@ Judge only what is visible; never invent details. In "reason", speak to the user
     $('#ed-name').value = x.name; $('#ed-sets').value = x.sets; $('#ed-min').value = x.repMin; $('#ed-max').value = x.repMax;
     $('#ed-type').value = x.type; $('#ed-anim').value = x.anim;
     ui.edit.prev(); renderSug();
-    $('#ed-sug').innerHTML = `<div class="pr-hint" style="margin:-4px 2px 12px">✓ ${esc(x.name)} added from the library. Adjust sets and reps if you like, then Save.</div>`;
+    $('#ed-sug').innerHTML = `<div class="pr-hint" style="margin:-4px 2px 12px">${ui.edit.exId ? `🔁 Swapped to ${esc(x.name)}. Tap Save to keep it` : `✓ ${esc(x.name)} added from the library. Adjust sets and reps if you like, then Save`}.</div>`;
     $('#ed-name').blur();
   }
   function saveExercise() {
@@ -2443,8 +2490,11 @@ Judge only what is visible; never invent details. In "reason", speak to the user
       <div class="top"><div><div class="sub">Settings</div><h1>More</h1></div></div>
       <div class="card">
         <div class="field" style="margin-bottom:10px"><label>Your name (shown on share cards)</label><input class="input" data-profile="name" value="${esc(S.profile.name)}" placeholder="Name"></div>
-        <div class="field"><label>Weight unit</label><div class="chips" style="margin-top:0">
+        <div class="field" style="margin-bottom:10px"><label>Weight unit</label><div class="chips" style="margin-top:0">
           ${['kg', 'lb'].map((u) => `<button class="chip ${S.settings.unit === u ? 'on' : ''}" data-act="unit" data-v="${u}">${u}</button>`).join('')}</div></div>
+        <div class="field"><label>Appearance</label><div class="chips" style="margin-top:0">
+          ${[['dark', '🌙 Night'], ['light', '☀️ Day'], ['auto', '🌓 Auto']].map(([m, l]) => `<button class="chip ${(S.settings.mode || 'dark') === m ? 'on' : ''}" data-act="mode" data-v="${m}">${l}</button>`).join('')}</div>
+          <div class="muted tiny" style="margin-top:6px">Auto follows your phone's light or dark setting.</div></div>
       </div>
       <div class="card">
         <div class="row"><div class="grow"><div class="bold">Require photo proof</div><div class="muted small">Gym photo for lifting, shake photo for protein${S.settings.cardioProof ? ', cardio photo for cardio' : ''}</div></div>
@@ -2745,6 +2795,13 @@ Judge only what is visible; never invent details. In "reason", speak to the user
         save(); closeModal(); rerenderAll(); break;
       }
       case 'unit': S.settings.unit = t.dataset.v; save(); render(); break;
+      case 'mode': S.settings.mode = t.dataset.v; save(); applyTheme(); render(); break;
+      case 'mus-toggle': {
+        S.settings.muscleLabels = S.settings.muscleLabels === false; save();
+        $$('[data-mus]').forEach((h) => { const sv = h.querySelector('svg.ex-anim'); if (sv) sv.remove(); });
+        mountAnims(document);
+        break;
+      }
       case 'toggle-proof': {
         if (S.settings.requireProof && !confirm('Turn off photo proof? Ticks will count without photos.')) break;
         S.settings.requireProof = !S.settings.requireProof; save(); render(); celebrate(before); break;
