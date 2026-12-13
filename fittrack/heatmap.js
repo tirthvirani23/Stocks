@@ -41,7 +41,14 @@
     return { name, anim: A.animFor({ name }) };
   }
   // every logged session: { d, name, n (sets), mus }
+  let sessCache = null, sessVer = -1;
   function sessions() {
+    const A = L();
+    if (sessCache && sessVer === A.ver) return sessCache;
+    sessVer = A.ver; sessCache = sessionsRaw();
+    return sessCache;
+  }
+  function sessionsRaw() {
     const S = L().S, out = [];
     for (const [key, h] of Object.entries(S.hist || {})) {
       if (!h || !h.length) continue;
@@ -146,19 +153,75 @@
     adductors: 'M94 238 Q99 250 98 272 Q95 262 92 250 Z',
     calves: 'M68 312 Q62 332 68 352 Q76 362 82 352 Q90 334 88 314 Q78 307 68 312 Z'
   };
-  function figure(paths, colOf, dx, label) {
+  // pal: explicit colours (for images); without it the page's CSS colours are used
+  function figure(paths, colOf, dx, label, pal) {
     const both = (d, attrs) => `<path d="${d}" ${attrs}/><path d="${d}" ${attrs} transform="translate(200,0) scale(-1,1)"/>`;
+    const sil = pal ? `fill="${pal.sil}" stroke="${pal.sil}" stroke-width=".6"` : 'class="hm-sil"';
     let s = `<g transform="translate(${dx},0)">
-      <ellipse cx="100" cy="27" rx="16" ry="20" class="hm-sil"/>${both(SIL, 'class="hm-sil"')}`;
+      <ellipse cx="100" cy="27" rx="16" ry="20" ${sil}/>${both(SIL, sil)}`;
     for (const [m, d] of Object.entries(paths)) {
-      const c = colOf(m), on = st.sel === m;
-      s += `<g data-hm="${m}" class="hm-m ${on ? 'on' : ''}">${both(d, `fill="${c || 'var(--hm-base)'}"`)}</g>`;
+      const c = colOf(m), on = !pal && st.sel === m;
+      s += pal ? both(d, `fill="${c || pal.base}" stroke="${pal.line}" stroke-width=".8"`)
+        : `<g data-hm="${m}" class="hm-m ${on ? 'on' : ''}">${both(d, `fill="${c || 'var(--hm-base)'}"`)}</g>`;
     }
-    return s + `<text x="100" y="424" text-anchor="middle" class="hm-lbl">${label}</text></g>`;
+    return s + `<text x="100" y="424" text-anchor="middle" ${pal ? `fill="${pal.text}" font-size="11" font-weight="700" letter-spacing="1.5" font-family="-apple-system, sans-serif"` : 'class="hm-lbl"'}>${label}</text></g>`;
   }
-  function bodySvg(colOf) {
-    return `<svg viewBox="0 0 420 432" class="hm-svg" role="img" aria-label="Muscle heat map, front and back">
-      ${figure(FRONT, colOf, 0, 'FRONT')}${figure(BACK, colOf, 220, 'BACK')}</svg>`;
+  function bodySvg(colOf, pal) {
+    return `<svg ${pal ? 'xmlns="http://www.w3.org/2000/svg" ' : ''}viewBox="0 0 420 432" class="hm-svg" role="img" aria-label="Muscle heat map, front and back">
+      ${figure(FRONT, colOf, 0, 'FRONT', pal)}${figure(BACK, colOf, 220, 'BACK', pal)}</svg>`;
+  }
+
+  // ---------- weekly goal: every muscle group 10+ sets in a calendar week (Mon–Sun) ----------
+  const WGOAL = [['Chest', ['chestU', 'chestM', 'chestL'], 10], ['Back', ['lats', 'midback', 'traps'], 10], ['Shoulders', ['deltF', 'deltS', 'deltR'], 10],
+    ['Arms', ['biceps', 'brach', 'triceps'], 10], ['Legs', ['quads', 'hams', 'glutes', 'gluteMed', 'adductors'], 10], ['Core', ['abs', 'obliques'], 6]];
+  const monday = (d) => { const x = new Date(d); x.setHours(12, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
+  const keyPlus = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return keyOf(x); };
+  // sets per group: a set counts once for a group if it is a main muscle there, half if only a helper
+  function groupSets(list, from, to) {
+    const out = WGOAL.map(() => 0);
+    for (const x of list) {
+      if (x.d < from || x.d > to) continue;
+      WGOAL.forEach(([, ms], i) => {
+        if (x.mus.p.some((m) => ms.includes(m))) out[i] += x.n;
+        else if (x.mus.s.some((m) => ms.includes(m))) out[i] += x.n / 2;
+      });
+    }
+    return out;
+  }
+  function weekGoal(date) {
+    const mon = monday(date || addDays(0)), from = keyOf(mon), to = keyPlus(mon, 6);
+    const v = groupSets(sessions(), from, to);
+    const groups = WGOAL.map(([nm, , need], i) => ({ nm, v: v[i], need, ok: v[i] >= need }));
+    return { from, to, groups, done: groups.filter((g) => g.ok).length, all: groups.every((g) => g.ok) };
+  }
+  let fwCache = 0, fwVer = -1;
+  function fullWeeks() {
+    const A = L(); if (!A) return 0;
+    if (fwVer === A.ver) return fwCache;
+    const list = sessions(); fwVer = A.ver; fwCache = 0;
+    if (!list.length) return 0;
+    const first = list.reduce((a, x) => (x.d < a ? x.d : a), list[0].d), [y, m, d] = first.split('-').map(Number);
+    for (let w = monday(new Date(y, m - 1, d, 12)); keyOf(w) <= keyOf(addDays(0)); w.setDate(w.getDate() + 7)) if (weekGoal(w).all) fwCache++;
+    return fwCache;
+  }
+  function goalCard() {
+    const g = weekGoal(), left = 7 - ((addDays(0).getDay() + 6) % 7) - 1;
+    return `<div class="card hm-goal ${g.all ? 'won' : ''}">
+      <div class="row" style="justify-content:space-between"><div class="bold">${g.all ? '✅ Full-body week!' : '🎯 This week: every muscle group'}</div>
+        <div class="muted small">${g.all ? '+25 🪙' : `${g.done}/6 · ${left === 0 ? 'last day' : `${left} day${left === 1 ? '' : 's'} left`}`}</div></div>
+      <div class="hm-goal-g">${g.groups.map((x) => `<div class="${x.ok ? 'ok' : ''}"><i style="--p:${Math.min(100, (x.v / x.need) * 100)}%"></i><b>${x.ok ? '✓' : r1(x.v)}</b><span>${x.nm}</span></div>`).join('')}</div>
+      <div class="muted tiny" style="margin-top:6px">${g.all ? `Every group got its sets this week. ${fullWeeks()} full-body week${fullWeeks() === 1 ? '' : 's'} so far.` : 'Goal: 10+ sets for chest, back, shoulders, arms and legs, 6+ for core (Mon–Sun). +25 🪙 when you get there.'}</div>
+    </div>`;
+  }
+  // a front/back map of one day's sets, with fixed colours, for the workout summary
+  function dayMapSvg(k, pal) {
+    const A = L(), d = A.S.days[k], list = [];
+    if (d) for (const l of Object.values(d.log || {})) {
+      const n = (l.sets || []).filter((x) => x.done).length;
+      if (n && l.n) list.push({ d: k, n, mus: Muscles.of(l.n, A.animFor({ name: l.n })) });
+    }
+    const v = volume(list, k, k);
+    return { svg: bodySvg((m) => (v[m] > 0 ? HEAT[Math.min(4, Math.floor((v[m] / 6) * 4.99))] : null), pal), hit: ALL.filter((m) => v[m] >= 1) };
   }
 
   // ---------- page ----------
@@ -204,6 +267,7 @@
 
     return `
       <div class="top"><div><div class="sub">Muscle heat map</div><h1>Body</h1></div></div>
+      ${list.length ? goalCard() : ''}
       ${seg('hm-mode', st.mode, [['sets', '🔥 Worked'], ['rec', '🔋 Recovery'], ['plan', '📅 Plan']])}
       <div class="card hm-card">
         ${st.mode === 'sets' ? `<div class="chips hm-per">${Object.entries(PER).map(([k, p]) => `<button class="chip ${st.per === k ? 'on' : ''}" data-act="hm-per" data-v="${k}">${p[1]}</button>`).join('')}</div>` : ''}
@@ -309,10 +373,10 @@
     else if (act === 'hm-per') { st.per = t.dataset.v; rerender(); }
     else if (act === 'hm-close') { st.sel = null; rerender(); }
     else if (act === 'hm-build') {
-      if (window.Creator) { Creator._st.parts = [t.dataset.v]; Creator._st.list = null; }
+      if (window.Creator) { Creator._st.parts = [t.dataset.v]; Creator._st.pick = null; Creator._st.list = null; Creator._st.name = ''; }
       A.setTab('create');
     }
   });
 
-  window.Heat = { render, _st: st, _sessions: sessions, _planned: planned, TGT };
+  window.Heat = { render, _st: st, _sessions: sessions, _planned: planned, TGT, weekGoal, fullWeeks, dayMapSvg, bodySvg, HEAT };
 })();

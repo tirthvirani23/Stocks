@@ -612,3 +612,59 @@ html.light { --hm-base: #d9dce6; --hm-sil: #eceef4; }
 .prog-row .pd { width: 50px; flex: none; font-weight: 700; }
 .prog-row .ps { flex: 1; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 0; }
 .prog-row .pv { flex: none; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* weekly goal card (Body tab) */
+.hm-goal.won { border: 1px solid var(--good); }
+.hm-goal-g { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-top: 10px; }
+.hm-goal-g > div { position: relative; text-align: center; background: var(--inset); border-radius: 10px; padding: 7px 2px 6px; overflow: hidden; }
+.hm-goal-g i { position: absolute; left: 0; bottom: 0; height: 3px; width: var(--p); background: var(--yellow); }
+.hm-goal-g .ok i { background: var(--good); }
+.hm-goal-g b { display: block; font-size: 14px; }
+.hm-goal-g .ok b { color: var(--good); }
+.hm-goal-g span { display: block; font-size: 9.5px; color: var(--muted); font-weight: 700; }
+
+/* how a set felt */
+.feel { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; background: var(--inset); border-radius: 12px; padding: 8px 10px; margin: 8px 0; font-size: 12.5px; }
+.feel span { flex: 1 0 100%; color: var(--muted); font-weight: 700; }
+.feel button { flex: 1; padding: 7px 4px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); font-weight: 700; font-size: 13px; color: var(--text); }
+.feel-dot { display: block; font-size: 11px; line-height: 1; margin-top: 1px; }
+.co-feel { display: flex; gap: 6px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
+.co-feel span { flex: 1 0 100%; font-size: 12px; color: var(--muted); font-weight: 700; text-align: center; }
+.co-feel button { flex: 1; padding: 8px 4px; border-radius: 12px; background: var(--inset); font-weight: 700; color: var(--text); border: 1px solid transparent; }
+.co-feel button.on { border-color: var(--yellow); color: var(--yellow); }
+.link-btn { background: none; border: 0; color: var(--yellow); font-weight: 700; font-size: 12px; padding: 2px 0; text-transform: none; letter-spacing: 0; }
+
+/* strength level */
+.prog-lvl { margin-top: 8px; padding: 9px 10px; border-radius: 12px; background: var(--inset); }
+.lvl-bar { position: relative; display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; margin: 8px 0 6px; }
+.lvl-bar span { font-size: 9.5px; font-weight: 800; color: var(--muted); text-align: center; padding-top: 8px; border-top: 5px solid var(--track); }
+.lvl-bar span:nth-child(1) { border-color: #5b8def; } .lvl-bar span:nth-child(2) { border-color: #39d98a; } .lvl-bar span:nth-child(3) { border-color: #ffd23f; }
+.lvl-bar span:nth-child(4) { border-color: #ff8a3d; } .lvl-bar span:nth-child(5) { border-color: #ff4d6a; }
+.lvl-bar i { position: absolute; top: -4px; width: 13px; height: 13px; border-radius: 50%; background: var(--text); border: 3px solid var(--inset); transform: translateX(-50%); }
+
+/* records */
+.rec-row { padding: 10px 0; border-top: 1px solid var(--line); }
+.rec-cells { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 6px; }
+.rec-cells span { background: var(--inset); border-radius: 10px; padding: 6px 8px; }
+.rec-cells small { display: block; font-size: 10px; color: var(--muted); font-weight: 700; }
+.rec-cells b { display: block; font-size: 15px; }
+.rec-cells em { font-style: normal; font-size: 10px; color: var(--muted); }
+.rec-new { font-size: 10px; font-weight: 800; color: #06210f; background: var(--good); padding: 2px 7px; border-radius: 99px; }
+
+/* workout summary */
+.sum-head { border-radius: 16px; padding: 14px 16px; color: #fff; }
+.sum-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 10px; }
+.sum-tiles > div { background: var(--inset); border-radius: 12px; padding: 9px 6px; text-align: center; }
+.sum-tiles b { display: block; font-size: 16px; }
+.sum-tiles span { font-size: 10.5px; color: var(--muted); }
+.sum-cmp { margin-top: 8px; font-size: 13px; font-weight: 700; text-align: center; }
+.sum-cmp.down { color: var(--danger); }
+.sum-map { margin-top: 6px; }
+.sum-map .hm-svg { max-height: 210px; }
+.sum-ex > div { display: flex; gap: 8px; align-items: baseline; padding: 6px 0; border-top: 1px solid var(--line); font-size: 13px; }
+.sum-ex span { flex: 1; min-width: 0; }
+.sum-ex b { font-variant-numeric: tabular-nums; }
+.sum-ex em { font-style: normal; color: var(--muted); font-size: 11px; width: 42px; text-align: right; }
+.cr-lbl { font-size: 11px; font-weight: 800; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin: 10px 0 6px; }
+.cr-lbl span { text-transform: none; letter-spacing: 0; font-weight: 600; }
+.cr-sel { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; padding: 8px 10px; border-radius: 12px; background: var(--inset); font-size: 13px; }
