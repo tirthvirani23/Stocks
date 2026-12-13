@@ -256,6 +256,15 @@
     return out;
   }
   const pts = (x) => x.min * (x.vig ? 2 : 1);
+  // cardio as set-equivalents for the Worked and Rest maps: about 1 set per 20 min (1.5 if vigorous),
+  // full for the muscles an activity works most, half for helpers, at most 6 per session
+  function cardioSessions() {
+    return cardioList().map((x) => {
+      const w = C_MUS[x.type] || C_MUS.Other, p = [], h = [];
+      for (const m in w) (w[m] >= 0.7 ? p : w[m] >= 0.3 ? h : []).push(m);
+      return { d: x.d, name: `${x.type} (cardio)`, n: Math.min(3, Math.round(x.min / 20 * (x.vig ? 1.5 : 1) * 2) / 2), mus: { p, s: h }, cardio: true };
+    }).filter((x) => x.n > 0);
+  }
   function cardioHtml() {
     const A = L(), esc = A.esc, all = cardioList(), today = keyOf(addDays(0)), wk = monK(today);
     const per = st.cper || 'week', days = per === 'week' ? 7 : per === 'm1' ? 28 : 84, from = keyOf(addDays(1 - days)), weeks = days / 7;
@@ -320,7 +329,7 @@
         ${bodySvg(colOf)}
         <div class="hm-legend"><span><i style="background:var(--hm-base)"></i>None</span>${['Light', '', 'Some', '', 'Most'].map((l, i) => `<span><i style="background:${HEAT[i]}"></i>${l}</span>`).join('')}</div>
         ${top.length ? `<div class="hm-ex" style="justify-content:center;margin-top:8px">${top.map(([m, v]) => `<span>${esc(Muscles.name(m))}<b>${Math.round(v)}′</b></span>`).join('')}</div>` : ''}
-        <div class="muted tiny" style="text-align:center;margin-top:6px">Cardio builds endurance, not size, so it doesn't count toward the sets in 🔥 Worked.</div>
+        <div class="muted tiny" style="text-align:center;margin-top:6px">In 🔥 Worked, cardio counts as about 1 set per 20 min (switch it off there with 🏃 Cardio included).</div>
       </div>
       <div class="card"><div class="bold" style="margin-bottom:4px">🏃 What you did</div>
         ${types.length ? types.map(([t, v]) => `<div class="hm-row" style="cursor:default"><span style="width:22px;text-align:center">${C_ICO[t] || '❤️'}</span><span class="hm-name">${esc(t)} <span class="muted tiny">${v.n}× · ${cMet(t) >= 6 ? 'vigorous' : 'moderate'}</span></span>
@@ -375,12 +384,14 @@
 
   // ---------- page ----------
   function render() {
-    const A = L(), esc = A.esc, list = sessions();
-    if (!st.mode) st.mode = list.length ? 'sets' : 'plan';
+    const A = L(), esc = A.esc, lifts = sessions();
+    if (!st.mode) st.mode = lifts.length ? 'sets' : 'plan';
+    const withC = st.mode !== 'plan' && st.cardioIn !== false;
+    const list = withC ? lifts.concat(cardioSessions()) : lifts;
     const modes = [['sets', '🔥 Worked'], ['rec', '🔋 Rest'], ['plan', '📅 Plan'], ['cardio', '❤️ Cardio']];
     const segHtml = (cur) => `<div class="seg hm-seg">${modes.map(([v, l]) => `<button class="${cur === v ? 'on' : ''}" data-act="hm-mode" data-v="${v}">${l}</button>`).join('')}</div>`;
     if (st.mode === 'cardio') return `<div class="top"><div><div class="sub">Muscle heat map</div><h1>Body</h1></div></div>
-      ${list.length ? goalCard() : ''}${segHtml('cardio')}${cardioHtml()}`;
+      ${lifts.length ? goalCard() : ''}${segHtml('cardio')}${cardioHtml()}`;
     const name = (m) => Muscles.name(m);
     let val, colOf, legend, sub, totalSets = 0;
     const last = lastTrained(list);
@@ -388,7 +399,7 @@
       val = setsPerWeek(list, st.per);
       { const days = PER[st.per][0], from = keyOf(addDays(1 - days)); totalSets = list.filter((x) => x.d >= from).reduce((a, x) => a + x.n, 0) / (days / 7); }
       colOf = (m) => heatCol(val[m], m);
-      sub = `Sets per week · ${PER[st.per][2]}`;
+      sub = `Sets per week · ${PER[st.per][2]}${withC ? ' · cardio included' : ''}`;
       legend = `<span><i style="background:var(--hm-base)"></i>None</span>${['Light', '', 'Moderate', '', 'Heavy'].map((l, i) => `<span><i style="background:${HEAT[i]}"></i>${l}</span>`).join('')}`;
     } else if (st.mode === 'rec') {
       val = Object.fromEntries(ALL.map((m) => [m, last[m] ? dayDiff(last[m]) : null]));
@@ -420,7 +431,7 @@
 
     return `
       <div class="top"><div><div class="sub">Muscle heat map</div><h1>Body</h1></div></div>
-      ${list.length ? goalCard() : ''}
+      ${lifts.length ? goalCard() : ''}
       ${segHtml(st.mode)}
       <div class="card hm-card">
         ${st.mode === 'sets' ? `<div class="chips hm-per">${Object.entries(PER).map(([k, p]) => `<button class="chip ${st.per === k ? 'on' : ''}" data-act="hm-per" data-v="${k}">${p[1]}</button>`).join('')}</div>` : ''}
@@ -428,6 +439,8 @@
         ${bodySvg(colOf)}
         <div class="hm-legend">${legend}</div>
         <div class="muted tiny" style="text-align:center;margin-top:4px">Tap a muscle for details</div>
+        ${st.mode !== 'plan' ? `<div class="hm-cin"><button class="chip ${withC ? 'on' : ''}" data-act="hm-cin">🏃 ${withC ? 'Cardio included' : 'Include cardio'}</button>
+          <span class="muted tiny">${withC ? (st.mode === 'sets' ? '~1 set per 20 min of cardio (1.5 if vigorous) for the muscles it works most, half for helpers' : 'Cardio counts as work for the muscles it uses most') : 'Lifting only'}</span></div>` : ''}
       </div>
       ${st.sel ? detail(st.sel, val, last, list) : ''}
       ${summary}
@@ -436,7 +449,7 @@
       ${GROUPS.map(([g, ms]) => `<div class="card hm-group"><div class="hm-gh">${g}</div>${ms.map((m) => row(m, val, last)).join('')}</div>`).join('')}
       <details class="card fold"><summary>📘 How to read this</summary>
         <div class="muted small" style="line-height:1.55;margin-top:8px">
-          <p><b>Worked</b> counts your logged sets. A set counts fully for the main muscles of the exercise and half for the helpers. Most people grow well on about <b>10–20 sets a week</b> for each big muscle group, spread over 2 or more days.</p>
+          <p><b>Worked</b> counts your logged sets. A set counts fully for the main muscles of the exercise and half for the helpers. Cardio is included as about 1 set per 20 minutes (1.5 if vigorous) for the muscles it works most; tap <b>🏃 Cardio included</b> to see lifting only. Most people grow well on about <b>10–20 sets a week</b> for each big muscle group, spread over 2 or more days.</p>
           <p><b>Recovery</b> shows when each muscle was last worked. Red muscles had a hard day in the last 1–2 days; let them rest or go light. Blue ones haven't been hit in over a week.</p>
           <p><b>Cardio</b> shows heart points (1 per moderate minute, 2 per vigorous minute; the WHO suggests 150 a week), how hard your sessions were, and which muscles your cardio works.</p>
           <p><b>Plan</b> shows what your weekly schedule will give each muscle, so you can fix gaps before you train. Tap a muscle, then <b>Build a workout</b> to fill one.</p>
@@ -526,6 +539,7 @@
     const act = t.dataset.act;
     if (act === 'hm-mode') { st.mode = t.dataset.v; rerender(); }
     else if (act === 'hm-per') { st.per = t.dataset.v; rerender(); }
+    else if (act === 'hm-cin') { st.cardioIn = st.cardioIn === false; rerender(); }
     else if (act === 'hm-cper') { st.cper = t.dataset.v; rerender(); }
     else if (act === 'hm-close') { st.sel = null; rerender(); }
     else if (act === 'hm-build') {

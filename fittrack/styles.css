@@ -704,3 +704,4 @@ html.light { --hm-base: #d9dce6; --hm-sil: #eceef4; }
 .night-card { border: 1px solid #8b4cf6; background: linear-gradient(135deg, #8b4cf622, var(--card) 70%); }
 .hr-line { background: #ff4d6a1a; color: var(--text); border-radius: 12px; padding: 8px 12px; font-size: 13px; margin-bottom: 10px; }
 a.btn { color: inherit; text-decoration: none; display: flex; align-items: center; justify-content: center; text-align: center; }
+.hm-cin { display: flex; align-items: center; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 10px; text-align: center; }
