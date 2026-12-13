@@ -1,5 +1,5 @@
 /* Body tab: a front and back muscle heat map built from your logged sets.
-   Modes: sets per week (worked), recovery (days since trained) and plan (what your schedule gives). */
+   Modes: sets per week (worked), recovery (days since trained), plan (what your schedule gives) and cardio. */
 (function () {
   const L = () => window.LSAPI;
   const $ = (s, r) => (r || document).querySelector(s);
@@ -224,10 +224,118 @@
     return { svg: bodySvg((m) => (v[m] > 0 ? HEAT[Math.min(4, Math.floor((v[m] / 6) * 4.99))] : null), pal), hit: ALL.filter((m) => v[m] >= 1) };
   }
 
+
+  // ---------- cardio ----------
+  // WHO: 150 min moderate or 75 min vigorous a week. Heart points: 1 per moderate minute, 2 per vigorous minute.
+  const C_GOAL = 150;
+  const C_MET = { Walk: 3.5, 'Brisk walk': 4.3, 'Incline walk': 6, 'Walk + Jog': 5.5, Jog: 7, Run: 9.8, Bike: 6.8, Stairs: 8.8, Elliptical: 5, Rowing: 7, Swim: 6, Other: 5 };
+  const C_ICO = { Walk: '🚶', 'Brisk walk': '🚶', 'Incline walk': '⛰️', 'Walk + Jog': '🏃', Jog: '🏃', Run: '💨', Bike: '🚴', Stairs: '🪜', Elliptical: '〰️', Rowing: '🚣', Swim: '🏊', Other: '❤️' };
+  const RUNLEGS = { quads: .6, hams: .5, glutes: .5, calves: 1, hipflex: .5, abs: .2, adductors: .2 };
+  const C_MUS = {
+    Walk: RUNLEGS, 'Brisk walk': RUNLEGS, 'Walk + Jog': RUNLEGS, Jog: RUNLEGS, Run: Object.assign({}, RUNLEGS, { hams: .7, glutes: .7, hipflex: .7 }),
+    'Incline walk': { glutes: 1, gluteMed: .5, hams: .7, calves: 1, quads: .5, lowback: .2 },
+    Stairs: { quads: 1, glutes: 1, gluteMed: .4, calves: .8, hams: .4 },
+    Bike: { quads: 1, glutes: .5, calves: .5, hams: .3, hipflex: .3 },
+    Elliptical: { quads: .7, glutes: .6, hams: .4, calves: .4, chestM: .2, lats: .2, triceps: .2, biceps: .2 },
+    Rowing: { lats: 1, midback: 1, biceps: .6, deltR: .5, forearm: .5, quads: .7, glutes: .6, hams: .5, lowback: .5, abs: .3 },
+    Swim: { lats: 1, deltF: .6, deltS: .6, triceps: .5, chestM: .4, abs: .4, obliques: .3, glutes: .3, quads: .3, calves: .2 },
+    Other: { quads: .5, glutes: .5, calves: .5, hams: .3 }
+  };
+  // effort bands from how hard the activity usually is (no heart-rate data)
+  const EFFORT = [[4, 'Easy', '#5b8def'], [6, 'Steady', '#39d98a'], [8, 'Tempo', '#ffbf47'], [99, 'Hard', '#ff5a4e']];
+  const cMet = (t) => C_MET[t] || 5;
+  const effortOf = (t) => EFFORT.findIndex((e) => cMet(t) < e[0]);
+  const monK = (k) => { const [y, m, d] = k.split('-').map(Number), dt = new Date(y, m - 1, d, 12); dt.setDate(dt.getDate() - ((dt.getDay() + 6) % 7)); return keyOf(dt); };
+  function cardioList() {
+    const S = L().S, out = [];
+    for (const k in S.days) for (const c of S.days[k].cardio || []) {
+      const min = +c.min || 0; if (!(min > 0) && !(+c.cal > 0)) continue;
+      const type = C_MET[c.type] ? c.type : 'Other';
+      out.push({ d: k, type, min, cal: +c.cal || 0, km: +c.km || 0, vig: cMet(type) >= 6 });
+    }
+    return out;
+  }
+  const pts = (x) => x.min * (x.vig ? 2 : 1);
+  function cardioHtml() {
+    const A = L(), esc = A.esc, all = cardioList(), today = keyOf(addDays(0)), wk = monK(today);
+    const per = st.cper || 'week', days = per === 'week' ? 7 : per === 'm1' ? 28 : 84, from = keyOf(addDays(1 - days)), weeks = days / 7;
+    const inPer = all.filter((x) => x.d >= from && x.d <= today);
+    const thisWk = all.filter((x) => x.d >= wk && x.d <= today);
+    const lastWk = all.filter((x) => x.d >= monK(keyOf(addDays(-7))) && x.d < wk);
+    const sum = (l, f) => l.reduce((a, x) => a + f(x), 0);
+    const hp = sum(thisWk, pts), hpLast = sum(lastWk, pts);
+    const modMin = sum(thisWk.filter((x) => !x.vig), (x) => x.min), vigMin = sum(thisWk.filter((x) => x.vig), (x) => x.min);
+    const activeDays = new Set(thisWk.map((x) => x.d)).size;
+    const pct = Math.min(1, hp / C_GOAL);
+    const R = 46, C = 2 * Math.PI * R;
+    const goalCard = `<div class="card hm-cgoal ${hp >= C_GOAL ? 'won' : ''}">
+      <div class="row" style="gap:14px;align-items:center">
+        <svg viewBox="0 0 110 110" class="hm-cring"><circle cx="55" cy="55" r="${R}" class="trk"/><circle cx="55" cy="55" r="${R}" class="val" stroke-dasharray="${C * pct} ${C}" transform="rotate(-90 55 55)"/>
+          <text x="55" y="53" text-anchor="middle" class="big">${Math.round(hp)}</text><text x="55" y="70" text-anchor="middle" class="sm">of ${C_GOAL}</text></svg>
+        <div class="grow"><div class="bold">❤️ Heart points this week</div>
+          <div class="muted small" style="line-height:1.45;margin-top:3px">${hp >= C_GOAL ? '✅ Weekly heart-health goal reached.' : `${Math.round(C_GOAL - hp)} to go: about ${Math.ceil((C_GOAL - hp) / 2)} min of jogging or ${Math.ceil(C_GOAL - hp)} min of brisk walking.`}</div>
+          <div class="small" style="margin-top:6px">${Math.round(modMin)} min moderate · ${Math.round(vigMin)} min vigorous <span class="muted">(×2)</span></div>
+          <div class="muted tiny" style="margin-top:3px">${activeDays} active day${activeDays === 1 ? '' : 's'} · last week ${Math.round(hpLast)} points</div></div></div></div>`;
+    if (!all.length) return goalCard + `<div class="card"><div class="empty-state"><div class="e">❤️</div><div class="muted">Log cardio on Today and your heart points, effort mix and the muscles your cardio works show up here.</div></div></div>`;
+
+    // 8-week chart of heart points
+    const W = 320, H = 120, n = 8, bw = 24, gap = (W - n * bw) / n, base = H - 16;
+    const wks = []; for (let i = n - 1; i >= 0; i--) { const s = monK(keyOf(addDays(-7 * i))), e = keyOf(new Date(+new Date(s + 'T12:00') + 6 * 864e5)); const l = all.filter((x) => x.d >= s && x.d <= e); wks.push({ s, mod: sum(l.filter((x) => !x.vig), (x) => x.min), vig: sum(l.filter((x) => x.vig), (x) => x.min * 2) }); }
+    const mx = Math.max(C_GOAL, ...wks.map((w) => w.mod + w.vig)) * 1.12, sc = (v) => v / mx * (base - 8);
+    const chart = `<svg viewBox="0 0 ${W} ${H}" class="hm-cchart">
+      <line x1="0" x2="${W}" y1="${base - sc(C_GOAL)}" y2="${base - sc(C_GOAL)}" class="goal"/><text x="${W - 2}" y="${base - sc(C_GOAL) - 3}" text-anchor="end" class="gl">${C_GOAL}</text>
+      ${wks.map((w, i) => { const x = gap / 2 + i * (bw + gap), hm = sc(w.mod), hv = sc(w.vig); return `<rect x="${x}" y="${base - hm}" width="${bw}" height="${hm}" rx="3" fill="#39d98a"/><rect x="${x}" y="${base - hm - hv}" width="${bw}" height="${hv}" rx="3" fill="var(--cardio)"/>
+        <text x="${x + bw / 2}" y="${H - 3}" text-anchor="middle" class="lb">${i === n - 1 ? 'now' : +w.s.slice(8) + '/' + +w.s.slice(5, 7)}</text>`; }).join('')}</svg>
+      <div class="hm-legend"><span><i style="background:#39d98a"></i>Moderate</span><span><i style="background:var(--cardio)"></i>Vigorous (×2)</span><span><i style="background:var(--muted);height:2px"></i>WHO goal</span></div>`;
+
+    // effort mix
+    const eff = EFFORT.map(() => 0); inPer.forEach((x) => { eff[effortOf(x.type)] += x.min; });
+    const effT = eff.reduce((a, b) => a + b, 0) || 1;
+    const effort = `<div class="hm-effbar">${eff.map((m, i) => m ? `<i style="width:${m / effT * 100}%;background:${EFFORT[i][2]}"></i>` : '').join('')}</div>
+      <div class="hm-effk">${EFFORT.map((e, i) => `<div><b style="color:${e[2]}">${Math.round(eff[i] / weeks)}</b><span>${e[1]}</span></div>`).join('')}</div>
+      <div class="muted tiny" style="margin-top:6px;line-height:1.45">Minutes a week. Estimated from the activity type (a walk is easy, a run is hard), not from heart rate.${eff[0] + eff[1] > 0 && eff[2] + eff[3] === 0 ? ' Tip: one harder session a week (jog, bike, stairs, rowing) boosts fitness fast.' : eff[2] + eff[3] > 0.8 * effT ? ' Tip: mix in some easy walks so you recover for lifting.' : ''}</div>`;
+
+    // muscles worked by cardio
+    const val = {}; inPer.forEach((x) => { const w = C_MUS[x.type] || C_MUS.Other; for (const m in w) val[m] = (val[m] || 0) + w[m] * x.min / weeks; });
+    const vmax = Math.max(1, ...Object.values(val));
+    const colOf = (m) => val[m] > 0.5 ? HEAT[Math.min(HEAT.length - 1, Math.floor(val[m] / vmax * HEAT.length * 0.999))] : null;
+    const top = Object.entries(val).sort((a, b) => b[1] - a[1]).slice(0, 5);
+
+    // activity mix
+    const byT = {}; inPer.forEach((x) => { const t = (byT[x.type] = byT[x.type] || { min: 0, n: 0, cal: 0, km: 0 }); t.min += x.min; t.n++; t.cal += x.cal; t.km += x.km; });
+    const types = Object.entries(byT).sort((a, b) => b[1].min - a[1].min), tmax = types.length ? types[0][1].min : 1;
+    const tot = { n: inPer.length, min: sum(inPer, (x) => x.min), cal: sum(inPer, (x) => x.cal), days: new Set(inPer.map((x) => x.d)).size };
+    const streak = A.allStreaks ? A.allStreaks().cardio : null;
+    const perLbl = { week: 'Last 7 days', m1: 'Last 4 weeks', m3: 'Last 12 weeks' };
+
+    return goalCard + `
+      <div class="card"><div class="bold" style="margin-bottom:6px">📈 Heart points, last 8 weeks</div>${chart}</div>
+      <div class="chips hm-per">${Object.entries(perLbl).map(([k, l]) => `<button class="chip ${per === k ? 'on' : ''}" data-act="hm-cper" data-v="${k}">${l}</button>`).join('')}</div>
+      <div class="hm-stats"><div><b>${tot.n}</b><span>sessions</span></div><div><b>${Math.round(tot.min / weeks)}</b><span>min a week</span></div><div><b>${Math.round(tot.cal / weeks)}</b><span>kcal a week</span></div></div>
+      ${streak ? `<div class="muted small" style="text-align:center;margin:-4px 0 10px">🔥 Cardio streak ${streak.cur} day${streak.cur === 1 ? '' : 's'} · best ${streak.best} · ${tot.days} active day${tot.days === 1 ? '' : 's'} in this period</div>` : ''}
+      <div class="card"><div class="bold" style="margin-bottom:8px">⚡ Effort mix</div>${inPer.length ? effort : '<div class="muted small">No cardio in this period.</div>'}</div>
+      <div class="card hm-card">
+        <div class="bold" style="text-align:center">🦵 Muscles your cardio works</div>
+        <div class="muted small hm-sub">Minutes a week, weighted by how much each activity uses the muscle</div>
+        ${bodySvg(colOf)}
+        <div class="hm-legend"><span><i style="background:var(--hm-base)"></i>None</span>${['Light', '', 'Some', '', 'Most'].map((l, i) => `<span><i style="background:${HEAT[i]}"></i>${l}</span>`).join('')}</div>
+        ${top.length ? `<div class="hm-ex" style="justify-content:center;margin-top:8px">${top.map(([m, v]) => `<span>${esc(Muscles.name(m))}<b>${Math.round(v)}′</b></span>`).join('')}</div>` : ''}
+        <div class="muted tiny" style="text-align:center;margin-top:6px">Cardio builds endurance, not size, so it doesn't count toward the sets in 🔥 Worked.</div>
+      </div>
+      <div class="card"><div class="bold" style="margin-bottom:4px">🏃 What you did</div>
+        ${types.length ? types.map(([t, v]) => `<div class="hm-row" style="cursor:default"><span style="width:22px;text-align:center">${C_ICO[t] || '❤️'}</span><span class="hm-name">${esc(t)} <span class="muted tiny">${v.n}× · ${cMet(t) >= 6 ? 'vigorous' : 'moderate'}</span></span>
+          <span class="hm-bar"><i style="width:${v.min / tmax * 100}%;background:var(--cardio)"></i></span><span class="hm-n" style="width:52px">${Math.round(v.min)} min</span></div>`).join('') : '<div class="muted small">No cardio in this period.</div>'}
+      </div>`;
+  }
+
   // ---------- page ----------
   function render() {
     const A = L(), esc = A.esc, list = sessions();
     if (!st.mode) st.mode = list.length ? 'sets' : 'plan';
+    const modes = [['sets', '🔥 Worked'], ['rec', '🔋 Rest'], ['plan', '📅 Plan'], ['cardio', '❤️ Cardio']];
+    const segHtml = (cur) => `<div class="seg hm-seg">${modes.map(([v, l]) => `<button class="${cur === v ? 'on' : ''}" data-act="hm-mode" data-v="${v}">${l}</button>`).join('')}</div>`;
+    if (st.mode === 'cardio') return `<div class="top"><div><div class="sub">Muscle heat map</div><h1>Body</h1></div></div>
+      ${list.length ? goalCard() : ''}${segHtml('cardio')}${cardioHtml()}`;
     const name = (m) => Muscles.name(m);
     let val, colOf, legend, sub, totalSets = 0;
     const last = lastTrained(list);
@@ -268,7 +376,7 @@
     return `
       <div class="top"><div><div class="sub">Muscle heat map</div><h1>Body</h1></div></div>
       ${list.length ? goalCard() : ''}
-      ${seg('hm-mode', st.mode, [['sets', '🔥 Worked'], ['rec', '🔋 Recovery'], ['plan', '📅 Plan']])}
+      ${segHtml(st.mode)}
       <div class="card hm-card">
         ${st.mode === 'sets' ? `<div class="chips hm-per">${Object.entries(PER).map(([k, p]) => `<button class="chip ${st.per === k ? 'on' : ''}" data-act="hm-per" data-v="${k}">${p[1]}</button>`).join('')}</div>` : ''}
         <div class="muted small hm-sub">${sub}</div>
@@ -285,6 +393,7 @@
         <div class="muted small" style="line-height:1.55;margin-top:8px">
           <p><b>Worked</b> counts your logged sets. A set counts fully for the main muscles of the exercise and half for the helpers. Most people grow well on about <b>10–20 sets a week</b> for each big muscle group, spread over 2 or more days.</p>
           <p><b>Recovery</b> shows when each muscle was last worked. Red muscles had a hard day in the last 1–2 days; let them rest or go light. Blue ones haven't been hit in over a week.</p>
+          <p><b>Cardio</b> shows heart points (1 per moderate minute, 2 per vigorous minute; the WHO suggests 150 a week), how hard your sessions were, and which muscles your cardio works.</p>
           <p><b>Plan</b> shows what your weekly schedule will give each muscle, so you can fix gaps before you train. Tap a muscle, then <b>Build a workout</b> to fill one.</p>
           <p>Only sets you tick are counted. Muscle regions follow the 3D demos.</p>
         </div></details>`;
@@ -366,11 +475,13 @@
   document.addEventListener('click', (ev) => {
     const A = L(); if (!A || A.ui.tab !== 'body') return;
     const m = ev.target.closest('[data-hm]');
+    if (m && st.mode === 'cardio') return;
     if (m) { st.sel = st.sel === m.dataset.hm ? null : m.dataset.hm; rerender(); if (st.sel && m.closest('.hm-row')) { const d = $('.hm-detail'); if (d) d.scrollIntoView({ behavior: 'smooth', block: 'center' }); } return; }
     const t = ev.target.closest('[data-act^="hm-"]'); if (!t) return;
     const act = t.dataset.act;
     if (act === 'hm-mode') { st.mode = t.dataset.v; rerender(); }
     else if (act === 'hm-per') { st.per = t.dataset.v; rerender(); }
+    else if (act === 'hm-cper') { st.cper = t.dataset.v; rerender(); }
     else if (act === 'hm-close') { st.sel = null; rerender(); }
     else if (act === 'hm-build') {
       if (window.Creator) { Creator._st.parts = [t.dataset.v]; Creator._st.pick = null; Creator._st.list = null; Creator._st.name = ''; }
