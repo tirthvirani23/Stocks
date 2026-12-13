@@ -684,3 +684,19 @@ html.light { --hm-base: #d9dce6; --hm-sil: #eceef4; }
 .aic-ord li.mv { color: var(--good); }
 .aic-ord li.mv .muted { color: inherit; opacity: .7; }
 .aic-tip { font-size: 13px; line-height: 1.5; padding: 8px 10px; border-radius: 10px; background: #ffffff0a; margin-bottom: 6px; }
+/* Body tab: cardio */
+.hm-cgoal.won { border: 1px solid var(--good); }
+.hm-cring { width: 96px; height: 96px; flex: none; }
+.hm-cring .trk { fill: none; stroke: var(--track); stroke-width: 10; }
+.hm-cring .val { fill: none; stroke: #ff4d6a; stroke-width: 10; stroke-linecap: round; transition: stroke-dasharray .5s; }
+.hm-cring .big { fill: var(--text); font-size: 26px; font-weight: 800; }
+.hm-cring .sm { fill: var(--muted); font-size: 11px; font-weight: 600; }
+.hm-cchart { width: 100%; display: block; }
+.hm-cchart .goal { stroke: var(--muted); stroke-dasharray: 4 3; stroke-width: 1; }
+.hm-cchart .gl, .hm-cchart .lb { fill: var(--muted); font-size: 9px; font-weight: 600; }
+.hm-effbar { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: var(--track); }
+.hm-effbar i { display: block; height: 100%; }
+.hm-effbar i + i { border-left: 2px solid var(--card); }
+.hm-effk { display: grid; grid-template-columns: repeat(4, 1fr); text-align: center; margin-top: 8px; }
+.hm-effk b { display: block; font-size: 17px; }
+.hm-effk span { font-size: 11px; color: var(--muted); }
