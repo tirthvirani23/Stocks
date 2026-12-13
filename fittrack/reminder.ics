@@ -1,0 +1,20 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//LiftStreak//Reminder//EN
+CALSCALE:GREGORIAN
+BEGIN:VEVENT
+UID:liftstreak-11pm-heart@liftstreak
+DTSTAMP:20261201T120000Z
+DTSTART:20261201T230000
+DURATION:PT10M
+RRULE:FREQ=DAILY
+SUMMARY:LiftStreak: upload heart-rate screenshot
+DESCRIPTION:Open LiftStreak and add today's whole-day heart-rate screenshot (and your Fitbit exercise summary) to close your rings before midnight.\nhttps://tirthvirani23.github.io/Stocks/fittrack/
+URL:https://tirthvirani23.github.io/Stocks/fittrack/
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Upload today's heart-rate screenshot in LiftStreak
+TRIGGER:PT0M
+END:VALARM
+END:VEVENT
+END:VCALENDAR

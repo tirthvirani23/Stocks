@@ -276,7 +276,7 @@
           <div class="muted small" style="line-height:1.45;margin-top:3px">${hp >= C_GOAL ? '✅ Weekly heart-health goal reached.' : `${Math.round(C_GOAL - hp)} to go: about ${Math.ceil((C_GOAL - hp) / 2)} min of jogging or ${Math.ceil(C_GOAL - hp)} min of brisk walking.`}</div>
           <div class="small" style="margin-top:6px">${Math.round(modMin)} min moderate · ${Math.round(vigMin)} min vigorous <span class="muted">(×2)</span></div>
           <div class="muted tiny" style="margin-top:3px">${activeDays} active day${activeDays === 1 ? '' : 's'} · last week ${Math.round(hpLast)} points</div></div></div></div>`;
-    if (!all.length) return goalCard + `<div class="card"><div class="empty-state"><div class="e">❤️</div><div class="muted">Log cardio on Today and your heart points, effort mix and the muscles your cardio works show up here.</div></div></div>`;
+    if (!all.length) return goalCard + heartHtml() + `<div class="card"><div class="empty-state"><div class="e">❤️</div><div class="muted">Log cardio on Today and your heart points, effort mix and the muscles your cardio works show up here.</div></div></div>`;
 
     // 8-week chart of heart points
     const W = 320, H = 120, n = 8, bw = 24, gap = (W - n * bw) / n, base = H - 16;
@@ -308,7 +308,7 @@
     const streak = A.allStreaks ? A.allStreaks().cardio : null;
     const perLbl = { week: 'Last 7 days', m1: 'Last 4 weeks', m3: 'Last 12 weeks' };
 
-    return goalCard + `
+    return goalCard + heartHtml() + `
       <div class="card"><div class="bold" style="margin-bottom:6px">📈 Heart points, last 8 weeks</div>${chart}</div>
       <div class="chips hm-per">${Object.entries(perLbl).map(([k, l]) => `<button class="chip ${per === k ? 'on' : ''}" data-act="hm-cper" data-v="${k}">${l}</button>`).join('')}</div>
       <div class="hm-stats"><div><b>${tot.n}</b><span>sessions</span></div><div><b>${Math.round(tot.min / weeks)}</b><span>min a week</span></div><div><b>${Math.round(tot.cal / weeks)}</b><span>kcal a week</span></div></div>
@@ -326,6 +326,51 @@
         ${types.length ? types.map(([t, v]) => `<div class="hm-row" style="cursor:default"><span style="width:22px;text-align:center">${C_ICO[t] || '❤️'}</span><span class="hm-name">${esc(t)} <span class="muted tiny">${v.n}× · ${cMet(t) >= 6 ? 'vigorous' : 'moderate'}</span></span>
           <span class="hm-bar"><i style="width:${v.min / tmax * 100}%;background:var(--cardio)"></i></span><span class="hm-n" style="width:52px">${Math.round(v.min)} min</span></div>`).join('') : '<div class="muted small">No cardio in this period.</div>'}
       </div>`;
+  }
+
+  // ---------- heart rate from Fitbit screenshots ----------
+  function heartHtml() {
+    const A = L(), S = A.S, esc = A.esc, today = keyOf(addDays(0));
+    const days = Object.keys(S.days).filter((k) => k <= today).sort();
+    const hd = days.filter((k) => S.days[k].heart && (S.days[k].heart.rest || S.days[k].heart.min)).map((k) => [k, S.days[k].heart]);
+    const ws = days.filter((k) => S.days[k].cardioHR && S.days[k].cardioHR.avg).map((k) => [k, S.days[k].cardioHR]);
+    const on = S.settings.fitbit !== false;
+    if (!hd.length && !ws.length) {
+      return on ? `<div class="card"><div class="bold">❤️ Heart rate</div><div class="muted small" style="margin-top:4px;line-height:1.5">Upload your <b>Fitbit exercise summary</b> as the cardio photo and the <b>whole-day heart-rate screenshot</b> each day.${S.settings.aiKey ? ' Claude reads the numbers and your resting heart rate trend, workout heart rate and zones show here.' : ' Add an Anthropic key under More → 🤖 AI and Claude will read the numbers for this page.'}</div></div>` : '';
+    }
+    const fmtD = (k) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }); };
+    // resting heart rate trend (last 30 days)
+    const from30 = keyOf(addDays(-29)), rh = hd.filter(([k, h]) => k >= from30 && h.rest).map(([k, h]) => [k, h.rest]);
+    let trend = '';
+    if (rh.length) {
+      const W = 320, H = 90, lo = Math.min(...rh.map((x) => x[1])) - 3, hi = Math.max(...rh.map((x) => x[1])) + 3;
+      const x = (k) => 8 + (30 - 1 - Math.max(0, Math.min(29, Math.round((+new Date(today + 'T12:00') - +new Date(k + 'T12:00')) / 864e5)))) / 29 * (W - 16);
+      const y = (v) => 10 + (hi - v) / Math.max(1, hi - lo) * (H - 28);
+      const pts = rh.map(([k, v]) => `${x(k).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+      const first = rh[0][1], last = rh[rh.length - 1][1], ch = last - first;
+      trend = `<div class="bold small" style="margin:12px 0 4px">Resting heart rate, last 30 days</div>
+        <svg viewBox="0 0 ${W} ${H}" class="hm-cchart">${rh.length > 1 ? `<polyline points="${pts}" fill="none" stroke="#ff4d6a" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>` : ''}
+          ${rh.map(([k, v]) => `<circle cx="${x(k).toFixed(1)}" cy="${y(v).toFixed(1)}" r="3" fill="#ff4d6a"/>`).join('')}
+          <text x="2" y="${H - 3}" class="lb">${fmtD(from30)}</text><text x="${W - 2}" y="${H - 3}" text-anchor="end" class="lb">today</text>
+          <text x="${W - 2}" y="10" text-anchor="end" class="lb">${hi - 3} bpm</text></svg>
+        ${rh.length > 1 ? `<div class="muted tiny">${ch < 0 ? `⬇️ Down ${-ch} bpm since ${fmtD(rh[0][0])}: your heart is getting fitter.` : ch > 0 ? `⬆️ Up ${ch} bpm since ${fmtD(rh[0][0])}. Poor sleep, stress, illness or hard training can raise it; it should settle.` : 'Steady.'}</div>` : ''}`;
+    }
+    const lastH = hd.length ? hd[hd.length - 1] : null;
+    const top = lastH ? `<div class="hm-stats" style="margin:10px 0 0"><div><b>${lastH[1].rest || '–'}</b><span>resting</span></div><div><b>${lastH[1].min || '–'}</b><span>low</span></div><div><b>${lastH[1].max || '–'}</b><span>high</span></div></div>
+      <div class="muted tiny" style="text-align:center;margin-top:4px">${lastH[0] === today ? 'Today' : fmtD(lastH[0])}${lastH[1].wAvg ? ` · during your workout ~${lastH[1].wAvg} bpm${lastH[1].wMax ? `, peak ~${lastH[1].wMax}` : ''} (read from the graph)` : ''}</div>` : '';
+    // this week's zone minutes from exercise summaries
+    const wk = monK(today), zw = {};
+    ws.filter(([k]) => k >= wk).forEach(([, s]) => (s.zones || []).forEach((z) => { zw[z.name] = (zw[z.name] || 0) + (+z.minutes || 0); }));
+    const zEntries = Object.entries(zw).filter((z) => z[1] > 0), zT = zEntries.reduce((a, z) => a + z[1], 0) || 1;
+    const ZC = ['#5b8def', '#39d98a', '#ffbf47', '#ff8a3d', '#ff5a4e'];
+    const zones = zEntries.length ? `<div class="bold small" style="margin:14px 0 6px">Heart-rate zones this week (Fitbit)</div>
+      <div class="hm-effbar">${zEntries.map((z, i) => `<i style="width:${z[1] / zT * 100}%;background:${ZC[i % ZC.length]}"></i>`).join('')}</div>
+      <div class="hm-effk" style="grid-template-columns:repeat(${Math.min(5, zEntries.length)},1fr)">${zEntries.map((z, i) => `<div><b style="color:${ZC[i % ZC.length]}">${Math.round(z[1])}</b><span>${esc(z[0])}</span></div>`).join('')}</div>` : '';
+    const list = ws.slice(-5).reverse().map(([k, s]) => `<div class="hm-row" style="cursor:default"><span class="hm-name">${esc(s.activity || 'Workout')} <span class="muted tiny">${k === today ? 'today' : fmtD(k)}${s.dur ? ` · ${Math.round(s.dur)} min` : ''}</span></span>
+      <span class="small"><b>${s.avg}</b> avg${s.max ? ` · <b>${s.max}</b> peak` : ''} <span class="muted tiny">bpm</span></span></div>`).join('');
+    return `<div class="card"><div class="bold">❤️ Heart rate <span class="muted tiny" style="font-weight:600">from your Fitbit screenshots</span></div>
+      ${top}${trend}${zones}
+      ${list ? `<div class="bold small" style="margin:14px 0 2px">Workout heart rate</div>${list}` : ''}</div>`;
   }
 
   // ---------- page ----------
