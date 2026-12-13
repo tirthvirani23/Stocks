@@ -178,6 +178,7 @@
     const wasDone = A.exDone(d, e);
     const val = C.mode === 'hold' ? Math.max(1, Math.round((Date.now() - C.t0 - C.pausedMs) / 1000)) : Math.max(0, C.reps);
     s.w = C.w === '' ? s.w : C.w; s.r = String(val || C.target); s.done = true;
+    C.doneEid = e.id; C.doneSi = C.si; // for "how did that feel?" during the rest
     if (!A.exDone(d, e) && d.finished) d.finished = false;
     C.inst.paused = false;
     const allDone = A.liftProgress(C.k).finished;
@@ -206,7 +207,9 @@
     panelRest();
   }
   function panelRest() {
-    $('#co-panel').innerHTML = `<div class="co-ctl">
+    const ls = C.doneEid && ctx().d.log[C.doneEid], f = ls && ls.sets[C.doneSi] && ls.sets[C.doneSi].f;
+    $('#co-panel').innerHTML = `<div class="co-feel"><span>How was that set?</span>${[['e', '😌', 'Easy'], ['g', '👍', 'Good'], ['h', '🥵', 'Hard']].map(([v, ic, l]) => `<button class="${f === v ? 'on' : ''}" data-act="co-feel" data-v="${v}">${ic} ${l}</button>`).join('')}</div>
+      <div class="co-ctl">
         <button class="btn" data-act="co-restadd" data-v="-15">−15</button>
         <button class="btn" data-act="co-pause">${C.paused ? '▶ Resume' : '⏸ Pause'}</button>
         <button class="btn" data-act="co-restadd" data-v="15">+15</button>
@@ -345,6 +348,7 @@
         A.unlockAudio();
         if (A.S.settings.motion && !isHold()) C.motionOK = await askMotion();
         countIn(); break;
+      case 'co-feel': A.setFeel(C.doneEid, C.doneSi, t.dataset.v); panelRest(); break;
       case 'co-skip': {
         const { w, d, e } = ctx();
         const i = w.exercises.indexOf(e);

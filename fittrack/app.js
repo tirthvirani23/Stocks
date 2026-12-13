@@ -167,7 +167,7 @@
         const name = l.n || (byId[id] && byId[id].name);
         if (!name) continue;
         if (!l.n) l.n = name;
-        const sets = l.sets.filter((x) => x.done).map((x) => ({ w: num(x.w), r: num(x.r) })).filter((x) => x.w > 0 || x.r > 0);
+        const sets = l.sets.filter((x) => x.done).map((x) => (x.f ? { w: num(x.w), r: num(x.r), f: x.f } : { w: num(x.w), r: num(x.r) })).filter((x) => x.w > 0 || x.r > 0);
         if (!sets.length) continue;
         const key = exKey(name), h = (s.hist[key] = s.hist[key] || []);
         if (h.some((x) => x.d === k)) continue;
@@ -449,6 +449,9 @@
     { id: 'lv5', ico: '⭐', nm: 'Level 5', ds: 'Reach level 5', v: (t) => levelOf(t.xp).lv, need: 5 },
     { id: 'lv10', ico: '✨', nm: 'Level 10', ds: 'Reach level 10', v: (t) => levelOf(t.xp).lv, need: 10 },
     { id: 'treat', ico: '🎁', nm: 'Treat Yourself', ds: 'Unlock a real reward', v: () => (S.rewards || []).filter((r) => r.unlocked).length, need: 1 },
+    { id: 'fb1', ico: '🧩', nm: 'All-Rounder', ds: 'Every muscle group 10+ sets in a week', v: () => (window.Heat ? Heat.fullWeeks() : 0), need: 1 },
+    { id: 'fb4', ico: '🏛️', nm: 'Balanced Build', ds: '4 full-body weeks', v: () => (window.Heat ? Heat.fullWeeks() : 0), need: 4 },
+    { id: 'fb12', ico: '🗽', nm: 'Sculpted', ds: '12 full-body weeks', v: () => (window.Heat ? Heat.fullWeeks() : 0), need: 12 },
     { id: 'shop1', ico: '🛍️', nm: 'Shopper', ds: 'Buy from the reward shop', v: () => { const sh = S.shop || {}; return Object.keys(sh.owned || {}).length + (sh.freezes || []).length; }, need: 1 }
   ];
   function badgeState() {
@@ -885,7 +888,7 @@
   function recordHist(e, k) {
     const d = S.days[k], l = d.log[e.id];
     l.n = e.name;
-    const sets = l.sets.filter((s) => s.done).map((s) => ({ w: num(s.w), r: num(s.r) }));
+    const sets = l.sets.filter((s) => s.done).map((s) => (s.f ? { w: num(s.w), r: num(s.r), f: s.f } : { w: num(s.w), r: num(s.r) }));
     const key = exKey(e.name);
     const h = (S.hist[key] = S.hist[key] || []).filter((x) => x.d !== k);
     if (sets.length) h.push({ d: k, sets });
@@ -930,9 +933,19 @@
     const last = hist[hist.length - 1], lt = topSet(last.sets);
     if (!lt || lt.w <= 0) return null;
     const N = Math.max(1, S.settings.progressSessions);
+    const u0 = S.settings.unit, step = u0 === 'kg' ? (e.type === 'compound' ? 2.5 : 2) : 5;
+    // how the sets felt (one tap after each set) adjusts the plan
+    const feels = last.sets.map((x) => x.f).filter(Boolean), half = Math.ceil(last.sets.length / 2), minR0 = Math.min(...last.sets.map((x) => x.r));
+    if (feels.length >= half && feels.every((f) => f === 'e') && minR0 >= e.repMin)
+      return { kind: 'weight', w: +(lt.w + step).toFixed(2), r: e.repMin, why: `Every set felt easy last time at ${lt.w} ${u0}. Add ${step} ${u0}; start at ${e.repMin} reps.` };
+    if (feels.filter((f) => f === 'h').length >= half && minR0 < e.repMin && lt.w - step > 0)
+      return { kind: 'lighter', w: +(lt.w - step).toFixed(2), r: e.repMin, why: `Last time felt hard and some sets fell below ${e.repMin} reps. Drop ${step} ${u0}, get every set to ${e.repMin}+, then build back up.` };
+    const hardTop = feels.filter((f) => f === 'h').length >= half;
     const atTop = (h) => { const t = topSet(h.sets); return t && t.w === lt.w && h.sets.every((x) => x.r >= e.repMax); };
     const recent = hist.slice(-N);
     const u = S.settings.unit;
+    if (recent.length >= N && recent.every(atTop) && hardTop)
+      return { kind: 'reps', w: lt.w, r: e.repMax, why: `You hit ${e.repMax} reps at ${lt.w} ${u}, but it felt hard. Repeat it once more until it feels good, then add weight.` };
     if (recent.length >= N && recent.every(atTop)) {
       const inc = u === 'kg' ? (e.type === 'compound' ? 2.5 : 2) : 5;
       return { kind: 'weight', w: +(lt.w + inc).toFixed(2), r: e.repMin,
@@ -1036,12 +1049,138 @@
         ${!bw && m[0] === 'e1' ? '<div class="muted tiny">Estimated max = what you could lift once, worked out from your best set. It rises when you add weight <i>or</i> reps.</div>' : ''}
         ${m[0] === 'vol' ? `<div class="muted tiny">Volume = weight × reps, added up over all sets.</div>` : ''}
       </div>
-      ${rec ? `<div class="prog-next">🎯 <b>${all.some((x) => x.d === k) || k === todayKey() ? "Today's target" : 'Target'}:</b> ${rec.w} ${u} × ${rec.r} reps. <span class="muted">${rec.kind === 'weight' ? 'Time to add weight.' : 'Add reps first.'}</span></div>` : ''}
-      <div class="prog-hist"><div class="muted tiny bold" style="margin-bottom:4px">SESSIONS</div>
+      ${rec ? `<div class="prog-next">🎯 <b>${all.some((x) => x.d === k) || k === todayKey() ? "Today's target" : 'Target'}:</b> ${rec.w} ${u} × ${rec.r} reps. <span class="muted">${rec.kind === 'weight' ? 'Time to add weight.' : rec.kind === 'lighter' ? 'A bit lighter, cleaner reps.' : 'Add reps first.'}</span></div>` : ''}
+      ${bw ? '' : strengthHtml(e.name, Math.max(...all.map((x) => x.e1)))}
+      <div class="prog-hist"><div class="row" style="justify-content:space-between;margin-bottom:4px"><span class="muted tiny bold">SESSIONS</span><button class="link-btn" data-act="records">🏆 All my records ›</button></div>
         ${all.slice(-8).reverse().map((x) => `<div class="prog-row ${x.d === k ? 'today' : ''}"><span class="pd">${x.d === k ? 'Today' : fd(x.d)}</span><span class="ps">${setStr(x)}</span><span class="pv">${x.pr ? '🏆 ' : ''}${bw ? x.reps + ' reps' : fmtN(x.vol)}</span></div>`).join('')}
         ${all.length > 8 ? `<div class="muted tiny" style="text-align:center;margin-top:4px">+ ${all.length - 8} earlier sessions</div>` : ''}
       </div></div>`;
   }
+  // ---------- strength level (est. max vs bodyweight; rough guides from common strength tables) ----------
+  const STD = { bench: [0.5, 0.75, 1, 1.5, 2], squat: [0.75, 1.25, 1.5, 2.25, 2.75], dead: [1, 1.5, 2, 2.5, 3], ohp: [0.35, 0.55, 0.75, 1, 1.35],
+    row: [0.5, 0.75, 1, 1.5, 1.75], pulldown: [0.5, 0.75, 1, 1.3, 1.6], legpress: [1, 2, 2.75, 3.75, 4.75], curl: [0.2, 0.4, 0.6, 0.85, 1.15],
+    dbbench: [0.2, 0.35, 0.5, 0.75, 1], dbsh: [0.15, 0.25, 0.35, 0.5, 0.7], thrust: [0.5, 1, 1.5, 2.25, 3], rdl: [0.75, 1.25, 1.5, 2, 2.5], front: [0.6, 1, 1.25, 1.75, 2.25] };
+  const STD_UPPER = new Set(['bench', 'ohp', 'row', 'pulldown', 'curl', 'dbbench', 'dbsh']);
+  const STD_NAME = { 'barbell bench press': ['bench', 1], 'close-grip bench press': ['bench', 0.9], 'incline barbell bench press': ['bench', 0.8], 'smith machine bench press': ['bench', 1],
+    'barbell back squat': ['squat', 1], 'box squat': ['squat', 0.95], 'pause squat': ['squat', 0.9], 'front squat': ['front', 1], 'deadlift': ['dead', 1], 'sumo deadlift': ['dead', 1], 'trap bar deadlift': ['dead', 1.05],
+    'romanian deadlift': ['rdl', 1], 'stiff-leg deadlift': ['rdl', 1], 'overhead press': ['ohp', 1], 'push press': ['ohp', 1.2], 'seated dumbbell shoulder press': ['dbsh', 1], 'arnold press': ['dbsh', 0.9],
+    'barbell row': ['row', 1], 'pendlay row': ['row', 0.95], 'lat pulldown': ['pulldown', 1], 'leg press': ['legpress', 1], 'barbell curl': ['curl', 1], 'ez-bar curl': ['curl', 1],
+    'dumbbell bench press': ['dbbench', 1], 'barbell hip thrust': ['thrust', 1] };
+  const LEVELS = ['Beginner', 'Novice', 'Intermediate', 'Advanced', 'Elite'];
+  function strengthHtml(name, e1) {
+    const m = STD_NAME[exKey(name)]; if (!m || !(e1 > 0)) return '';
+    if (!S.settings.bodyWeight) return `<div class="prog-lvl muted small">💪 Add your bodyweight in <b>Plan → Daily goals</b> to see your strength level for this lift.</div>`;
+    const [base, f] = m, female = bodyS().sex === 'f', sx = female ? (STD_UPPER.has(base) ? 0.6 : 0.75) : 1;
+    const toKg = S.settings.unit === 'lb' ? 0.4536 : 1, bwU = S.settings.bodyWeight / toKg;
+    const cut = STD[base].map((r) => r * f * sx * bwU); // in your unit
+    const per = base === 'dbbench' || base === 'dbsh' ? ' per dumbbell' : '';
+    let lv = -1; cut.forEach((c, i) => { if (e1 >= c) lv = i; });
+    const pos = lv < 0 ? (e1 / cut[0]) * 20 : lv >= 4 ? 100 : 20 * (lv + 1) + 20 * ((e1 - cut[lv]) / (cut[lv + 1] - cut[lv])) - 20 + 20 * 0;
+    const u = S.settings.unit, next = lv < 4 ? Math.ceil(cut[lv + 1]) : null;
+    return `<div class="prog-lvl">
+      <div class="row" style="justify-content:space-between"><span class="small"><b>${lv < 0 ? 'Getting started' : LEVELS[lv]}</b> <span class="muted">· ${(e1 / bwU).toFixed(2)}× bodyweight${per}</span></span>
+        <span class="muted tiny">${next ? `${LEVELS[lv + 1]} at ${next} ${u}` : 'Top level'}</span></div>
+      <div class="lvl-bar">${LEVELS.map((l) => `<span>${l.slice(0, 3)}</span>`).join('')}<i style="left:${Math.max(1, Math.min(99, pos))}%"></i></div>
+      <div class="muted tiny">Estimated max vs ${female ? 'women' : 'men'} at your bodyweight. A rough guide from common strength tables.</div></div>`;
+  }
+
+  // ---------- all records ----------
+  function recordsModal() {
+    const u = S.settings.unit, fd = (kk) => { const d = dateOf(kk); return `${d.getDate()} ${MONTHS[d.getMonth()]}`; };
+    const rows = [];
+    for (const [key, h] of Object.entries(S.hist || {})) {
+      const all = (h || []).filter((x) => x.sets && x.sets.length).map(sessStats); if (!all.length) continue;
+      const lib = ExLib.find(key), name = lib ? lib.name : (Object.values(S.workouts).flatMap((w) => w.exercises).find((x) => exKey(x.name) === key) || { name: key.replace(/\b\w/g, (ch) => ch.toUpperCase()) }).name;
+      const bw = all.every((x) => x.sets.every((st) => !(st.w > 0)));
+      const best = (f) => all.reduce((b, x) => (f(x) > f(b) ? x : b));
+      const be = best((x) => x.e1), bv = best((x) => x.vol), br = best((x) => x.best);
+      const last = [be.d, bv.d, br.d].sort().pop();
+      rows.push({ name, last, n: all.length, html: bw
+        ? `<span><small>Most reps</small><b>${br.best}</b><em>${fd(br.d)}</em></span><span><small>Best session</small><b>${best((x) => x.reps).reps} reps</b><em>${fd(best((x) => x.reps).d)}</em></span><span><small>Sessions</small><b>${all.length}</b><em>&nbsp;</em></span>`
+        : `<span><small>Best set</small><b>${fmtN(be.t.w)}×${be.t.r}</b><em>${fd(be.d)}</em></span><span><small>Est. max</small><b>${fmtN(be.e1)}</b><em>${u}</em></span><span><small>Best volume</small><b>${fmtN(bv.vol)}</b><em>${fd(bv.d)}</em></span>` });
+    }
+    rows.sort((a, b) => (a.last < b.last ? 1 : -1));
+    const k = todayKey(), wk = addDays(k, -6);
+    showModal(`<div class="row" style="justify-content:space-between"><h3 style="margin:0">🏆 My records</h3><button class="btn sm" data-act="close-modal">✕</button></div>
+      <p class="muted small" style="margin:6px 0 12px">${rows.length} exercise${rows.length === 1 ? '' : 's'}, newest records first. Est. max = what you could lift once, from your best set.</p>
+      ${rows.length ? rows.map((r) => `<div class="rec-row"><div class="row" style="justify-content:space-between"><b>${esc(r.name)}</b>${r.last >= wk ? '<span class="rec-new">NEW</span>' : `<span class="muted tiny">${r.n} sessions</span>`}</div><div class="rec-cells">${r.html}</div></div>`).join('') : '<div class="muted">Log a few sets and your records show up here.</div>'}`);
+  }
+
+  // ---------- workout summary ----------
+  function sumStats(k) {
+    const d = S.days[k], id = plannedWo(k), w = S.workouts[id];
+    if (!d || !w) return null;
+    const u = S.settings.unit, ex = [];
+    let sets = 0, reps = 0, vol = 0;
+    for (const e of w.exercises) {
+      const l = d.log[e.id]; if (!l) continue;
+      const done = l.sets.filter((x) => x.done).map((x) => ({ w: num(x.w), r: num(x.r) })); if (!done.length) continue;
+      sets += done.length; done.forEach((x) => { reps += x.r; vol += x.w * x.r; });
+      ex.push({ name: e.name, top: topSet(done), n: done.length, pr: !!(d.prs && d.prs[e.id]) });
+    }
+    // last time this workout was finished
+    let prev = null;
+    for (const k2 of Object.keys(S.days).filter((x) => x < k).sort().reverse()) {
+      if (plannedWo(k2) !== id || !liftProgress(k2).finished) continue;
+      const d2 = S.days[k2]; let v2 = 0;
+      for (const l of Object.values(d2.log)) for (const x of l.sets) if (x.done) v2 += num(x.w) * num(x.r);
+      prev = { k: k2, vol: v2 }; break;
+    }
+    const mins = d.liftStart ? Math.max(1, Math.round(((d.liftEnd || Date.now()) - d.liftStart) / 60000) + 2) : null;
+    return { k, w, u, ex, sets, reps, vol, prev, mins, prs: ex.filter((x) => x.pr).length };
+  }
+  const HM_PAL = { base: '#2b2b3d', sil: '#1d1d2a', line: '#15151f', text: '#8d8da3' };
+  function summaryModal(k, next) {
+    const s = sumStats(k); if (!s) { if (next) next(); return; }
+    ui.sumK = k; ui.sumNext = next || null;
+    const map = window.Heat ? Heat.dayMapSvg(k) : null;
+    const dv = s.prev && s.prev.vol ? Math.round(((s.vol - s.prev.vol) / s.prev.vol) * 100) : null;
+    const fd = (kk) => { const d = dateOf(kk); return `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`; };
+    showModal(`<div class="sum">
+      <div class="sum-head" style="background:linear-gradient(135deg, ${s.w.color}, ${s.w.color}88)"><div class="tiny bold" style="opacity:.85">WORKOUT DONE · ${fd(k).toUpperCase()}</div><h2 style="margin:2px 0 0">${esc(s.w.name)}</h2>${s.w.subtitle ? `<div class="small bold" style="opacity:.9">${esc(s.w.subtitle)}</div>` : ''}</div>
+      <div class="sum-tiles">
+        <div><b>${s.mins ? s.mins + ' min' : '—'}</b><span>time</span></div>
+        <div><b>${Math.round(s.vol).toLocaleString()}</b><span>${s.u} lifted</span></div>
+        <div><b>${s.sets}</b><span>sets · ${s.reps} reps</span></div>
+        <div><b>${s.prs ? '🏆 ' + s.prs : '0'}</b><span>record${s.prs === 1 ? '' : 's'}</span></div>
+      </div>
+      ${dv !== null ? `<div class="sum-cmp ${dv >= 0 ? 'up' : 'down'}">${dv >= 0 ? '▲' : '▼'} ${Math.abs(dv)}% volume vs last ${esc(s.w.name)} (${fd(s.prev.k)})</div>` : ''}
+      ${map ? `<div class="sum-map">${map.svg}<div class="muted tiny" style="text-align:center">${map.hit.length} muscles worked today</div></div>` : ''}
+      <div class="sum-ex">${s.ex.map((x) => `<div><span>${x.pr ? '🏆 ' : ''}${esc(x.name)}</span><b>${x.top && x.top.w ? `${fmtN(x.top.w)}×${x.top.r}` : `${x.top ? x.top.r : 0} reps`}</b><em>${x.n} set${x.n === 1 ? '' : 's'}</em></div>`).join('')}</div>
+      <div class="grid2" style="margin-top:12px"><button class="btn" data-act="sum-share">📤 Share</button><button class="btn primary" data-act="sum-next">${next ? 'Continue ›' : 'Done'}</button></div>
+    </div>`);
+  }
+  async function shareSummary(k) {
+    const s = sumStats(k); if (!s) return;
+    const W = 1080, H = 1350, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const c = cv.getContext('2d'), font = (wt, sz) => `${wt} ${sz}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+    const g = c.createLinearGradient(0, 0, W, H); g.addColorStop(0, '#16162a'); g.addColorStop(1, '#0b0b12'); c.fillStyle = g; c.fillRect(0, 0, W, H);
+    c.fillStyle = s.w.color; roundRect(c, 60, 60, W - 120, 200, 36); c.fill();
+    c.fillStyle = '#ffffffd0'; c.font = font(800, 30); c.fillText('LIFTSTREAK · WORKOUT DONE', 100, 120);
+    c.fillStyle = '#fff'; let fs = 70; c.font = font(900, fs); while (c.measureText(s.w.name).width > 860 && fs > 40) c.font = font(900, fs -= 4); c.fillText(s.w.name, 100, 205);
+    const d = dateOf(k); c.fillStyle = '#ffffffd0'; c.font = font(700, 30); c.fillText(`${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}${S.profile.name ? ' · ' + S.profile.name : ''}`, 100, 245);
+    const tiles = [[s.mins ? s.mins + ' min' : '—', 'time'], [Math.round(s.vol).toLocaleString() + ' ' + s.u, 'lifted'], [`${s.sets}`, `sets · ${s.reps} reps`], [`${s.prs}`, s.prs === 1 ? 'record' : 'records']];
+    tiles.forEach(([v, l], i) => { const x = 60 + i * 245, y = 290; c.fillStyle = '#ffffff12'; roundRect(c, x, y, 225, 150, 26); c.fill(); c.fillStyle = '#f4f4f8'; c.font = font(900, v.length > 8 ? 40 : 50); c.fillText(v, x + 24, y + 78); c.fillStyle = '#8d8da3'; c.font = font(700, 24); c.fillText(l, x + 24, y + 120); });
+    if (window.Heat) {
+      const svg = Heat.dayMapSvg(k, HM_PAL).svg, img = new Image();
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+      try { await img.decode(); c.drawImage(img, 40, 470, 520, 535); } catch (e) { /* no map */ }
+    }
+    c.font = font(800, 30); let y = 510;
+    for (const x of s.ex.slice(0, 8)) {
+      c.fillStyle = '#f4f4f8'; let nm = (x.pr ? '🏆 ' : '') + x.name; c.font = font(800, 28); while (c.measureText(nm).width > 440 && nm.length > 8) nm = nm.slice(0, -2); c.fillText(nm === (x.pr ? '🏆 ' : '') + x.name ? nm : nm + '…', 590, y);
+      c.fillStyle = '#ffd23f'; c.font = font(800, 28); c.fillText(x.top && x.top.w ? `${fmtN(x.top.w)} × ${x.top.r}` : `${x.top ? x.top.r : 0} reps`, 590, y + 36);
+      y += 92;
+    }
+    const dv = s.prev && s.prev.vol ? Math.round(((s.vol - s.prev.vol) / s.prev.vol) * 100) : null;
+    if (dv !== null) { c.fillStyle = dv >= 0 ? '#39d98a' : '#ff4d6a'; c.font = font(800, 34); c.fillText(`${dv >= 0 ? '▲' : '▼'} ${Math.abs(dv)}% volume vs last time`, 70, 1110); }
+    const st = allStreaks().perfect; if (st.cur > 0) { c.fillStyle = '#f4f4f8'; c.font = font(800, 34); c.fillText(`🔥 ${st.cur}-day streak`, 70, 1190); }
+    c.fillStyle = '#8d8da3'; c.font = font(700, 28); c.fillText('Made with LiftStreak', 70, 1280);
+    const blob = await new Promise((res) => cv.toBlob(res, 'image/png')), file = new File([blob], `liftstreak-workout-${k}.png`, { type: 'image/png' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], text: `${s.w.name} done 💪` }); } catch (e) { /* cancelled */ } return; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; a.click(); toast('💾', 'Summary image saved');
+  }
+
   function renderSheet() {
     const k = ui.date, id = plannedWo(k);
     if (!id) { sheet.classList.add('hidden'); return; }
@@ -1057,7 +1196,7 @@
         <h2>${esc(w.name)}</h2><div class="bold">${esc(w.subtitle || '')}</div>
         ${l.pun ? `<div class="pun-tag">⚔️ PUNISHMENT DAY · ×${S.settings.punishSetMult} sets</div>` : ''}
         <div class="meta"><span>🏋️ ${w.exercises.length} exercises</span><span>🔁 ${sets} sets</span><span>⏱ ~${l.pun ? 65 : 45} min</span></div>
-        ${l.finished || !w.exercises.length ? '' : `<button class="coach-go" data-act="coach">▶ Start coach</button>`}
+        ${!w.exercises.length ? '' : l.finished ? `<button class="coach-go" data-act="summary">📋 Workout summary</button>` : `<button class="coach-go" data-act="coach">▶ Start coach</button>`}
       </div>
       ${S.settings.requireProof ? proofCard(k, 'gym') : ''}
       <details class="tip fold-tip"><summary>💡 How to train today</summary>Rest <b>${S.settings.restCompound}s</b> on compounds, <b>${S.settings.restIsolation}s</b> on isolation. Aim for <b>1–2 reps in reserve</b>. Hit the top of the rep range on every set → add weight next time. Tap <b>▶ Start coach</b> and it counts your reps and rest for you.</details>
@@ -1105,7 +1244,7 @@
     const rs = (d.recs || {})[e.id];
     if (rec && !rs && !log.sets.every((x) => x.done)) {
       hint = `<div class="rec">
-        <div class="row" style="gap:10px"><div style="font-size:24px">${rec.kind === 'weight' ? '⬆️' : '🎯'}</div>
+        <div class="row" style="gap:10px"><div style="font-size:24px">${rec.kind === 'weight' ? '⬆️' : rec.kind === 'lighter' ? '⬇️' : '🎯'}</div>
           <div class="grow"><div class="muted tiny bold">RECOMMENDED TODAY</div><div class="bold" style="font-size:17px">${rec.w} ${u} × ${rec.r} reps</div></div></div>
         <div class="muted small" style="margin-top:6px">${rec.why}</div>
         <div class="grid2" style="margin:10px 0 0"><button class="btn sm primary" data-act="rec-apply" data-ex="${e.id}">Apply to my sets</button><button class="btn sm" data-act="rec-skip" data-ex="${e.id}">Not today</button></div>
@@ -1114,7 +1253,7 @@
     const rows = log.sets.map((s, si) => {
       const ps = prev && prev.sets[si];
       return `<tr class="${s.done ? 'done' : ''}">
-        <td class="n">${si + 1}</td>
+        <td class="n">${si + 1}${s.done && s.f ? `<span class="feel-dot">${FEEL[s.f][0]}</span>` : ''}</td>
         <td class="prev">${ps ? `${ps.w}×${ps.r}` : '—'}</td>
         <td><input class="input" inputmode="decimal" data-set="w" data-ex="${e.id}" data-i="${si}" value="${esc(s.w)}" placeholder="${u}"></td>
         <td><input class="input" inputmode="numeric" data-set="r" data-ex="${e.id}" data-i="${si}" value="${esc(s.r)}" placeholder="${e.repMin}-${e.repMax}"></td>
@@ -1137,6 +1276,7 @@
         <div class="seg-body">${exTabBody(e, anim, w)}</div>
         <button class="btn primary block coach-btn" data-act="coach" data-ex="${e.id}">▶ Coach me through this</button>` : ''}
         ${e.notes ? `<div class="tip">${esc(e.notes)}</div>` : ''}
+        ${feelAsk(e, log)}
         <table class="sets"><thead><tr><th>Set</th><th>Last</th><th>${u}</th><th>Reps</th><th>Done</th></tr></thead><tbody>${rows}</tbody></table>
         ${hint}
         ${d.prs && d.prs[e.id] ? `<div class="pr-hint" style="color:var(--yellow)">🏆 PR today: ${d.prs[e.id].w} ${u} × ${d.prs[e.id].r}</div>` : ''}
@@ -1148,6 +1288,19 @@
         </div>
       </div>
     </div>`;
+  }
+  // ---------- how a set felt ----------
+  const FEEL = { e: ['😌', 'Easy'], g: ['👍', 'Good'], h: ['🥵', 'Hard'] };
+  function feelAsk(e, log) {
+    let i = -1; log.sets.forEach((x, j) => { if (x.done) i = j; });
+    if (i < 0 || log.sets[i].f) return '';
+    return `<div class="feel"><span>How did set ${i + 1} feel?</span>${Object.entries(FEEL).map(([v, [ic, l]]) => `<button data-act="feel" data-ex="${e.id}" data-i="${i}" data-v="${v}">${ic} ${l}</button>`).join('')}</div>`;
+  }
+  function setFeel(eid, i, v) {
+    const k = ui.date, d = day(k, true), l = d.log[eid], w = S.workouts[plannedWo(k)], e = w && w.exercises.find((x) => x.id === eid);
+    if (!l || !l.sets[i] || !e) return;
+    l.sets[i].f = l.sets[i].f === v ? undefined : v;
+    recordHist(e, k); save();
   }
   function refreshEx(eid) {
     const k = ui.date, id = plannedWo(k), w = S.workouts[id], d = day(k, true);
@@ -1166,7 +1319,11 @@
   }
   function afterSetChange(e, wasDone) {
     const k = ui.date, w = S.workouts[plannedWo(k)], d = day(k, true);
+    const goalBefore = window.Heat && Heat.weekGoal().all;
+    if (!d.liftStart && (d.log[e.id] || { sets: [] }).sets.some((x) => x.done)) d.liftStart = Date.now();
     recordHist(e, k);
+    ver++; // so weekly-goal totals see the new set
+    if (window.Heat && !goalBefore && k >= Heat.weekGoal().from && Heat.weekGoal().all) setTimeout(() => { toast('🧩', 'Full-body week! Every muscle group hit · +25 🪙'); confetti(true); }, 1200);
     if (updatePR(e, k)) {
       const p = d.prs[e.id];
       toast('🏆', `New PR: ${e.name} ${p.w} ${S.settings.unit} × ${p.r}`);
@@ -1178,11 +1335,15 @@
       ui.open = next ? next.id : null;
       if (liftProgress(k).finished) {
         const before = snapshot();
+        d.liftEnd = Date.now();
         save(); stopTimer();
         renderSheet();
-        if (warmNeeded(k) && !d.stretch) { toast('🧘', 'All lifts done! Now a quick stretch'); setTimeout(() => openRoutine('stretch'), 900); }
-        else if (!d.proof.gym && S.settings.requireProof) { toast('📸', 'All exercises done! Take your gym photo to finish.'); openProof('gym'); }
-        else celebrate(before);
+        const next = () => {
+          if (warmNeeded(k) && !d.stretch) { toast('🧘', 'All lifts done! Now a quick stretch'); setTimeout(() => openRoutine('stretch'), 600); }
+          else if (!d.proof.gym && S.settings.requireProof) { toast('📸', 'All exercises done! Take your gym photo to finish.'); openProof('gym'); }
+          else celebrate(before);
+        };
+        setTimeout(() => summaryModal(k, next), 300);
         return;
       }
       save();
@@ -1634,11 +1795,11 @@ Judge only what is visible; never invent details. In "reason", speak to the user
     for (const k in d) if (S.shop[k] === undefined) S.shop[k] = d[k];
     return S.shop;
   }
-  const COIN_TEXT = '+10 perfect day · +5 workout · +5 PR · +30 perfect week · +50 badge';
+  const COIN_TEXT = '+10 perfect day · +5 workout · +5 PR · +30 perfect week · +25 full-body week · +50 badge';
   function coinState(bs) {
     bs = bs || badgeState();
     const t = bs.t, got = bs.list.filter((b) => b.got).length;
-    const earned = t.perfect * 10 + t.workouts * 5 + t.prs * 5 + bs.s.perfect.perfectWeeks * 30 + got * 50;
+    const earned = t.perfect * 10 + t.workouts * 5 + t.prs * 5 + bs.s.perfect.perfectWeeks * 30 + (window.Heat ? Heat.fullWeeks() : 0) * 25 + got * 50;
     return { earned, spent: shop().spent, bal: earned - shop().spent };
   }
   const THEMES = { '': ['Classic', '#ffd23f'], ocean: ['Ocean', '#4fc3ff'], mint: ['Mint', '#39d98a'], rose: ['Rose', '#ff6fae'], royal: ['Royal', '#a98bff'], sunset: ['Sunset', '#ff8a3d'] };
@@ -2304,7 +2465,7 @@ Judge only what is visible; never invent details. In "reason", speak to the user
       <div class="muted tiny" style="margin:8px 4px;line-height:1.5">💤 = missed day covered by your ${g} free rest day${g === 1 ? '' : 's'} per week (Mon–Sun). 🛡️ = covered by a banked rest day. A perfect week (all 7 days) banks 1 extra, up to ${BANK_MAX}. ⚔️ = punishment day (after a day that would break the streak: ${S.settings.punishCardioMin} min cardio, ×${S.settings.punishSetMult} sets). 🩹 = missed day saved by a punishment day. 🧊 = covered by a streak freeze from the shop. 🧾 = excused with proof (emergency, trip or illness): paused, not broken.</div>
       ${cardioProgress()}
       ${excuseSection()}
-      ${(() => { const p = allPRs().slice(-5).reverse(); return p.length ? `<div class="h2">Recent PRs</div><div class="card">${p.map(([k, n, w, r2]) => `<div class="cardio-list"><div class="entry"><span>🏆 ${esc(n)}</span><span><b>${w} ${S.settings.unit} × ${r2}</b> <span class="muted tiny">${dateOf(k).getDate()} ${MONTHS[dateOf(k).getMonth()]}</span></span></div></div>`).join('')}</div>` : ''; })()}
+      ${(() => { const p = allPRs().slice(-5).reverse(); return p.length ? `<div class="h2">Recent PRs <button class="link-btn" data-act="records">All records ›</button></div><div class="card">${p.map(([k, n, w, r2]) => `<div class="cardio-list"><div class="entry"><span>🏆 ${esc(n)}</span><span><b>${w} ${S.settings.unit} × ${r2}</b> <span class="muted tiny">${dateOf(k).getDate()} ${MONTHS[dateOf(k).getMonth()]}</span></span></div></div>`).join('')}</div>` : ''; })()}
       <div class="h2"><span>${MONTHS[m]} ${y}</span><span class="row" style="gap:6px">
         <button class="btn sm" data-act="cal-nav" data-v="-1">‹</button><button class="btn sm" data-act="cal-nav" data-v="1">›</button></span></div>
       <div class="card">
@@ -3012,6 +3173,11 @@ Judge only what is visible; never invent details. In "reason", speak to the user
         if (node) node.classList.add('pop');
         break;
       }
+      case 'feel': { setFeel(t.dataset.ex, +t.dataset.i, t.dataset.v); refreshEx(t.dataset.ex); break; }
+      case 'records': recordsModal(); break;
+      case 'summary': summaryModal(ui.date); break;
+      case 'sum-share': shareSummary(ui.sumK); break;
+      case 'sum-next': { const f = ui.sumNext; ui.sumNext = null; closeModal(); if (f) f(); break; }
       case 'prog-m': {
         ui.progM = t.dataset.v;
         const w = S.workouts[plannedWo(k)], e = w && w.exercises.find((x) => x.id === t.dataset.ex), sb = t.closest('.seg-body');
@@ -3314,7 +3480,7 @@ Judge only what is visible; never invent details. In "reason", speak to the user
   }
   // what coach.js and creator.js use
   window.LSAPI = {
-    get S() { return S; }, ui, save, day, plannedWo, exDone, afterSetChange, refreshEx, renderSheet, render, rerenderAll, setTab,
+    get S() { return S; }, get ver() { return ver; }, setFeel, summaryModal, ui, save, day, plannedWo, exDone, afterSetChange, refreshEx, renderSheet, render, rerenderAll, setTab,
     showModal, closeModal, toast, beep, say, keepAwake, esc, uid, exKey, mountAnims, openRoutine, warmNeeded, isWarm, cardioWarm,
     liftProgress, animFor, tempoObj, TEMPOS, stopTimer, addWorkout, chooseDayModal, tplCards, renderTplRes, tplById, tplExercises, COLORS, DAYS, CHECK_SVG,
     unlockAudio() { unlockSpeech(); try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); } catch (e) {} },

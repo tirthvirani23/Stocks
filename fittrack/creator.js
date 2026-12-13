@@ -16,6 +16,9 @@
     Upper: ['Chest', 'Back', 'Shoulders', 'Biceps', 'Triceps'], Lower: ['Quads', 'Hamstrings', 'Glutes', 'Calves', 'Core'],
     'Full body': ['Quads', 'Chest', 'Back', 'Shoulders', 'Hamstrings', 'Core'], 'Arms': ['Biceps', 'Triceps', 'Shoulders'], 'Abs': ['Core']
   };
+  // two body areas in one workout, one tap
+  const PAIRS = { 'Legs + Abs': ['Quads', 'Hamstrings', 'Glutes', 'Calves', 'Core'], 'Chest + Triceps': ['Chest', 'Triceps'], 'Back + Biceps': ['Back', 'Biceps'],
+    'Shoulders + Abs': ['Shoulders', 'Core'], 'Chest + Back': ['Chest', 'Back'], 'Glutes + Hamstrings': ['Glutes', 'Hamstrings'] };
   const GOALS = {
     muscle: { label: 'Muscle', c: [3, 6, 10], i: [3, 10, 15], why: '6–15 reps, 3 sets. Best for building size.' },
     strength: { label: 'Strength', c: [4, 4, 6], i: [3, 8, 10], why: 'Heavy 4–6 reps on the big lifts, longer rest.' },
@@ -82,6 +85,12 @@
       if (j < 0) break; cnt[j]--;
     }
     while (cnt.reduce((a, b) => a + b, 0) < n) { let j = 0; cnt.forEach((c, i) => { if (w[i] / (c + 1) > w[j] / (cnt[j] + 1)) j = i; }); cnt[j]++; }
+    // abs added to another area get a proper block (2 moves) when there's time
+    const ci = parts.indexOf('Core');
+    if (ci >= 0 && parts.length > 1 && n >= 5 && cnt[ci] < 2) {
+      let j = -1; cnt.forEach((c, i) => { if (i !== ci && c > 1 && (j < 0 || c > cnt[j])) j = i; });
+      if (j >= 0) { cnt[j]--; cnt[ci]++; }
+    }
     return cnt;
   }
   function setsFor(x, goal) {
@@ -101,11 +110,27 @@
     st.name = st.name || autoName();
   }
   function mk(x, part) { const [sets, repMin, repMax] = setsFor(x, st.goal); return { name: x.name, anim: x.anim, type: x.type, group: x.group, part, sets, repMin, repMax }; }
+  const same = (a, b) => a.length === b.length && a.every((y) => b.includes(y));
+  function areas() {
+    // "Legs & Abs" rather than "Quads, Hamstrings +3"
+    const rest = st.parts.slice(), out = [];
+    for (const k of ['Legs', 'Push', 'Pull', 'Arms']) if (PRESETS[k].every((y) => rest.includes(y))) { out.push(k); PRESETS[k].forEach((y) => rest.splice(rest.indexOf(y), 1)); }
+    return out.concat(rest.map((y) => (y === 'Core' ? 'Abs' : y)));
+  }
+  // which shortcut is lit: the one you tapped (Lower and Legs + Abs are the same parts)
+  function picked(kind, k, parts) {
+    if (!same(parts, st.parts)) return false;
+    if (st.pick) return st.pick === `${kind}:${k}`;
+    return kind === 'preset' || !Object.values(PRESETS).some((v) => same(v, st.parts));
+  }
   function autoName() {
     const p = st.parts;
-    for (const [k, v] of Object.entries(PRESETS)) if (v.length === p.length && v.every((y) => p.includes(y))) return `${k} day`;
+    if (st.pick && st.pick.startsWith('preset:') && PRESETS[st.pick.slice(7)] && same(PRESETS[st.pick.slice(7)], p)) return `${st.pick.slice(7)} day`;
+    for (const [k, v] of Object.entries(PAIRS)) if (same(v, p)) return k.replace(' + ', ' & ');
+    for (const [k, v] of Object.entries(PRESETS)) if (same(v, p)) return `${k} day`;
     if (!p.length) return 'Full body';
-    return p.length <= 3 ? p.join(' & ') : `${p.slice(0, 2).join(', ')} +${p.length - 2}`;
+    const a = areas();
+    return a.length <= 3 ? a.join(' & ') : `${a.slice(0, 2).join(', ')} +${a.length - 2}`;
   }
   // swap: walk through exercises that hit the same muscles and fit the equipment
   function swap(i) {
@@ -172,8 +197,12 @@
       <div class="top"><div><div class="sub">Workout creator</div><h1>Create</h1></div></div>
       <div class="card cr-step">
         <div class="cr-h"><span class="cr-n">1</span>What do you want to train?</div>
-        <div class="chips cr-quick">${Object.keys(PRESETS).map((k) => chip('cr-preset', k, PRESETS[k].length === st.parts.length && PRESETS[k].every((p) => st.parts.includes(p)), k)).join('')}</div>
-        <div class="chips" style="margin-bottom:0">${PARTS.map(([p]) => chip('cr-part', p, st.parts.includes(p), p)).join('')}</div>
+        <div class="chips cr-quick">${Object.keys(PRESETS).map((k) => chip('cr-preset', k, picked('preset', k, PRESETS[k]), k)).join('')}</div>
+        <div class="cr-lbl">Two in one</div>
+        <div class="chips cr-quick">${Object.keys(PAIRS).map((k) => chip('cr-pair', k, picked('pair', k, PAIRS[k]), k)).join('')}</div>
+        <div class="cr-lbl">Or mix any body parts <span>· tap as many as you like</span></div>
+        <div class="chips" style="margin-bottom:0">${PARTS.map(([p]) => chip('cr-part', p, st.parts.includes(p), p === 'Core' ? 'Core / Abs' : p)).join('')}</div>
+        ${st.parts.length ? `<div class="cr-sel"><span>✓ <b>${esc(areas().join(' + '))}</b> in one workout</span><button class="link-btn" data-act="cr-clear">Clear</button></div>` : ''}
       </div>
       <div class="card cr-step">
         <div class="cr-h"><span class="cr-n">2</span>How?</div>
@@ -257,8 +286,10 @@
     if (!t) return;
     const A = L(), a = t.dataset.act, v = t.dataset.v;
     switch (a) {
-      case 'cr-part': st.parts = st.parts.includes(v) ? st.parts.filter((p) => p !== v) : st.parts.concat(v); st.name = ''; rerender(true); break;
-      case 'cr-preset': st.parts = PRESETS[v].slice(); st.name = ''; rerender(true); break;
+      case 'cr-part': st.pick = null; st.parts = st.parts.includes(v) ? st.parts.filter((p) => p !== v) : st.parts.concat(v); st.name = ''; rerender(true); break;
+      case 'cr-preset': st.pick = 'preset:' + v; st.parts = PRESETS[v].slice(); st.name = ''; rerender(true); break;
+      case 'cr-pair': st.pick = 'pair:' + v; st.parts = PAIRS[v].slice(); st.name = ''; rerender(true); break;
+      case 'cr-clear': st.pick = null; st.parts = []; st.name = ''; rerender(true); break;
       case 'cr-goal': st.goal = v; if (st.list) st.list = st.list.map((r) => Object.assign(mk(ExLib.find(r.name) || r, r.part), { alt: r.alt })); rerender(true); break;
       case 'cr-time': st.time = +v; rerender(true); break;
       case 'cr-equip': st.equip = v; rerender(true); break;
