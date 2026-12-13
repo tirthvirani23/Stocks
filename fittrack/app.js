@@ -296,9 +296,9 @@
     const pm = S.settings.punishCardioMin;
     t.met = t.cal >= S.settings.cardioCal && (!pun || t.min >= pm);
     // cardio photo counts only from the day the requirement was switched on, so older days keep their ticks
-    t.needPhoto = (S.settings.requireProof && S.settings.cardioProof && k >= (S.settings.cardioProofFrom || '')) || fitOn(k);
     t.fitbit = fitOn(k);
-    t.photo = !t.needPhoto || !!(d && d.proof && d.proof.cardio);
+    t.needPhoto = (S.settings.requireProof && S.settings.cardioProof && k >= (S.settings.cardioProofFrom || '')) || t.fitbit;
+    t.photo = !t.needPhoto || !!(d && d.proof && d.proof.cardio && (!t.fitbit || d.proof.cardio2)); // Fitbit: summary + zones screenshots
     t.done = t.met && t.photo;
     // a planned rest day is rest from everything: cardio isn't needed (a punishment day still needs it)
     t.rest = !t.done && !pun && !plannedWo(k);
@@ -754,10 +754,10 @@
       <div class="muted small" id="c-est" style="margin:-2px 2px 10px;line-height:1.5"></div>
       <button class="btn block" data-act="add-cardio">＋ Add cardio</button>`}
       <div class="cardio-list" style="margin-top:8px">${entries}</div>
-      ${c.needPhoto ? `<div class="row" style="margin-top:10px;gap:10px;align-items:center">
+      ${c.needPhoto && c.fitbit ? fitCardio(k, d, c) : c.needPhoto ? `<div class="row" style="margin-top:10px;gap:10px;align-items:center">
         ${d.proof.cardio ? `<img data-photo="${k}:cardio" style="width:56px;height:56px;object-fit:cover;border-radius:12px;flex:none" alt="">` : ''}
-        <span class="muted tiny grow">${c.fitbit ? (c.photo ? `Fitbit exercise summary saved.${d.cardioHR && d.cardioHR.avg ? ` ❤️ avg ${d.cardioHR.avg} · max ${d.cardioHR.max} bpm` : ''}` : 'Screenshot of your <b>Fitbit exercise summary</b> (Fitbit app → Exercise → today\'s workout). Other photos don\'t count.') : c.photo ? 'Cardio photo saved.' : 'Photo of the treadmill or machine screen, your watch summary, or you on your walk.'}</span>
-        <button class="btn sm ${c.photo ? '' : 'primary'}" data-act="proof" data-kind="cardio" style="flex:none">${c.photo ? '📸 View' : c.fitbit ? '⌚ Add summary' : '📸 Add photo'}</button>
+        <span class="muted tiny grow">${c.photo ? 'Cardio photo saved.' : 'Photo of the treadmill or machine screen, your watch summary, or you on your walk.'}</span>
+        <button class="btn sm ${c.photo ? '' : 'primary'}" data-act="proof" data-kind="cardio" style="flex:none">${c.photo ? '📸 View' : '📸 Add photo'}</button>
       </div>` : ''}
     </div>`;
 
@@ -2413,11 +2413,11 @@ Judge only what is visible; never invent details. In "reason", speak to the user
     } catch (e) { /* ignore */ }
     return null;
   }
-  async function compress(file) {
+  async function compress(file, maxSide) {
     const url = URL.createObjectURL(file);
     try {
       const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
-      const max = 1080, sc = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+      const max = maxSide || 1080, sc = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
       const cv = document.createElement('canvas');
       cv.width = Math.round(img.naturalWidth * sc); cv.height = Math.round(img.naturalHeight * sc);
       cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
@@ -2427,24 +2427,53 @@ Judge only what is visible; never invent details. In "reason", speak to the user
   function openProof(kind) {
     const k = ui.date, d = day(k) || { proof: {} };
     const has = !!d.proof[kind];
-    const fit = fitOn(k), shot = kind === 'heart' || (kind === 'cardio' && fit);
-    const title = kind === 'gym' ? '📸 Gym check-in' : kind === 'heart' ? '❤️ Whole-day heart rate' : kind === 'cardio' ? (fit ? '⌚ Fitbit exercise summary' : '🏃 Cardio proof') : '🥤 Protein proof';
-    const what = kind === 'gym' ? 'a photo of you at the gym' : kind === 'heart' ? 'a screenshot of the <b>heart-rate graph for the whole day</b> in the Fitbit app (Today → Heart rate). Take it late in the evening so it covers your workout' : kind === 'cardio' ? (fit ? 'a screenshot of your <b>Fitbit exercise summary</b>: in the Fitbit app open Exercise, tap today\'s workout, and screenshot the page with the heart-rate graph and zones. A treadmill or other photo doesn\'t count' : 'a photo of the treadmill or machine screen, your watch summary, or you on your walk') : 'a photo of you drinking your protein shake';
-    const ai = shot ? (S.settings.aiKey ? `<p class="muted tiny" style="line-height:1.45">🤖 Claude checks it ${kind === 'heart' ? 'is a heart-rate screen for this day and reads your resting, low and high heart rate and your heart rate during your workout' : 'is a Fitbit exercise summary from this day and reads your average and peak heart rate and zone minutes'}. They show on Body → ❤️ Cardio.</p>` : '<p class="muted tiny" style="line-height:1.45">Add an Anthropic key under More → 🤖 AI and Claude will read your heart-rate numbers from it.</p>') : '';
+    const fit = fitOn(k), shot = kind === 'heart' || kind === 'cardio2' || (kind === 'cardio' && fit);
+    const title = kind === 'gym' ? '📸 Gym check-in' : kind === 'heart' ? '❤️ Whole-day heart rate' : kind === 'cardio2' ? '⌚ Screenshot 2 of 2: heart-rate zones' : kind === 'cardio' ? (fit ? '⌚ Screenshot 1 of 2: exercise summary' : '🏃 Cardio proof') : '🥤 Protein proof';
+    const what = kind === 'gym' ? 'a photo of you at the gym' : kind === 'cardio2' ? 'a screenshot of the <b>Heart-rate zones</b> part of the same Fitbit workout: scroll down so the heart-rate graph and <b>Time in each zone</b> are on screen' : kind === 'heart' ? 'a screenshot of the <b>heart-rate graph for the whole day</b> in the Fitbit app (Today → Heart rate). Take it late in the evening so it covers your workout' : kind === 'cardio' ? (fit ? 'a screenshot of the <b>top of your Fitbit workout</b>: in the Fitbit app open Exercise and tap today\'s workout. It shows duration, calories, distance, steps, pace, heart rate, cardio load and zone minutes. Then add screenshot 2 (the zones). A treadmill or other photo doesn\'t count' : 'a photo of the treadmill or machine screen, your watch summary, or you on your walk') : 'a photo of you drinking your protein shake';
+    const ai = shot ? (S.settings.aiKey ? `<p class="muted tiny" style="line-height:1.45">🤖 Claude checks it ${kind === 'heart' ? 'is a heart-rate screen for this day and reads your resting, low and high heart rate and your heart rate during your workout' : 'is your Fitbit workout from this day and, once both screenshots are in, reads every number: duration, calories, distance, steps, pace, average and max heart rate, cardio load, zone minutes and time in each zone'}. They show on Body → ❤️ Cardio.</p>` : '<p class="muted tiny" style="line-height:1.45">Add an Anthropic key under More → 🤖 AI and Claude will read your heart-rate numbers from it.</p>') : '';
     showModal(`<h3>${title}</h3>
       ${has ? `<img class="share-img" data-photo="${k}:${kind}" alt="">
         <div class="muted small" style="margin-bottom:12px">Saved ${new Date(d.proof[kind]).toLocaleString()}</div>` :
       `<p class="muted">${shot ? 'Add' : 'Take'} ${what} for <b>${k === todayKey() ? 'today' : esc(k)}</b>. The tick only counts with ${shot ? 'it' : 'a photo'}.</p>`}
-      ${has && kind === 'heart' && d.heart ? heartLine(d.heart) : ''}${has && kind === 'cardio' && d.cardioHR ? heartLine(d.cardioHR) : ''}
+      ${has && kind === 'heart' && d.heart ? heartLine(d.heart) : ''}${has && (kind === 'cardio' || kind === 'cardio2') && d.cardioHR && !d.cardioHR.pending ? fitStats(d.cardioHR) : ''}
       ${ai}
       ${shot ? `<label class="btn primary block">🖼 Choose screenshot<input type="file" accept="image/*" hidden data-proof="${kind}" data-lib="1"></label>` : `<div class="grid2">
         <label class="btn primary">📷 Camera<input type="file" accept="image/*" capture="environment" hidden data-proof="${kind}"></label>
         <label class="btn">🖼 Library<input type="file" accept="image/*" hidden data-proof="${kind}" data-lib="1"></label>
       </div>`}
       <p class="muted tiny">The ${shot ? 'screenshot' : 'photo'} must be ${shot ? 'from' : 'taken on'} ${k === todayKey() ? 'today' : esc(k)}: ${shot ? 'screenshots' : 'photos'} from other days are rejected.</p>
-      ${has && shot && S.settings.aiKey && window.HeartAI ? `<button class="btn block" data-act="hr-read" data-kind="${kind}" style="margin-bottom:8px">🔄 Read heart rate again</button>` : ''}
+      ${has && shot && S.settings.aiKey && window.HeartAI ? `<button class="btn block" data-act="hr-read" data-kind="${kind === 'cardio2' ? 'cardio' : kind}" style="margin-bottom:8px">🔄 Read heart rate again</button>` : ''}
       ${has ? `<button class="btn block danger" data-act="del-proof" data-kind="${kind}">Remove photo</button>` : ''}
       <button class="btn block" data-act="close-modal" style="margin-top:8px">Close</button>`);
+  }
+  // Fitbit cardio proof: two screenshots (summary, then heart-rate zones) and what Claude read from them
+  function fitCardio(k, d, c) {
+    const slot = (kind, n, lbl, tip) => `<div class="fit-slot ${d.proof[kind] ? 'ok' : ''}">
+      ${d.proof[kind] ? `<img data-photo="${k}:${kind}" alt="">` : `<div class="fit-n">${n}</div>`}
+      <div class="grow"><div class="bold small">${lbl}</div><div class="muted tiny">${d.proof[kind] ? 'Saved' : tip}</div></div>
+      <button class="btn sm ${d.proof[kind] ? '' : 'primary'}" data-act="proof" data-kind="${kind}">${d.proof[kind] ? 'View' : 'Add'}</button></div>`;
+    const h = d.cardioHR;
+    return `<div class="fit-box"><div class="muted tiny bold" style="margin-bottom:6px">⌚ FITBIT EXERCISE: 2 SCREENSHOTS</div>
+      ${slot('cardio', 1, 'Summary', 'Top of the workout page: duration, calories, heart rate…')}
+      ${slot('cardio2', 2, 'Heart-rate zones', 'Scroll down: the graph and time in each zone')}
+      ${h && !h.pending && (h.avg || h.dur) ? fitStats(h) : h && h.pending ? '<div class="muted tiny" style="margin-top:6px">⏳ Claude will read these when you\'re online.</div>' : ''}</div>`;
+  }
+  function fitStats(h) {
+    const it = [];
+    if (h.dur) it.push(['⏱', `${Math.floor(h.dur)}:${String(Math.round((h.dur % 1) * 60)).padStart(2, '0')}`, 'min']);
+    if (h.cal) it.push(['🔥', h.cal, 'kcal']);
+    if (h.km) it.push(['📏', fmtDist(h.km), '']);
+    if (h.steps) it.push(['👣', h.steps.toLocaleString(), 'steps']);
+    if (h.pace) it.push(['⚡', h.pace, 'pace']);
+    if (h.avg) it.push(['❤️', h.avg, 'avg bpm']);
+    if (h.max) it.push(['📈', h.max, 'max bpm']);
+    if (h.load) it.push(['🫀', h.load, 'cardio load']);
+    if (h.azm) it.push(['🎯', h.azm, 'zone min']);
+    const zs = (h.zones || []).filter((z) => z.minutes > 0), zt = zs.reduce((a, z) => a + z.minutes, 0) || 1;
+    const ZC = { light: '#5b8def', moderate: '#39d98a', vigorous: '#ffbf47', peak: '#ff5a4e', 'fat burn': '#39d98a', cardio: '#ffbf47' };
+    return `<div class="fit-stats">${it.map(([i, v, u]) => `<div><b>${i} ${esc(String(v))}</b><span>${u}</span></div>`).join('')}</div>
+      ${zs.length ? `<div class="hm-effbar" style="margin-top:8px">${zs.map((z) => `<i style="width:${z.minutes / zt * 100}%;background:${ZC[z.name.toLowerCase()] || '#ff8a3d'}"></i>`).join('')}</div>
+      <div class="muted tiny" style="margin-top:4px">${zs.map((z) => `${esc(z.name)} ${z.minutes} min`).join(' · ')}</div>` : ''}`;
   }
   // from 9 pm: what's still missing to close today with the Fitbit rules
   function nightCard(st) {
@@ -2452,7 +2481,8 @@ Judge only what is visible; never invent details. In "reason", speak to the user
     if (!fitOn(k) || new Date().getHours() < 21 || st.full) return '';
     const miss = [];
     if (st.p.hNeed && !st.p.heart && !st.p.rest) miss.push(['heart', '❤️ Whole-day heart-rate screenshot']);
-    if (st.c.fitbit && st.c.met && !st.c.photo) miss.push(['cardio', '⌚ Fitbit exercise summary']);
+    const dd = S.days[k] || { proof: {} };
+    if (st.c.fitbit && !st.c.photo && (st.c.met || dd.proof.cardio)) miss.push([dd.proof.cardio ? 'cardio2' : 'cardio', dd.proof.cardio ? '⌚ Zones screenshot (2 of 2)' : '⌚ Fitbit exercise screenshots']);
     if (!miss.length) return '';
     return `<div class="card night-card"><div class="row" style="gap:12px"><div style="font-size:30px">🌙</div>
       <div class="grow"><div class="bold">${new Date().getHours() >= 23 ? "It's 11 pm: close today's rings" : 'Before bed: close your rings'}</div>
@@ -2493,13 +2523,18 @@ Judge only what is visible; never invent details. In "reason", speak to the user
       return;
     }
     const before = snapshot();
-    const blob = await compress(file);
+    const blob = await compress(file, kind === 'heart' || kind === 'cardio2' || (kind === 'cardio' && fitOn(k)) ? 1800 : 1080); // keep screenshot text readable
     await Photos.put(`${k}:${kind}`, blob);
     day(k, true).proof[kind] = Date.now();
     save();
     closeModal();
     toast('📸', 'Proof saved');
-    if (window.HeartAI && (kind === 'heart' || (kind === 'cardio' && fitOn(k)))) HeartAI.read(kind, k, blob);
+    if (window.HeartAI && kind === 'heart') HeartAI.read('heart', k, blob);
+    else if (window.HeartAI && fitOn(k) && (kind === 'cardio' || kind === 'cardio2')) {
+      const dd = day(k, true);
+      if (dd.proof.cardio && dd.proof.cardio2) HeartAI.read('cardio', k);
+      else setTimeout(() => toast('⌚', kind === 'cardio' ? 'Now add screenshot 2: scroll down to Heart-rate zones' : 'Now add screenshot 1: the top of the workout'), 900);
+    }
     if (!sheet.classList.contains('hidden')) renderSheet();
     render();
     celebrate(before);
@@ -2509,7 +2544,7 @@ Judge only what is visible; never invent details. In "reason", speak to the user
     await Photos.del(`${k}:${kind}`);
     const d = day(k, true); delete d.proof[kind];
     if (kind === 'heart') delete d.heart;
-    if (kind === 'cardio') delete d.cardioHR;
+    if (kind === 'cardio' || kind === 'cardio2') delete d.cardioHR;
     save();
   }
 
@@ -3256,7 +3291,7 @@ Judge only what is visible; never invent details. In "reason", speak to the user
         if (!confirm('Remove this photo? The tick will be undone.')) break;
         await removeProof(k, t.dataset.kind); closeModal(); rerenderAll(); break;
       }
-      case 'hr-read': { const b = await Photos.get(`${k}:${t.dataset.kind}`); if (b && window.HeartAI) { closeModal(); HeartAI.read(t.dataset.kind, k, b, true); } break; }
+      case 'hr-read': { if (!window.HeartAI) break; closeModal(); if (t.dataset.kind === 'heart') { const b = await Photos.get(`${k}:heart`); if (b) HeartAI.read('heart', k, b, true); } else HeartAI.read('cardio', k, null, true); break; }
       case 'close-modal': closeModal(); break;
       case 'close-sheet': closeSheet(); break;
       case 'goto-plan': ui.planWo = plannedWo(k); sheet.classList.add('hidden'); stopTimer(); setTab('plan'); break;
@@ -3610,7 +3645,7 @@ Judge only what is visible; never invent details. In "reason", speak to the user
   }
   // what coach.js and creator.js use
   window.LSAPI = {
-    get S() { return S; }, get ver() { return ver; }, allStreaks, fitOn, removeProof, blobToB64, Photos, todayKey, dayStatus, celebrate, snapshot, kcalFor, cType, CARDIO_TYPES, num, setFeel, summaryModal, ui, save, day, plannedWo, exDone, afterSetChange, refreshEx, renderSheet, render, rerenderAll, setTab,
+    get S() { return S; }, get ver() { return ver; }, allStreaks, fitOn, removeProof, blobToB64, Photos, todayKey, dayStatus, fmtDist, celebrate, snapshot, kcalFor, cType, CARDIO_TYPES, num, setFeel, summaryModal, ui, save, day, plannedWo, exDone, afterSetChange, refreshEx, renderSheet, render, rerenderAll, setTab,
     showModal, closeModal, toast, beep, say, keepAwake, esc, uid, exKey, mountAnims, openRoutine, warmNeeded, isWarm, cardioWarm,
     liftProgress, animFor, tempoObj, TEMPOS, stopTimer, addWorkout, chooseDayModal, tplCards, renderTplRes, tplById, tplExercises, COLORS, DAYS, CHECK_SVG,
     unlockAudio() { unlockSpeech(); try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); } catch (e) {} },

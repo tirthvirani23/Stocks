@@ -248,14 +248,24 @@
   const monK = (k) => { const [y, m, d] = k.split('-').map(Number), dt = new Date(y, m - 1, d, 12); dt.setDate(dt.getDate() - ((dt.getDay() + 6) % 7)); return keyOf(dt); };
   function cardioList() {
     const S = L().S, out = [];
-    for (const k in S.days) for (const c of S.days[k].cardio || []) {
-      const min = +c.min || 0; if (!(min > 0) && !(+c.cal > 0)) continue;
-      const type = C_MET[c.type] ? c.type : 'Other';
-      out.push({ d: k, type, min, cal: +c.cal || 0, km: +c.km || 0, vig: cMet(type) >= 6 });
+    for (const k in S.days) {
+      const day = [];
+      for (const c of S.days[k].cardio || []) {
+        const min = +c.min || 0; if (!(min > 0) && !(+c.cal > 0)) continue;
+        const type = C_MET[c.type] ? c.type : 'Other';
+        day.push({ d: k, type, min, cal: +c.cal || 0, km: +c.km || 0, vig: cMet(type) >= 6 });
+      }
+      // Fitbit measured zone minutes replace the estimate for the matching workout
+      const h = S.days[k].cardioHR;
+      if (h && h.azm > 0 && day.length) {
+        const best = day.reduce((a, x) => (Math.abs(x.min - (h.dur || x.min)) < Math.abs(a.min - (h.dur || a.min)) ? x : a));
+        best.pts = h.azm; best.vig = (h.zones || []).some((z) => /vig|peak|cardio/i.test(z.name) && z.minutes >= best.min / 3) || best.vig;
+      }
+      out.push(...day);
     }
     return out;
   }
-  const pts = (x) => x.min * (x.vig ? 2 : 1);
+  const pts = (x) => (x.pts != null ? x.pts : x.min * (x.vig ? 2 : 1));
   // cardio as set-equivalents for the Worked and Rest maps: about 1 set per 20 min (1.5 if vigorous),
   // full for the muscles an activity works most, half for helpers, at most 6 per session
   function cardioSessions() {
@@ -289,7 +299,7 @@
 
     // 8-week chart of heart points
     const W = 320, H = 120, n = 8, bw = 24, gap = (W - n * bw) / n, base = H - 16;
-    const wks = []; for (let i = n - 1; i >= 0; i--) { const s = monK(keyOf(addDays(-7 * i))), e = keyOf(new Date(+new Date(s + 'T12:00') + 6 * 864e5)); const l = all.filter((x) => x.d >= s && x.d <= e); wks.push({ s, mod: sum(l.filter((x) => !x.vig), (x) => x.min), vig: sum(l.filter((x) => x.vig), (x) => x.min * 2) }); }
+    const wks = []; for (let i = n - 1; i >= 0; i--) { const s = monK(keyOf(addDays(-7 * i))), e = keyOf(new Date(+new Date(s + 'T12:00') + 6 * 864e5)); const l = all.filter((x) => x.d >= s && x.d <= e); wks.push({ s, mod: sum(l.filter((x) => !x.vig), pts), vig: sum(l.filter((x) => x.vig), pts) }); }
     const mx = Math.max(C_GOAL, ...wks.map((w) => w.mod + w.vig)) * 1.12, sc = (v) => v / mx * (base - 8);
     const chart = `<svg viewBox="0 0 ${W} ${H}" class="hm-cchart">
       <line x1="0" x2="${W}" y1="${base - sc(C_GOAL)}" y2="${base - sc(C_GOAL)}" class="goal"/><text x="${W - 2}" y="${base - sc(C_GOAL) - 3}" text-anchor="end" class="gl">${C_GOAL}</text>
@@ -371,14 +381,19 @@
     const wk = monK(today), zw = {};
     ws.filter(([k]) => k >= wk).forEach(([, s]) => (s.zones || []).forEach((z) => { zw[z.name] = (zw[z.name] || 0) + (+z.minutes || 0); }));
     const zEntries = Object.entries(zw).filter((z) => z[1] > 0), zT = zEntries.reduce((a, z) => a + z[1], 0) || 1;
-    const ZC = ['#5b8def', '#39d98a', '#ffbf47', '#ff8a3d', '#ff5a4e'];
+    const ZC = ['#5b8def', '#39d98a', '#ffbf47', '#ff8a3d', '#ff5a4e'], ZN = { light: '#5b8def', moderate: '#39d98a', 'fat burn': '#39d98a', vigorous: '#ffbf47', cardio: '#ffbf47', peak: '#ff5a4e' };
+    const zc = (z, i) => ZN[String(z[0]).toLowerCase()] || ZC[i % ZC.length];
     const zones = zEntries.length ? `<div class="bold small" style="margin:14px 0 6px">Heart-rate zones this week (Fitbit)</div>
-      <div class="hm-effbar">${zEntries.map((z, i) => `<i style="width:${z[1] / zT * 100}%;background:${ZC[i % ZC.length]}"></i>`).join('')}</div>
-      <div class="hm-effk" style="grid-template-columns:repeat(${Math.min(5, zEntries.length)},1fr)">${zEntries.map((z, i) => `<div><b style="color:${ZC[i % ZC.length]}">${Math.round(z[1])}</b><span>${esc(z[0])}</span></div>`).join('')}</div>` : '';
-    const list = ws.slice(-5).reverse().map(([k, s]) => `<div class="hm-row" style="cursor:default"><span class="hm-name">${esc(s.activity || 'Workout')} <span class="muted tiny">${k === today ? 'today' : fmtD(k)}${s.dur ? ` · ${Math.round(s.dur)} min` : ''}</span></span>
-      <span class="small"><b>${s.avg}</b> avg${s.max ? ` · <b>${s.max}</b> peak` : ''} <span class="muted tiny">bpm</span></span></div>`).join('');
+      <div class="hm-effbar">${zEntries.map((z, i) => `<i style="width:${z[1] / zT * 100}%;background:${zc(z, i)}"></i>`).join('')}</div>
+      <div class="hm-effk" style="grid-template-columns:repeat(${Math.min(5, zEntries.length)},1fr)">${zEntries.map((z, i) => `<div><b style="color:${zc(z, i)}">${Math.round(z[1])}</b><span>${esc(z[0])}</span></div>`).join('')}</div>` : '';
+    const list = ws.slice(-5).reverse().map(([k, s]) => `<div class="hm-wo"><div class="row" style="justify-content:space-between"><span class="bold small">${esc(s.activity || 'Workout')} <span class="muted tiny">${k === today ? 'today' : fmtD(k)}${s.start ? ` · ${esc(s.start)}` : ''}</span></span>
+      <span class="small"><b>${s.avg}</b> avg${s.max ? ` · <b>${s.max}</b> max` : ''} <span class="muted tiny">bpm</span></span></div>
+      <div class="muted tiny">${[s.dur && `${Math.round(s.dur)} min`, s.cal && `${s.cal} kcal`, s.km && A.fmtDist(s.km), s.steps && `${s.steps.toLocaleString()} steps`, s.pace && esc(s.pace), s.load && `load ${s.load}`, s.azm && `${s.azm} zone min`].filter(Boolean).join(' · ')}</div></div>`).join('');
+    const wkW = ws.filter(([k]) => k >= wk).map((x) => x[1]), sumW = (f) => wkW.reduce((a, s) => a + (+s[f] || 0), 0);
+    const totals = wkW.length ? `<div class="hm-stats" style="margin:12px 0 0;grid-template-columns:repeat(4,1fr)"><div><b>${Math.round(sumW('azm'))}</b><span>zone min</span></div><div><b>${Math.round(sumW('load'))}</b><span>cardio load</span></div><div><b>${Math.round(sumW('steps')).toLocaleString()}</b><span>workout steps</span></div><div><b>${Math.round(wkW.reduce((a, s) => a + s.avg, 0) / wkW.length)}</b><span>avg bpm</span></div></div>
+      <div class="muted tiny" style="text-align:center;margin-top:4px">This week from your Fitbit workouts</div>` : '';
     return `<div class="card"><div class="bold">❤️ Heart rate <span class="muted tiny" style="font-weight:600">from your Fitbit screenshots</span></div>
-      ${top}${trend}${zones}
+      ${top}${totals}${trend}${zones}
       ${list ? `<div class="bold small" style="margin:14px 0 2px">Workout heart rate</div>${list}` : ''}</div>`;
   }
 
