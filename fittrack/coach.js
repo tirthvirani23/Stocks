@@ -20,6 +20,10 @@
   const tempoOf = () => { const A = L(); return A.tempoObj() || A.TEMPOS['2-0-1']; };
   const tempoName = () => { const t = L().S.settings.tempo; return t && t !== 'natural' ? t.replace(/-/g, '·') : '2·0·1'; };
   const say = (t, o) => L().say(t, o);
+  // a little variety so the coach doesn't sound like a recording
+  const pick = (a) => a[Math.floor(Math.random() * a.length)];
+  const spokenSecs = (s) => (s === 60 ? 'one minute' : s === 90 ? 'a minute and a half' : s === 120 ? 'two minutes' : s === 150 ? 'two and a half minutes' : s === 180 ? 'three minutes'
+    : s > 60 && s % 60 === 0 ? `${s / 60} minutes` : `${s} seconds`);
   const fmt = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
   const isHold = () => C.inst && (C.inst.p.hold || C.inst.p.timed);
 
@@ -111,7 +115,9 @@
     prog(0);
     cue(`Set up for <b>${A.esc(e.name)}</b>, then start.`);
     panelReady();
-    if (first || C.newEx) say(`${C.newEx ? 'Next: ' : ''}${e.name}. Set ${C.si + 1}. Get set up, then tap start.`);
+    const total = log.sets.length;
+    if (C.newEx) say(`${pick(['Nice work.', 'Good job.', 'Great.', 'Well done.'])} Next up, ${e.name}. Take your time to set up, then tap start.`);
+    else if (first) say(`${e.name}. Set ${C.si + 1} of ${total}. Get set up, and tap start when you're ready.`);
     C.newEx = false;
   }
   function panelReady() {
@@ -123,8 +129,11 @@
       <button class="btn primary block co-start" data-act="co-start">▶ Start set ${C.si + 1}</button>
       <div class="co-row"><span class="muted tiny">${mode}</span><button class="btn sm" data-act="co-skip">Skip exercise ›</button></div>`;
   }
+  // 5-second count-in: the number shows each second; the voice says 3, 2, 1 so you hear the start
+  const COUNT = 5, WORDS = { 3: 'Three', 2: 'Two', 1: 'One' };
   function countIn() {
-    C.phase = 'count'; C.goAt = Date.now() + 3000; C.lastSay = null;
+    C.phase = 'count'; C.goAt = Date.now() + COUNT * 1000; C.lastSay = COUNT;
+    say(`Set ${C.si + 1}. ${pick(['Get ready.', 'Get into position.', 'Brace yourself.', 'Get set.'])}`);
     C.inst.paused = true; C.inst.scrub(0);
     cue('Get ready');
     $('#co-panel').innerHTML = `<button class="btn block" data-act="co-pause">⏸ Pause</button>`;
@@ -137,7 +146,7 @@
     C.inst.paused = C.mode === 'tempo';
     if (C.mode === 'motion') listenMotion(true);
     C.inst.clock = 0;
-    say('Go');
+    say(pick(['Go!', 'Go!', "Let's go!", 'Begin.']), { rate: 1 });
     big(C.mode === 'hold' ? '0:00' : '0', C.mode === 'hold' ? `of ${fmt(C.target)}` : `of ${C.target} reps`);
     panelSet();
     if (C.mode === 'motion') cue('Move with the phone. The set ends when you stop for 5 seconds.');
@@ -156,8 +165,9 @@
     const n = C.reps, left = C.target - n;
     L().tick(left <= 0 ? 990 : 760);
     big(String(n), `of ${C.target} reps`); prog(n / C.target);
-    if (left === 2) say(`${n}. Two more`);
-    else if (left === 1) say(`${n}. Last one`);
+    if (left === 2) say(`${n}. Two more.`);
+    else if (left === 1) say(`${n}. ${pick(['Last one. Make it count.', 'Last one!', 'One more. Strong finish.'])}`);
+    else if (C.target >= 8 && n === Math.floor(C.target / 2)) say(`${n}. ${pick(['Halfway.', 'Halfway there.', 'Nice and steady.', 'Good pace.'])}`);
     else if (left <= 0 && C.mode === 'tempo') return finishSet();
     else say(String(n), { rate: 1.15 });
   }
@@ -172,7 +182,7 @@
     C.inst.paused = false;
     const allDone = A.liftProgress(C.k).finished;
     if (allDone) {
-      say('That was the last set. Great work. Now stretch.');
+      say(pick(['That was your last set. Brilliant work. Time to stretch.', 'And that is the workout done. Great job. Now a quick stretch.']));
       close(true);
       A.afterSetChange(e, wasDone);
       return;
@@ -191,7 +201,8 @@
     header();
     const nl = newEx ? `Next: <b>${A.esc(nx.name)}</b>` : `Next: <b>set ${C.si + 1}</b>${C.w !== '' ? ` · ${C.w} ${A.S.settings.unit}` : ''} × ${C.target}`;
     cue(nl);
-    say(`Set logged. Rest ${sec} seconds.`);
+    say(`${C.lead || pick(['Good set.', 'Nice set.', 'Strong set.', 'Well done.', 'Great work.'])} Rest ${spokenSecs(sec)}.`);
+    C.lead = null;
     panelRest();
   }
   function panelRest() {
@@ -204,11 +215,10 @@
   }
   function restOver(away) {
     if (C.nextEx) { C.eid = C.nextEx; C.nextEx = null; C.newEx = true; return toReady(); }
-    if (away) { say('Welcome back. Tap start when you are ready.'); return toReady(); }
+    if (away) { say("Welcome back. Tap start when you're ready."); return toReady(); }
     const { log } = ctx();
     C.si = log.sets.findIndex((s) => !s.done);
-    header(); say(`Set ${C.si + 1}. Three. Two. One.`);
-    countIn(); C.lastSay = 3;
+    header(); countIn();
   }
   function pause(on) {
     if (!C || (C.phase !== 'set' && C.phase !== 'rest' && C.phase !== 'count')) return;
@@ -223,7 +233,7 @@
       if (on) C.restLeft = C.restEnd - Date.now(); else C.restEnd = Date.now() + C.restLeft;
       panelRest();
     }
-    if (on) { big('II', 'paused'); say('Paused'); } else say('Go');
+    if (on) { big('II', 'paused'); say('Paused.'); } else say(pick(['And go.', "Let's go."]));
   }
 
   // ---------- the clock ----------
@@ -232,7 +242,7 @@
     const now = Date.now();
     if (C.phase === 'count') {
       const left = Math.ceil((C.goAt - now) / 1000);
-      if (left !== C.lastSay) { C.lastSay = left; if (left > 0) { L().tick(600); } }
+      if (left !== C.lastSay) { C.lastSay = left; if (left > 0) { L().tick(600); if (WORDS[left]) say(WORDS[left], { rate: 1 }); } }
       big(left > 0 ? String(left) : 'GO', 'get ready');
       if (now >= C.goAt) startSet();
     } else if (C.phase === 'set' && !C.paused) {
@@ -256,19 +266,19 @@
         big(fmt(sec), `of ${fmt(C.target)}`); prog(sec / C.target);
         if (sec !== C.lastSec) {
           C.lastSec = sec;
-          if (left === 10 && C.target >= 20) say('10 seconds left');
+          if (left === 10 && C.target >= 20) say(pick(['Ten seconds left. Hold it.', 'Ten more seconds.']));
           else if (left > 0 && left <= 3) L().tick(700);
         }
-        if (left <= 0) { say('Time. Well held'); finishSet(); }
+        if (left <= 0) { C.lead = pick(['Time. Well held.', 'Time! Great hold.']); finishSet(); }
       } else {
         // motion: the set ends after 5 s without moving (or 2.5 s once the target is reached)
         const still = now - C.lastMove;
-        if (C.reps > 0 && (still > 5000 || (C.reps >= C.target && still > 2500))) { say(`${C.reps} reps. Nice.`); finishSet(); }
+        if (C.reps > 0 && (still > 5000 || (C.reps >= C.target && still > 2500))) { C.lead = `${C.reps} reps. Nice.`; finishSet(); }
       }
     } else if (C.phase === 'rest' && !C.paused) {
       const left = Math.max(0, Math.ceil((C.restEnd - now) / 1000));
       big(fmt(left), 'rest'); prog(1 - left / C.restTotal);
-      if (left === 10 && C.restTotal > 20 && !C.said[10]) { C.said[10] = 1; say('10 seconds'); }
+      if (left === 10 && C.restTotal > 20 && !C.said[10]) { C.said[10] = 1; say(pick(['Ten seconds. Get ready.', 'Ten seconds left.'])); }
       if (left <= 3 && left > 0 && !C.said[left]) { C.said[left] = 1; L().tick(600); }
       if (now >= C.restEnd) restOver(false);
     }
@@ -334,7 +344,7 @@
       case 'co-start':
         A.unlockAudio();
         if (A.S.settings.motion && !isHold()) C.motionOK = await askMotion();
-        say(`Set ${C.si + 1}. Three. Two. One.`); countIn(); C.lastSay = 3; break;
+        countIn(); break;
       case 'co-skip': {
         const { w, d, e } = ctx();
         const i = w.exercises.indexOf(e);

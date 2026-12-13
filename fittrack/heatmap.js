@@ -1,0 +1,318 @@
+/* Body tab: a front and back muscle heat map built from your logged sets.
+   Modes: sets per week (worked), recovery (days since trained) and plan (what your schedule gives). */
+(function () {
+  const L = () => window.LSAPI;
+  const $ = (s, r) => (r || document).querySelector(s);
+
+  // weekly hard-set ranges per region (main muscle = 1 set, helper = ½ set)
+  const TGT = {
+    chestU: [4, 10], chestM: [6, 12], chestL: [3, 8], deltF: [3, 8], deltS: [6, 14], deltR: [4, 10],
+    traps: [3, 10], midback: [6, 14], lats: [8, 16], lowback: [3, 8],
+    biceps: [6, 14], brach: [2, 8], triceps: [6, 14], forearm: [2, 8],
+    abs: [6, 14], obliques: [3, 8], hipflex: [0, 6],
+    glutes: [6, 14], gluteMed: [3, 8], quads: [8, 16], hams: [6, 14], adductors: [2, 8], calves: [6, 14]
+  };
+  const GROUPS = [
+    ['Chest', ['chestU', 'chestM', 'chestL']], ['Shoulders', ['deltF', 'deltS', 'deltR']],
+    ['Back', ['traps', 'midback', 'lats', 'lowback']], ['Arms', ['biceps', 'brach', 'triceps', 'forearm']],
+    ['Core', ['abs', 'obliques', 'hipflex']], ['Legs', ['glutes', 'gluteMed', 'quads', 'hams', 'adductors', 'calves']]
+  ];
+  const PART = { chestU: 'Chest', chestM: 'Chest', chestL: 'Chest', deltF: 'Shoulders', deltS: 'Shoulders', deltR: 'Shoulders',
+    traps: 'Back', midback: 'Back', lats: 'Back', lowback: 'Back', biceps: 'Biceps', brach: 'Biceps', forearm: 'Biceps', triceps: 'Triceps',
+    abs: 'Core', obliques: 'Core', hipflex: 'Core', glutes: 'Glutes', gluteMed: 'Glutes', quads: 'Quads', adductors: 'Quads', hams: 'Hamstrings', calves: 'Calves' };
+  const ALL = GROUPS.flatMap((g) => g[1]);
+  const st = { mode: null, per: 'week', sel: null };
+
+  // ---------- dates ----------
+  const pad = (n) => String(n).padStart(2, '0');
+  const keyOf = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const addDays = (n) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + n); return d; };
+  const dayDiff = (k) => { const [y, m, d] = k.split('-').map(Number); return Math.round((addDays(0) - new Date(y, m - 1, d, 12)) / 864e5); };
+
+  // ---------- data ----------
+  function exInfo(key) {
+    const A = L();
+    for (const w of Object.values(A.S.workouts || {})) {
+      const e = (w.exercises || []).find((x) => A.exKey(x.name) === key);
+      if (e) return { name: e.name, anim: A.animFor(e) };
+    }
+    const lib = window.ExLib && ExLib.find(key);
+    const name = lib ? lib.name : key.replace(/\b\w/g, (c) => c.toUpperCase());
+    return { name, anim: A.animFor({ name }) };
+  }
+  // every logged session: { d, name, n (sets), mus }
+  function sessions() {
+    const S = L().S, out = [];
+    for (const [key, h] of Object.entries(S.hist || {})) {
+      if (!h || !h.length) continue;
+      const info = exInfo(key), mus = Muscles.of(info.name, info.anim);
+      for (const x of h) {
+        const n = (x.sets || []).filter((s) => s.r > 0 || s.w > 0).length;
+        if (n) out.push({ d: x.d, name: info.name, n, mus });
+      }
+    }
+    return out;
+  }
+  function volume(list, from, to) {
+    const v = Object.fromEntries(ALL.map((m) => [m, 0]));
+    for (const s of list) {
+      if (s.d < from || s.d > to) continue;
+      s.mus.p.forEach((m) => { if (m in v) v[m] += s.n; });
+      s.mus.s.forEach((m) => { if (m in v) v[m] += s.n / 2; });
+    }
+    return v;
+  }
+  const PER = { week: [7, 'This week', 'last 7 days'], m1: [28, '4 weeks', 'weekly average, last 4 weeks'], m3: [84, '3 months', 'weekly average, last 12 weeks'] };
+  function setsPerWeek(list, per) {
+    const [days] = PER[per], v = volume(list, keyOf(addDays(1 - days)), keyOf(addDays(0)));
+    for (const m in v) v[m] = v[m] / (days / 7);
+    return v;
+  }
+  function lastTrained(list) {
+    const last = {};
+    for (const s of list) {
+      const ms = s.mus.p.concat(s.n >= 2 ? s.mus.s : []);
+      ms.forEach((m) => { if (!last[m] || last[m] < s.d) last[m] = s.d; });
+    }
+    return last;
+  }
+  function planned() {
+    const A = L(), v = Object.fromEntries(ALL.map((m) => [m, 0])), days = [];
+    let total = 0;
+    for (let i = 0; i < 7; i++) {
+      const k = keyOf(addDays(i)), id = A.plannedWo(k), w = id && A.S.workouts[id];
+      days.push(w ? w.name : 'Rest');
+      if (!w) continue;
+      for (const e of w.exercises) {
+        const mus = Muscles.of(e.name, A.animFor(e)), n = Number(e.sets) || 0;
+        total += n;
+        mus.p.forEach((m) => { if (m in v) v[m] += n; });
+        mus.s.forEach((m) => { if (m in v) v[m] += n / 2; });
+      }
+    }
+    return { v, days, total };
+  }
+
+  // ---------- colours ----------
+  const HEAT = ['#ffe28a', '#ffbf47', '#ff8a3d', '#ff5a4e', '#e8304f'];
+  function heatCol(v, m) {
+    if (!(v > 0.01)) return null;
+    const hi = TGT[m][1] || 8, t = Math.min(0.999, v / (hi * 1.15));
+    return HEAT[Math.floor(t * HEAT.length)];
+  }
+  const REC = [[1, '#ff4d5e', 'Recovering'], [2, '#ff9a3d', 'Almost ready'], [6, '#39d98a', 'Ready'], [1e9, '#5b8def', 'Due: not hit in a week+']];
+  function recOf(days) { if (days == null) return null; return REC.find((r) => days <= r[0]); }
+  function status(v, m) {
+    const [lo, hi] = TGT[m];
+    if (v < 0.5) return lo > 0 ? ['none', 'Not trained'] : ['none', 'Optional'];
+    if (v < lo) return ['low', 'Needs more'];
+    if (v > hi * 1.25) return ['high', 'A lot'];
+    return ['ok', 'On target'];
+  }
+  const r1 = (x) => (Math.round(x * 2) / 2).toString().replace('.5', '½').replace(/^0½/, '½');
+
+  // ---------- body drawing (left half; the right half is mirrored) ----------
+  const SIL = 'M100 48 L92 48 Q91 60 84 65 Q62 68 52 74 Q42 80 42 98 Q40 120 42 150 Q35 172 35 200 Q35 222 40 240 Q46 246 51 240 Q54 220 56 200 Q60 176 60 152 Q61 132 64 118 Q66 148 68 168 Q62 190 62 212 Q60 258 65 300 Q61 340 67 388 Q62 400 70 407 L88 407 Q91 398 88 388 Q93 342 92 306 Q98 262 98 222 L100 216 Z';
+  const FRONT = {
+    traps: 'M90 60 Q82 66 68 71 Q78 74 86 73 Q92 68 93 61 Z',
+    deltS: 'M62 70 Q49 72 45 86 Q43 98 47 108 Q51 94 56 84 Q59 76 64 72 Z',
+    deltF: 'M66 72 Q57 77 54 90 Q54 102 58 108 Q64 98 68 86 Q70 78 68 73 Z',
+    chestU: 'M70 77 Q84 72 98 75 L98 90 Q84 89 69 92 Q68 84 70 77 Z',
+    chestM: 'M69 93 Q84 90 98 91 L98 106 Q84 109 72 104 Q69 99 69 93 Z',
+    chestL: 'M72 105 Q84 110 98 107 L98 118 Q86 122 77 115 Z',
+    biceps: 'M51 110 Q47 122 48 136 Q50 147 56 149 Q61 138 60 122 Q58 111 51 110 Z',
+    brach: 'M46 116 Q42 130 45 147 L49 146 Q46 131 48 117 Z',
+    forearm: 'M44 156 Q36 172 38 198 Q40 212 44 218 L51 218 Q55 196 56 176 Q55 162 52 156 Z',
+    obliques: 'M74 120 Q70 148 74 176 Q80 184 85 188 L85 124 Q80 120 74 120 Z',
+    hipflex: 'M77 192 Q84 199 91 210 L85 212 Q78 203 75 195 Z',
+    quads: 'M66 214 Q62 242 66 272 Q70 296 79 304 Q89 300 93 280 Q96 250 93 224 Q83 212 66 214 Z',
+    adductors: 'M93 218 Q99 226 99 246 Q98 260 95 268 Q93 246 90 228 Z',
+    calves: 'M69 318 Q65 336 69 356 L74 356 Q72 336 74 320 Z M87 318 Q92 334 90 358 L85 360 Q84 338 82 322 Z'
+  };
+  const ABS = [[124, 136], [138, 150], [152, 164], [166, 186]].map(([a, b]) => `M87 ${a} L98 ${a} L98 ${b} L87 ${b} Q86 ${(a + b) / 2} 87 ${a} Z`).join(' ');
+  FRONT.abs = ABS;
+  const BACK = {
+    traps: 'M100 52 Q91 60 70 72 Q84 78 92 86 L100 92 Z',
+    deltS: FRONT.deltS,
+    deltR: 'M66 72 Q56 77 53 90 Q54 101 58 106 Q64 96 69 84 Q71 77 68 73 Z',
+    midback: 'M100 93 L92 87 Q84 92 78 101 Q85 116 100 128 Z',
+    lats: 'M74 104 Q69 122 71 142 Q75 160 86 172 Q91 158 94 138 Q87 122 79 106 Z',
+    lowback: 'M93 138 Q90 160 90 184 L100 190 L100 132 Z',
+    triceps: 'M45 108 Q41 124 43 142 Q47 152 55 150 Q59 132 59 116 Q55 106 45 108 Z',
+    forearm: FRONT.forearm,
+    gluteMed: 'M67 184 Q64 192 67 200 Q83 193 96 196 Q90 186 78 182 Z',
+    glutes: 'M67 201 Q63 216 69 230 Q84 240 100 233 L100 198 Q84 193 67 201 Z',
+    hams: 'M67 236 Q63 262 67 290 Q75 302 83 300 Q91 290 93 264 Q93 246 92 238 Q80 243 67 236 Z',
+    adductors: 'M94 238 Q99 250 98 272 Q95 262 92 250 Z',
+    calves: 'M68 312 Q62 332 68 352 Q76 362 82 352 Q90 334 88 314 Q78 307 68 312 Z'
+  };
+  function figure(paths, colOf, dx, label) {
+    const both = (d, attrs) => `<path d="${d}" ${attrs}/><path d="${d}" ${attrs} transform="translate(200,0) scale(-1,1)"/>`;
+    let s = `<g transform="translate(${dx},0)">
+      <ellipse cx="100" cy="27" rx="16" ry="20" class="hm-sil"/>${both(SIL, 'class="hm-sil"')}`;
+    for (const [m, d] of Object.entries(paths)) {
+      const c = colOf(m), on = st.sel === m;
+      s += `<g data-hm="${m}" class="hm-m ${on ? 'on' : ''}">${both(d, `fill="${c || 'var(--hm-base)'}"`)}</g>`;
+    }
+    return s + `<text x="100" y="424" text-anchor="middle" class="hm-lbl">${label}</text></g>`;
+  }
+  function bodySvg(colOf) {
+    return `<svg viewBox="0 0 420 432" class="hm-svg" role="img" aria-label="Muscle heat map, front and back">
+      ${figure(FRONT, colOf, 0, 'FRONT')}${figure(BACK, colOf, 220, 'BACK')}</svg>`;
+  }
+
+  // ---------- page ----------
+  function render() {
+    const A = L(), esc = A.esc, list = sessions();
+    if (!st.mode) st.mode = list.length ? 'sets' : 'plan';
+    const name = (m) => Muscles.name(m);
+    let val, colOf, legend, sub, totalSets = 0;
+    const last = lastTrained(list);
+    if (st.mode === 'sets') {
+      val = setsPerWeek(list, st.per);
+      { const days = PER[st.per][0], from = keyOf(addDays(1 - days)); totalSets = list.filter((x) => x.d >= from).reduce((a, x) => a + x.n, 0) / (days / 7); }
+      colOf = (m) => heatCol(val[m], m);
+      sub = `Sets per week · ${PER[st.per][2]}`;
+      legend = `<span><i style="background:var(--hm-base)"></i>None</span>${['Light', '', 'Moderate', '', 'Heavy'].map((l, i) => `<span><i style="background:${HEAT[i]}"></i>${l}</span>`).join('')}`;
+    } else if (st.mode === 'rec') {
+      val = Object.fromEntries(ALL.map((m) => [m, last[m] ? dayDiff(last[m]) : null]));
+      colOf = (m) => { const r = recOf(val[m]); return r && r[1]; };
+      sub = 'Days since each muscle was last worked';
+      legend = `<span><i style="background:var(--hm-base)"></i>Never</span>${REC.map((r) => `<span><i style="background:${r[1]}"></i>${r[2].split(':')[0]}</span>`).join('')}`;
+    } else {
+      const p = planned(); val = p.v; totalSets = p.total;
+      colOf = (m) => heatCol(val[m], m);
+      sub = `Sets your schedule gives each muscle in the next 7 days`;
+      legend = `<span><i style="background:var(--hm-base)"></i>None</span>${['Light', '', 'Moderate', '', 'Heavy'].map((l, i) => `<span><i style="background:${HEAT[i]}"></i>${l}</span>`).join('')}`;
+    }
+    const seg = (act, cur, opts) => `<div class="seg hm-seg">${opts.map(([v, l]) => `<button class="${cur === v ? 'on' : ''}" data-act="${act}" data-v="${v}">${l}</button>`).join('')}</div>`;
+
+    // summary
+    let summary = '';
+    if (st.mode !== 'rec') {
+      const stx = ALL.filter((m) => TGT[m][0] > 0).map((m) => status(val[m], m)[0]);
+      const ok = stx.filter((x) => x === 'ok' || x === 'high').length, low = stx.length - ok;
+      summary = `<div class="hm-stats">
+        <div><b>${ok}</b><span>of ${stx.length} on target</span></div>
+        <div><b>${low}</b><span>need more</span></div>
+        <div><b>${Math.round(totalSets)}</b><span>sets ${st.mode === 'plan' ? 'planned' : 'a week'}</span></div></div>`;
+    } else {
+      const c = { r: 0, g: 0, d: 0 };
+      ALL.forEach((m) => { const d = val[m]; if (d == null || d > 6) c.d++; else if (d <= 2) c.r++; else c.g++; });
+      summary = `<div class="hm-stats"><div><b>${c.r}</b><span>recovering</span></div><div><b>${c.g}</b><span>ready</span></div><div><b>${c.d}</b><span>due or never</span></div></div>`;
+    }
+
+    return `
+      <div class="top"><div><div class="sub">Muscle heat map</div><h1>Body</h1></div></div>
+      ${seg('hm-mode', st.mode, [['sets', '🔥 Worked'], ['rec', '🔋 Recovery'], ['plan', '📅 Plan']])}
+      <div class="card hm-card">
+        ${st.mode === 'sets' ? `<div class="chips hm-per">${Object.entries(PER).map(([k, p]) => `<button class="chip ${st.per === k ? 'on' : ''}" data-act="hm-per" data-v="${k}">${p[1]}</button>`).join('')}</div>` : ''}
+        <div class="muted small hm-sub">${sub}</div>
+        ${bodySvg(colOf)}
+        <div class="hm-legend">${legend}</div>
+        <div class="muted tiny" style="text-align:center;margin-top:4px">Tap a muscle for details</div>
+      </div>
+      ${st.sel ? detail(st.sel, val, last, list) : ''}
+      ${summary}
+      ${st.mode !== 'rec' ? balance(val) : ''}
+      <div class="h2">All muscles</div>
+      ${GROUPS.map(([g, ms]) => `<div class="card hm-group"><div class="hm-gh">${g}</div>${ms.map((m) => row(m, val, last)).join('')}</div>`).join('')}
+      <details class="card fold"><summary>📘 How to read this</summary>
+        <div class="muted small" style="line-height:1.55;margin-top:8px">
+          <p><b>Worked</b> counts your logged sets. A set counts fully for the main muscles of the exercise and half for the helpers. Most people grow well on about <b>10–20 sets a week</b> for each big muscle group, spread over 2 or more days.</p>
+          <p><b>Recovery</b> shows when each muscle was last worked. Red muscles had a hard day in the last 1–2 days; let them rest or go light. Blue ones haven't been hit in over a week.</p>
+          <p><b>Plan</b> shows what your weekly schedule will give each muscle, so you can fix gaps before you train. Tap a muscle, then <b>Build a workout</b> to fill one.</p>
+          <p>Only sets you tick are counted. Muscle regions follow the 3D demos.</p>
+        </div></details>`;
+
+    function row(m, v, lt) {
+      const c = colOf(m);
+      let right;
+      if (st.mode === 'rec') {
+        const d = v[m], r = recOf(d);
+        right = d == null ? '<span class="muted small">never</span>' : `<span class="hm-pill" style="--c:${r[1]}">${d === 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days`}</span>`;
+      } else {
+        let [k, l] = status(v[m], m); const [lo, hi] = TGT[m];
+        if (st.mode === 'plan' && l === 'Not trained') l = 'Not planned';
+        const w = Math.min(100, (v[m] / (hi * 1.25)) * 100);
+        right = `<div class="hm-bar"><i style="width:${w}%;background:${c || 'transparent'}"></i><u style="left:${lo / (hi * 1.25) * 100}%;width:${(hi - lo) / (hi * 1.25) * 100}%"></u></div>
+          <span class="hm-n">${r1(v[m])}</span><span class="hm-st ${k}">${l}</span>`;
+      }
+      return `<button class="hm-row ${st.sel === m ? 'on' : ''}" data-hm="${m}"><span class="hm-dot" style="background:${c || 'var(--hm-base)'}"></span><span class="hm-name">${esc(name(m))}</span>${right}</button>`;
+    }
+  }
+
+  function balance(v) {
+    const sum = (ms) => ms.reduce((a, m) => a + v[m], 0);
+    const pairs = [
+      ['Push', 'Pull', sum(['chestU', 'chestM', 'chestL', 'deltF', 'triceps']), sum(['lats', 'midback', 'deltR', 'biceps', 'brach']), 'Pull at least as much as you push: it keeps shoulders healthy and posture upright.'],
+      ['Upper', 'Lower', sum(['chestU', 'chestM', 'chestL', 'deltF', 'deltS', 'deltR', 'traps', 'midback', 'lats', 'biceps', 'brach', 'triceps', 'forearm']), sum(['glutes', 'gluteMed', 'quads', 'hams', 'adductors', 'calves']), 'Legs are half your muscle. Skip them and the rest grows slower.'],
+      ['Front', 'Back', sum(['chestU', 'chestM', 'chestL', 'deltF', 'abs', 'quads', 'biceps']), sum(['lats', 'midback', 'traps', 'lowback', 'deltR', 'glutes', 'hams', 'triceps']), 'The back of the body (glutes, hamstrings, upper back) protects your knees, hips and posture.']
+    ];
+    const rows = pairs.map(([a, b, x, y, tip]) => {
+      const t = x + y, pa = t ? Math.round((x / t) * 100) : 50, off = t > 4 && (pa > 60 || pa < 40);
+      const lowSide = pa > 50 ? b : a;
+      return `<div class="hm-bal"><div class="row" style="justify-content:space-between"><span class="small bold">${a} <span class="muted">${Math.round(x)}</span></span><span class="small bold"><span class="muted">${Math.round(y)}</span> ${b}</span></div>
+        <div class="hm-split"><i style="width:${pa}%"></i></div>
+        ${off ? `<div class="tiny hm-warn">⚠️ Light on <b>${lowSide.toLowerCase()}</b>. ${tip}</div>` : ''}</div>`;
+    }).join('');
+    return `<div class="h2">Balance</div><div class="card">${rows}</div>`;
+  }
+
+  function detail(m, val, last, list) {
+    const A = L(), esc = A.esc, nm = Muscles.name(m), [lo, hi] = TGT[m];
+    // 8 weekly bars
+    const weeks = [];
+    for (let i = 7; i >= 0; i--) {
+      const v = volume(list, keyOf(addDays(-7 * i - 6)), keyOf(addDays(-7 * i)));
+      weeks.push(v[m]);
+    }
+    const mx = Math.max(hi * 1.1, ...weeks, 1);
+    const bars = `<svg viewBox="0 0 160 52" class="hm-weeks">
+      <rect x="0" y="${48 - (hi / mx) * 44}" width="160" height="${((hi - lo) / mx) * 44}" class="hm-band"/>
+      ${weeks.map((w, i) => `<rect x="${i * 20 + 3}" y="${48 - (w / mx) * 44}" width="14" height="${Math.max(0.5, (w / mx) * 44)}" rx="2" fill="${heatCol(w, m) || 'var(--hm-base)'}"/>`).join('')}
+      <line x1="0" x2="160" y1="48.5" y2="48.5" class="hm-axis"/></svg>`;
+    // your exercises for it (last 12 weeks)
+    const from = keyOf(addDays(-83)), by = {};
+    list.forEach((s) => { if (s.d < from) return; const w = s.mus.p.includes(m) ? 1 : s.mus.s.includes(m) ? 0.5 : 0; if (w) by[s.name] = (by[s.name] || 0) + s.n * w; });
+    const mine = Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 4);
+    const minNames = new Set(mine.map((x) => x[0].toLowerCase()));
+    const ideas = (window.ExLib ? ExLib.list : []).filter((x) => Muscles.of(x.name, x.anim).p[0] === m && !minNames.has(x.name.toLowerCase())).slice(0, 5);
+    const d = last[m] ? dayDiff(last[m]) : null, rec = recOf(d);
+    const v = st.mode === 'rec' ? null : val[m], [sk, sl] = v == null ? ['', ''] : status(v, m);
+    return `<div class="card hm-detail">
+      <div class="row" style="justify-content:space-between;align-items:flex-start">
+        <div><div class="bold" style="font-size:18px">${esc(nm)}</div>
+          <div class="muted small">${GROUPS.find((g) => g[1].includes(m))[0]} · aim for ${lo}–${hi} sets a week</div></div>
+        <button class="mini-x" data-act="hm-close" aria-label="Close">✕</button></div>
+      <div class="hm-dstats">
+        ${v != null ? `<div><b>${r1(v)}</b><span>${st.mode === 'plan' ? 'planned / wk' : 'sets / wk'}</span></div><div><b class="hm-st ${sk}">${sl}</b><span>status</span></div>` : ''}
+        <div><b ${rec ? `style="color:${rec[1]}"` : ''}>${d == null ? '—' : d === 0 ? 'Today' : d === 1 ? '1 day' : `${d} days`}</b><span>${d == null ? 'never trained' : rec[2]}</span></div>
+      </div>
+      <div class="muted tiny" style="margin:10px 0 2px">Last 8 weeks (band = target)</div>${bars}
+      ${mine.length ? `<div class="muted tiny" style="margin-top:10px">YOUR EXERCISES FOR IT</div><div class="hm-ex">${mine.map(([n, s]) => `<span>${esc(n)} <b>${r1(s)}</b></span>`).join('')}</div>` : ''}
+      ${ideas.length ? `<div class="muted tiny" style="margin-top:10px">${mine.length ? 'MORE IDEAS' : 'EXERCISES THAT TRAIN IT'}</div><div class="hm-ex">${ideas.map((x) => `<span>${esc(x.name)}</span>`).join('')}</div>` : ''}
+      <button class="btn primary block" data-act="hm-build" data-v="${PART[m]}" style="margin-top:12px">✨ Build a ${PART[m].toLowerCase()} workout</button>
+    </div>`;
+  }
+
+  function rerender() {
+    const y = window.scrollY; L().render(); window.scrollTo(0, y);
+  }
+  document.addEventListener('click', (ev) => {
+    const A = L(); if (!A || A.ui.tab !== 'body') return;
+    const m = ev.target.closest('[data-hm]');
+    if (m) { st.sel = st.sel === m.dataset.hm ? null : m.dataset.hm; rerender(); if (st.sel && m.closest('.hm-row')) { const d = $('.hm-detail'); if (d) d.scrollIntoView({ behavior: 'smooth', block: 'center' }); } return; }
+    const t = ev.target.closest('[data-act^="hm-"]'); if (!t) return;
+    const act = t.dataset.act;
+    if (act === 'hm-mode') { st.mode = t.dataset.v; rerender(); }
+    else if (act === 'hm-per') { st.per = t.dataset.v; rerender(); }
+    else if (act === 'hm-close') { st.sel = null; rerender(); }
+    else if (act === 'hm-build') {
+      if (window.Creator) { Creator._st.parts = [t.dataset.v]; Creator._st.list = null; }
+      A.setTab('create');
+    }
+  });
+
+  window.Heat = { render, _st: st, _sessions: sessions, _planned: planned, TGT };
+})();
