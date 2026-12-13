@@ -234,19 +234,52 @@
     if (!id) return { rest: true, done: true, frac: 1 };
     pun = isPun(k, pun);
     const w = S.workouts[id], d = S.days[k];
-    const total = w.exercises.length || 1;
+    const list = dayExercises(k, w, d);
+    const total = list.length || 1;
     let n = 0;
-    if (d) for (const e of w.exercises) {
+    if (d) for (const e of list) {
       if (!exDone(d, e)) continue;
-      if (pun && d.log[e.id].sets.filter((x) => x.done).length < punSets(e)) continue;
+      if (pun && e.sets && d.log[e.id].sets.filter((x) => x.done).length < punSets(e)) continue;
       n++;
     }
-    const finished = n === total && w.exercises.length > 0;
+    const finished = n === total && list.length > 0;
     const photo = !!(d && d.proof.gym) || !S.settings.requireProof;
     const need = warmNeeded(k), warm = !need || isWarm(d), str = !need || !!(d && d.stretch);
     const done = finished && photo && warm && str;
     const frac = done ? 1 : (need ? (warm ? 0.1 : 0) + 0.6 * n / total + (str ? 0.1 : 0) : 0.8 * n / total) + (photo ? 0.15 : 0);
     return { rest: false, id, n, total, finished, photo, done, pun, need, warm, str, frac: Math.min(frac, done ? 1 : 0.99) };
+  }
+  // The exercises a day is judged on. Today (until the workout is finished) follows the plan as it is now.
+  // A past or finished day is frozen to the exercises it had, so adding or deleting an exercise in Plan
+  // later never changes whether an old workout was complete.
+  function dayExercises(k, w, d) {
+    if (!d || !d.log) return w.exercises;
+    if (k >= todayKey() && !d.liftEnd) return w.exercises;
+    let ids = d.exIds && d.exIds.length && d.exWo === w.id ? d.exIds : null;
+    if (!ids) { // older days: the log entries made when the workout was opened that day
+      const own = new Set(w.exercises.map((e) => e.id)), other = new Set();
+      for (const id2 in S.workouts) if (id2 !== w.id) for (const e of S.workouts[id2].exercises) other.add(e.id);
+      ids = Object.keys(d.log).filter((x) => own.has(x) || !other.has(x));
+      if (!ids.length) return w.exercises;
+    }
+    const byId = {};
+    for (const e of w.exercises) byId[e.id] = e;
+    return ids.map((x) => byId[x] || { id: x, name: (d.log[x] || {}).n || '' });
+  }
+  // One-time: freeze every past day's exercise list as it counts now (never taking away credit already given)
+  function freezeOld() {
+    const today = todayKey(); let n = 0;
+    for (const k in S.days) {
+      const d = S.days[k];
+      if (k >= today || !d.log || !Object.keys(d.log).length || (d.exIds && d.exWo)) continue;
+      const id = plannedWo(k), w = id && S.workouts[id];
+      if (!w) continue;
+      const ok = (list) => list.length > 0 && list.every((e) => exDone(d, e));
+      const frozen = dayExercises(k, w, Object.assign({}, d, { exIds: null }));
+      const pick = !ok(frozen) && ok(w.exercises) ? w.exercises : frozen;
+      d.exIds = pick.map((e) => e.id); d.exWo = w.id; n++;
+    }
+    if (n) save();
   }
   function exDone(d, e) {
     const l = d.log[e.id];
@@ -263,22 +296,28 @@
     t.needPhoto = S.settings.requireProof && S.settings.cardioProof && k >= (S.settings.cardioProofFrom || '');
     t.photo = !t.needPhoto || !!(d && d.proof && d.proof.cardio);
     t.done = t.met && t.photo;
+    // a planned rest day is rest from everything: cardio isn't needed (a punishment day still needs it)
+    t.rest = !t.done && !pun && !plannedWo(k);
+    if (t.rest) t.done = true;
     const f = pun ? Math.min(1, (Math.min(1, t.cal / S.settings.cardioCal) + Math.min(1, t.min / pm)) / 2) : Math.min(1, t.cal / S.settings.cardioCal);
-    t.frac = !t.needPhoto ? f : t.done ? 1 : Math.min(0.99, f * 0.85 + (t.photo ? 0.15 : 0));
+    t.frac = t.rest ? 1 : !t.needPhoto ? f : t.done ? 1 : Math.min(0.99, f * 0.85 + (t.photo ? 0.15 : 0));
     return t;
   }
-  function proteinProgress(k) {
+  function proteinProgress(k, pun) {
+    pun = isPun(k, pun);
     const d = S.days[k];
     const g = Math.max(1, S.settings.proteinGlasses);
     const n = d ? d.protein || 0 : 0;
     const photo = !!(d && d.proof.protein) || !S.settings.requireProof;
-    const done = n >= g && photo;
-    return { n, g, photo, done, frac: done ? 1 : Math.min(n / g, 1) * 0.6 + (photo ? 0.4 : 0) * (n >= g ? 1 : 0.5) };
+    const met = n >= g && photo;
+    const rest = !met && !pun && !plannedWo(k); // rest day: protein isn't needed either
+    const done = met || rest;
+    return { n, g, photo, done, rest, frac: done ? 1 : Math.min(n / g, 1) * 0.6 + (photo ? 0.4 : 0) * (n >= g ? 1 : 0.5) };
   }
   function dayStatus(k, pun) {
     pun = isPun(k, pun);
-    const l = liftProgress(k, pun), c = cardioTotals(k, pun), p = proteinProgress(k);
-    return { l, c, p, full: l.done && c.done && p.done, count: (l.done && !l.rest ? 1 : 0) + (c.done ? 1 : 0) + (p.done ? 1 : 0) };
+    const l = liftProgress(k, pun), c = cardioTotals(k, pun), p = proteinProgress(k, pun);
+    return { l, c, p, full: l.done && c.done && p.done, rested: !!(l.rest && c.rest && p.rest), count: (l.done && !l.rest ? 1 : 0) + (c.done && !c.rest ? 1 : 0) + (p.done && !p.rest ? 1 : 0) };
   }
 
   // ---------- streaks (with weekly rest-day allowance) ----------
@@ -344,8 +383,8 @@
   const STREAK_FNS = {
     perfect: (k) => dayStatus(k, false).full ? 'done' : 'miss',
     lift: (k) => { const l = liftProgress(k, false); return l.rest ? 'skip' : l.done ? 'done' : 'miss'; },
-    cardio: (k) => cardioTotals(k, false).done ? 'done' : 'miss',
-    protein: (k) => proteinProgress(k).done ? 'done' : 'miss'
+    cardio: (k) => { const c = cardioTotals(k, false); return c.rest ? 'skip' : c.done ? 'done' : 'miss'; },
+    protein: (k) => { const p = proteinProgress(k, false); return p.rest ? 'skip' : p.done ? 'done' : 'miss'; }
   };
   let streakCache = null;
   function allStreaks() {
@@ -366,8 +405,8 @@
     for (const k in S.days) {
       const s = dayStatus(k), d = S.days[k];
       if (s.l.done && !s.l.rest) { t.workouts++; t.xp += 60; }
-      if (s.c.done) t.xp += 30;
-      if (s.p.done) t.xp += 20;
+      if (s.c.done && !s.c.rest) t.xp += 30;
+      if (s.p.done && !s.p.rest) t.xp += 20;
       if (s.full) { t.perfect++; t.xp += 40; }
       t.cal += s.c.cal; t.min += s.c.min; t.glasses += d.protein || 0;
       t.prs += Object.keys(d.prs || {}).length;
@@ -651,7 +690,7 @@
         .map((c) => `<i style="${c ? 'background:' + c : ''}"></i>`).join('');
       week += `<button class="d ${dk === todayKey() ? 'today' : ''} ${dk === k ? 'sel' : ''} ${s2.full ? 'full' : ''}" data-act="pick-date" data-k="${dk}" ${future ? 'disabled style="opacity:.45"' : ''}>
         <div class="n">${'MTWTFSS'[i]}</div>
-        <div class="w" style="color:${wo ? S.workouts[wo].color : 'var(--muted)'}">${pi ? '⚔️' : s2.full ? '🔥' : excSet.has(dk) ? '🧾' : punSet.has(dk) ? '🩹' : freezeSet.has(dk) ? '🧊' : bankSet.has(dk) ? '🛡️' : graceSet.has(dk) ? '💤' : wo ? esc(wo) : '–'}</div>
+        <div class="w" style="color:${wo ? S.workouts[wo].color : 'var(--muted)'}">${pi ? '⚔️' : s2.rested ? '😴' : s2.full ? '🔥' : excSet.has(dk) ? '🧾' : punSet.has(dk) ? '🩹' : freezeSet.has(dk) ? '🧊' : bankSet.has(dk) ? '🛡️' : graceSet.has(dk) ? '💤' : wo ? esc(wo) : '–'}</div>
         <div class="dots">${dots}</div></button>`;
     }
 
@@ -661,7 +700,7 @@
     if (l.rest) {
       liftCard = `<div class="card"><div class="task-head">
         <div class="task-icon" style="background:#2a2a3a">😴</div>
-        <div class="grow"><div class="task-title">Rest day</div><div class="muted small">No lifting planned. Cardio and protein still count.</div></div>
+        <div class="grow"><div class="task-title">Rest day</div><div class="muted small">Full rest: no lifting, cardio or protein needed. Anything you log is a bonus.</div></div>
         <div class="check on">${CHECK_SVG}</div></div>
         ${woChips(k)}</div>`;
     } else {
@@ -691,7 +730,7 @@
       <div class="task-head">
         <div class="task-icon" style="background:#ff6b3d33">🏃</div>
         <div class="grow"><div class="task-title">Cardio</div>
-          <div class="muted small">${Math.round(c.cal)} / ${S.settings.cardioCal} kcal · ${c.pun ? `<b style="color:var(--danger)">${Math.round(c.min)} / ${S.settings.punishCardioMin} min ⚔️</b>` : `${Math.round(c.min)} / ${S.settings.cardioMin} min`}${c.needPhoto ? ' · ' + (c.photo ? '📸 photo added' : '📸 photo needed') : ''}</div></div>
+          <div class="muted small">${c.rest ? '😴 Rest day · optional · ' : ''}${Math.round(c.cal)} / ${S.settings.cardioCal} kcal · ${c.pun ? `<b style="color:var(--danger)">${Math.round(c.min)} / ${S.settings.punishCardioMin} min ⚔️</b>` : `${Math.round(c.min)} / ${S.settings.cardioMin} min`}${c.needPhoto ? ' · ' + (c.photo ? '📸 photo added' : '📸 photo needed') : ''}</div></div>
         <div class="check ${c.done ? 'on' : ''}">${CHECK_SVG}</div>
       </div>
       <div class="bar"><i style="width:${c.frac * 100}%;background:var(--cardio)"></i></div>
@@ -723,7 +762,7 @@
       <div class="task-head">
         <div class="task-icon" style="background:#39d98a33">🥤</div>
         <div class="grow"><div class="task-title">Protein shake</div>
-          <div class="muted small">${p.n} / ${p.g} glass${p.g > 1 ? 'es' : ''}${S.settings.requireProof ? ' · ' + (p.photo ? '📸 photo added' : '📸 photo needed') : ''}</div></div>
+          <div class="muted small">${p.rest ? '😴 Rest day · optional · ' : ''}${p.n} / ${p.g} glass${p.g > 1 ? 'es' : ''}${S.settings.requireProof ? ' · ' + (p.photo ? '📸 photo added' : '📸 photo needed') : ''}</div></div>
         <div class="check ${p.done ? 'on' : ''}">${CHECK_SVG}</div>
       </div>
       <div class="glass-wrap">
@@ -740,7 +779,7 @@
     </div>`;
 
     const rings = `<div class="rings"><svg viewBox="0 0 132 132">${ring(58, l.frac, '#4f8cff', 12)}${ring(43, c.frac, '#ff6b3d', 12)}${ring(28, p.frac, '#39d98a', 12)}</svg>
-      <div class="center">${st.full ? '🔥' : ''}</div></div>`;
+      <div class="center">${st.rested ? '😴' : st.full ? '🔥' : ''}</div></div>`;
 
     return `
       <div class="top">
@@ -753,7 +792,7 @@
           <div><i style="background:var(--lift)"></i>Lifting${l.done ? '<span class="ok">✓</span>' : ''}</div>
           <div><i style="background:var(--cardio)"></i>Cardio${c.done ? '<span class="ok">✓</span>' : ''}</div>
           <div><i style="background:var(--protein)"></i>Protein${p.done ? '<span class="ok">✓</span>' : ''}</div>
-          ${st.full ? '<div class="day-done-banner">🔥 Day complete</div>' : `<div class="muted small" style="margin-top:8px">${3 - [l.done, c.done, p.done].filter(Boolean).length} left to close the day</div>`}
+          ${st.rested ? '<div class="day-done-banner">😴 Rest day: all three rest</div>' : st.full ? '<div class="day-done-banner">🔥 Day complete</div>' : `<div class="muted small" style="margin-top:8px">${3 - [l.done, c.done, p.done].filter(Boolean).length} left to close the day</div>`}
         </div>
       </div>
       <div class="h2"><span>This week</span>${isToday ? '' : '<button class="btn sm" data-act="pick-date" data-k="' + todayKey() + '">Back to today</button>'}</div>
@@ -859,6 +898,9 @@
     if (!id) return;
     const w = S.workouts[id], d = day(k, true);
     const pun = !!punishInfo(k);
+    // remember which exercises this day is judged on (before new log rows are added below)
+    if (k >= todayKey() && !d.liftEnd) { d.exIds = w.exercises.map((e) => e.id); d.exWo = w.id; }
+    else if (!d.exIds || d.exWo !== w.id) { d.exIds = dayExercises(k, w, d).map((e) => e.id); d.exWo = w.id; }
     // prepare session log from the plan
     w.exercises.forEach((e) => {
       if (d.log[e.id]) {
@@ -1335,7 +1377,7 @@
       ui.open = next ? next.id : null;
       if (liftProgress(k).finished) {
         const before = snapshot();
-        d.liftEnd = Date.now();
+        d.liftEnd = Date.now(); d.exIds = w.exercises.map((x) => x.id); d.exWo = w.id;
         save(); stopTimer();
         renderSheet();
         const next = () => {
@@ -2981,7 +3023,7 @@ Judge only what is visible; never invent details. In "reason", speak to the user
     if (!x || !confirm('Go back to this snapshot? Anything logged after it will be replaced.')) return;
     const key = S.settings.aiKey;
     S = JSON.parse(x.data); S.settings = Object.assign({}, S.settings, { aiKey: key });
-    save(); S = load(); applyTheme(); applyBody(); closeModal(); render();
+    save(); S = load(); freezeOld(); applyTheme(); applyBody(); closeModal(); render();
     toast('🕘', 'Snapshot restored');
   }
   // the backup file is built ahead of time, so the reminder needs only one tap to open the share sheet
@@ -3050,7 +3092,7 @@ Judge only what is visible; never invent details. In "reason", speak to the user
         const blob = await (await fetch(data.photos[k])).blob();
         await Photos.put(k, blob);
       }
-      S = load();
+      S = load(); freezeOld();
       toast('✅', 'Backup restored'); render();
     } catch (e) { toast('⛔', 'That file is not a LiftStreak backup'); }
   }
@@ -3469,6 +3511,7 @@ Judge only what is visible; never invent details. In "reason", speak to the user
   }
   applyTheme();
   applyBody();
+  freezeOld();
   snapshotDaily();
   render();
   // mark badges already earned (e.g. after an import) without a flood of toasts
