@@ -403,8 +403,11 @@
     if (!st.mode) st.mode = lifts.length ? 'sets' : 'plan';
     const withC = st.mode !== 'plan' && st.cardioIn !== false;
     const list = withC ? lifts.concat(cardioSessions()) : lifts;
-    const modes = [['sets', '🔥 Worked'], ['rec', '🔋 Rest'], ['plan', '📅 Plan'], ['cardio', '❤️ Cardio']];
-    const segHtml = (cur) => `<div class="seg hm-seg">${modes.map(([v, l]) => `<button class="${cur === v ? 'on' : ''}" data-act="hm-mode" data-v="${v}">${l}</button>`).join('')}</div>`;
+    const modes = [['sets', '🔥', 'Worked'], ['rec', '🔋', 'Rest'], ['plan', '📅', 'Plan'], ['cardio', '❤️', 'Cardio'], ['prog', '📈', 'Progress']];
+    const segHtml = (cur) => `<div class="seg hm-seg">${modes.map(([v, i, l]) => `<button class="${cur === v ? 'on' : ''}" data-act="hm-mode" data-v="${v}"><i>${i}</i>${l}</button>`).join('')}</div>`;
+    if (st.mode === 'prog' && window.Lifts) return `<div class="top"><div><div class="sub">Strength over time</div><h1>Body</h1></div>
+        <button class="btn sm" data-act="report-pdf">📄 PDF</button></div>
+      ${segHtml('prog')}${Lifts.html()}`;
     if (st.mode === 'cardio') return `<div class="top"><div><div class="sub">Muscle heat map</div><h1>Body</h1></div></div>
       ${lifts.length ? goalCard() : ''}${segHtml('cardio')}${cardioHtml()}`;
     const name = (m) => Muscles.name(m);
@@ -563,5 +566,6 @@
     }
   });
 
-  window.Heat = { render, _st: st, _sessions: sessions, _planned: planned, TGT, weekGoal, fullWeeks, dayMapSvg, bodySvg, HEAT };
+  window.Heat = { render, _st: st, _sessions: sessions, _planned: planned, TGT, weekGoal, fullWeeks, dayMapSvg, bodySvg, HEAT,
+    _exInfo: exInfo, volume, heatCol, status, GROUPS, WGOAL, groupSets, ALL, cardioList, pts, C_GOAL };
 })();

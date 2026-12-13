@@ -1079,8 +1079,9 @@
     let chart;
     if (h.length < 2) chart = `<div class="muted small" style="padding:14px 4px;text-align:center">One more session and your chart appears.</div>`;
     else {
-      const vs = h.map(val), lo = Math.min(...vs), hi = Math.max(...vs), pad = (hi - lo) * 0.15 || hi * 0.1 || 1;
-      const y0 = Math.max(0, lo - pad), y1 = hi + pad;
+      const vs = h.map(val), lo = Math.min(...vs), hi = Math.max(...vs), mid = (lo + hi) / 2;
+      const half = Math.max((hi - lo) * 0.575, hi * 0.06, 0.5); // a floor so a tiny change doesn't fill the chart
+      const y0 = Math.max(0, mid - half), y1 = mid + half;
       const X = (i) => px + ((W - 2 * px) * i) / (h.length - 1), Y = (v) => H - py - ((H - 2 * py) * (v - y0)) / (y1 - y0);
       const pts = h.map((x, i) => ({ x: X(i), y: Y(val(x)), pr: x.pr }));
       const line = pts.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
@@ -2585,6 +2586,8 @@ Judge only what is visible; never invent details. In "reason", speak to the user
         <button class="btn sm primary" data-act="shop">🛍️ Shop</button></div>`; })()}
       ${(() => { const r = monthStats(ymOf(todayKey())); return `<div class="card row tap rep-row" data-act="report" style="--gc:${r.gcol}"><div class="rep-g-sm">${r.any ? r.grade : '–'}</div>
         <div class="grow"><div class="bold">📅 Monthly report card</div><div class="muted small">${MONTH_FULL[now0().getMonth()]} so far: ${r.perfect} perfect days · ${r.workouts} workouts · ${r.prs.length} PRs</div></div><span class="muted" style="font-size:22px">›</span></div>`; })()}
+      <div class="card row tap" data-act="report-pdf"><div class="rep-g-sm" style="--gc:#4f8cff;font-size:20px">📄</div>
+        <div class="grow"><div class="bold">Progress report (PDF)</div><div class="muted small">Everything in one file to send to your partner or coach</div></div><span class="muted" style="font-size:22px">›</span></div>
       ${rewardsSection(bs)}
       <div class="streak-grid" style="margin-top:12px">
         <div class="streak main ${tr.i ? 'tiered' : ''}" style="--tc:${tr.col}"><div class="lbl">${flame(s.perfect.cur)} Perfect-day streak</div>
@@ -3085,6 +3088,9 @@ Judge only what is visible; never invent details. In "reason", speak to the user
       <span class="muted">Data saved in the home-screen app is separate from Safari, so start logging from the app icon.</span></div>` : `<div class="h2">Add to home screen</div>
       <div class="card small" style="line-height:1.6">1. Open this page in <b>Chrome</b><br>2. Tap the <b>⋮</b> menu (top right)<br>3. Tap <b>Add to Home screen</b> or <b>Install app</b> → <b>Install</b><br>
       <span class="muted">Then open LiftStreak from its icon.</span></div>`}
+      <div class="h2">Share my progress</div>
+      <div class="card row tap" data-act="report-pdf"><div style="font-size:28px">📄</div>
+        <div class="grow"><div class="bold">Progress report (PDF)</div><div class="muted small">Streaks, strength charts, muscles, cardio, heart rate and a day-by-day log, ready to send</div></div><span class="muted" style="font-size:22px">›</span></div>
       <div class="h2">Backup</div>
       <div class="card">
         <div class="muted small" style="margin-bottom:10px">Your data lives only on this phone. You'll get a reminder every 7 days to save a backup to ${CLOUD}.<br><b style="color:var(--text)">${backupAge()}</b></div>
@@ -3645,7 +3651,7 @@ Judge only what is visible; never invent details. In "reason", speak to the user
   }
   // what coach.js and creator.js use
   window.LSAPI = {
-    get S() { return S; }, get ver() { return ver; }, allStreaks, fitOn, removeProof, blobToB64, Photos, todayKey, dayStatus, fmtDist, celebrate, snapshot, kcalFor, cType, CARDIO_TYPES, num, setFeel, summaryModal, ui, save, day, plannedWo, exDone, afterSetChange, refreshEx, renderSheet, render, rerenderAll, setTab,
+    get S() { return S; }, get ver() { return ver; }, allStreaks, progressHtml, allPRs, firstKey, excusedSet, dateOf, MONTHS, MONTH_FULL, cardioTotals, proteinProgress, isMi: () => isMi(), fitOn, removeProof, blobToB64, Photos, todayKey, dayStatus, fmtDist, celebrate, snapshot, kcalFor, cType, CARDIO_TYPES, num, setFeel, summaryModal, ui, save, day, plannedWo, exDone, afterSetChange, refreshEx, renderSheet, render, rerenderAll, setTab,
     showModal, closeModal, toast, beep, say, keepAwake, esc, uid, exKey, mountAnims, openRoutine, warmNeeded, isWarm, cardioWarm,
     liftProgress, animFor, tempoObj, TEMPOS, stopTimer, addWorkout, chooseDayModal, tplCards, renderTplRes, tplById, tplExercises, COLORS, DAYS, CHECK_SVG,
     unlockAudio() { unlockSpeech(); try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); } catch (e) {} },
