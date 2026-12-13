@@ -32,7 +32,7 @@
       v: 2,
       created: todayKey(),
       profile: { name: '' },
-      settings: { unit: 'kg', cardioCal: 200, cardioMin: 20, proteinGlasses: 1, restCompound: 90, restIsolation: 60, graceDays: 1, requireProof: true, punishCardioMin: 30, punishSetMult: 1.5, progressSessions: 2, bodyWeight: 0, cardioProof: true, cardioProofFrom: todayKey(), excuseMonth: 5, aiKey: '', warmup: true, warmFrom: todayKey() },
+      settings: { unit: 'kg', cardioCal: 200, cardioMin: 20, proteinGlasses: 1, restCompound: 90, restIsolation: 60, graceDays: 1, requireProof: true, punishCardioMin: 30, punishSetMult: 1.5, progressSessions: 2, bodyWeight: 0, cardioProof: true, cardioProofFrom: todayKey(), excuseMonth: 5, aiKey: '', warmup: true, warmFrom: todayKey(), fitbit: true, fitbitFrom: todayKey() },
       workouts: {
         A: { id: 'A', name: 'Workout A', subtitle: 'Chest Emphasis', color: '#2f7cf6', exercises: [
           ex('Barbell Bench Press', 3, 8, 10, 'compound', 'bench'),
@@ -121,7 +121,7 @@
       });
     },
     put(k, blob) { delete this.urls[k]; return this.tx('readwrite', (s) => s.put(blob, k)); },
-    get(k) { return this.tx('readonly', (s) => s.get(k)); },
+    get(k) { return this.tx('readonly', (s) => s.get(k)).then((r) => (r instanceof Blob ? r : undefined)); },
     del(k) { if (this.urls[k]) URL.revokeObjectURL(this.urls[k]); delete this.urls[k]; return this.tx('readwrite', (s) => s.delete(k)); },
     keys() { return this.tx('readonly', (s) => s.getAllKeys()); },
     async url(k) {
@@ -285,6 +285,9 @@
     const l = d.log[e.id];
     return !!(l && l.sets.length && l.sets.every((s) => s.done));
   }
+  // Fitbit rules (from the day they were switched on): the cardio photo must be the Fitbit exercise
+  // summary, and a whole-day heart-rate screenshot closes the protein ring
+  const fitOn = (k) => S.settings.fitbit !== false && k >= (S.settings.fitbitFrom || '9999');
   function cardioTotals(k, pun) {
     pun = isPun(k, pun);
     const d = S.days[k];
@@ -293,7 +296,8 @@
     const pm = S.settings.punishCardioMin;
     t.met = t.cal >= S.settings.cardioCal && (!pun || t.min >= pm);
     // cardio photo counts only from the day the requirement was switched on, so older days keep their ticks
-    t.needPhoto = S.settings.requireProof && S.settings.cardioProof && k >= (S.settings.cardioProofFrom || '');
+    t.needPhoto = (S.settings.requireProof && S.settings.cardioProof && k >= (S.settings.cardioProofFrom || '')) || fitOn(k);
+    t.fitbit = fitOn(k);
     t.photo = !t.needPhoto || !!(d && d.proof && d.proof.cardio);
     t.done = t.met && t.photo;
     // a planned rest day is rest from everything: cardio isn't needed (a punishment day still needs it)
@@ -309,10 +313,12 @@
     const g = Math.max(1, S.settings.proteinGlasses);
     const n = d ? d.protein || 0 : 0;
     const photo = !!(d && d.proof.protein) || !S.settings.requireProof;
-    const met = n >= g && photo;
-    const rest = !met && !pun && !plannedWo(k); // rest day: protein isn't needed either
+    const hNeed = fitOn(k), heart = !hNeed || !!(d && d.proof && d.proof.heart);
+    const met = n >= g && photo && heart;
+    const rest = !met && !pun && !plannedWo(k); // rest day: protein (and the heart screenshot) isn't needed either
     const done = met || rest;
-    return { n, g, photo, done, rest, frac: done ? 1 : Math.min(n / g, 1) * 0.6 + (photo ? 0.4 : 0) * (n >= g ? 1 : 0.5) };
+    const f = Math.min(n / g, 1) * 0.6 + (photo ? 0.4 : 0) * (n >= g ? 1 : 0.5);
+    return { n, g, photo, hNeed, heart, done, rest, frac: done ? 1 : Math.min(0.99, hNeed ? f * 0.7 + (heart ? 0.3 : 0) : f) };
   }
   function dayStatus(k, pun) {
     pun = isPun(k, pun);
@@ -750,8 +756,8 @@
       <div class="cardio-list" style="margin-top:8px">${entries}</div>
       ${c.needPhoto ? `<div class="row" style="margin-top:10px;gap:10px;align-items:center">
         ${d.proof.cardio ? `<img data-photo="${k}:cardio" style="width:56px;height:56px;object-fit:cover;border-radius:12px;flex:none" alt="">` : ''}
-        <span class="muted tiny grow">${c.photo ? 'Cardio photo saved.' : 'Photo of the treadmill or machine screen, your watch summary, or you on your walk.'}</span>
-        <button class="btn sm ${c.photo ? '' : 'primary'}" data-act="proof" data-kind="cardio" style="flex:none">${c.photo ? '📸 View' : '📸 Add photo'}</button>
+        <span class="muted tiny grow">${c.fitbit ? (c.photo ? `Fitbit exercise summary saved.${d.cardioHR && d.cardioHR.avg ? ` ❤️ avg ${d.cardioHR.avg} · max ${d.cardioHR.max} bpm` : ''}` : 'Screenshot of your <b>Fitbit exercise summary</b> (Fitbit app → Exercise → today\'s workout). Other photos don\'t count.') : c.photo ? 'Cardio photo saved.' : 'Photo of the treadmill or machine screen, your watch summary, or you on your walk.'}</span>
+        <button class="btn sm ${c.photo ? '' : 'primary'}" data-act="proof" data-kind="cardio" style="flex:none">${c.photo ? '📸 View' : c.fitbit ? '⌚ Add summary' : '📸 Add photo'}</button>
       </div>` : ''}
     </div>`;
 
@@ -761,8 +767,8 @@
     const proteinCard = `<div class="card">
       <div class="task-head">
         <div class="task-icon" style="background:#39d98a33">🥤</div>
-        <div class="grow"><div class="task-title">Protein shake</div>
-          <div class="muted small">${p.rest ? '😴 Rest day · optional · ' : ''}${p.n} / ${p.g} glass${p.g > 1 ? 'es' : ''}${S.settings.requireProof ? ' · ' + (p.photo ? '📸 photo added' : '📸 photo needed') : ''}</div></div>
+        <div class="grow"><div class="task-title">${p.hNeed ? 'Protein + heart rate' : 'Protein shake'}</div>
+          <div class="muted small">${p.rest ? '😴 Rest day · optional · ' : ''}${p.n} / ${p.g} glass${p.g > 1 ? 'es' : ''}${S.settings.requireProof ? ' · ' + (p.photo ? '📸 photo added' : '📸 photo needed') : ''}${p.hNeed ? ' · ' + (p.heart ? '❤️ heart added' : '❤️ heart needed') : ''}</div></div>
         <div class="check ${p.done ? 'on' : ''}">${CHECK_SVG}</div>
       </div>
       <div class="glass-wrap">
@@ -776,6 +782,12 @@
           ${d.proof.protein ? `<img data-photo="${k}:protein" style="width:64px;height:64px;object-fit:cover;border-radius:12px;margin-top:10px" alt="">` : ''}
         </div>
       </div>
+      ${p.hNeed ? `<div class="row hr-row" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line);gap:10px;align-items:center">
+        ${d.proof.heart ? `<img data-photo="${k}:heart" style="width:56px;height:56px;object-fit:cover;border-radius:12px;flex:none" alt="">` : '<div style="font-size:28px;flex:none">❤️</div>'}
+        <div class="grow"><div class="bold small">Whole-day heart rate</div>
+          <div class="muted tiny" style="line-height:1.4">${p.heart ? (d.heart && d.heart.rest ? `Resting ${d.heart.rest} bpm${d.heart.min ? ` · low ${d.heart.min}` : ''}${d.heart.max ? ` · high ${d.heart.max}` : ''}` : d.heart && d.heart.pending ? 'Saved. Claude will read it when you\'re online.' : 'Screenshot saved.') : 'Screenshot of today\'s heart-rate graph in the Fitbit app. Upload it at night (~11 pm) so it covers the whole day.'}</div></div>
+        <button class="btn sm ${p.heart ? '' : 'primary'}" data-act="proof" data-kind="heart" style="flex:none">${p.heart ? 'View' : '❤️ Add'}</button>
+      </div>` : ''}
     </div>`;
 
     const rings = `<div class="rings"><svg viewBox="0 0 132 132">${ring(58, l.frac, '#4f8cff', 12)}${ring(43, c.frac, '#ff6b3d', 12)}${ring(28, p.frac, '#39d98a', 12)}</svg>
@@ -791,13 +803,14 @@
         <div class="legend grow">
           <div><i style="background:var(--lift)"></i>Lifting${l.done ? '<span class="ok">✓</span>' : ''}</div>
           <div><i style="background:var(--cardio)"></i>Cardio${c.done ? '<span class="ok">✓</span>' : ''}</div>
-          <div><i style="background:var(--protein)"></i>Protein${p.done ? '<span class="ok">✓</span>' : ''}</div>
+          <div><i style="background:var(--protein)"></i>${p.hNeed && !p.rest ? 'Protein + heart' : 'Protein'}${p.done ? '<span class="ok">✓</span>' : ''}</div>
           ${st.rested ? '<div class="day-done-banner">😴 Rest day: all three rest</div>' : st.full ? '<div class="day-done-banner">🔥 Day complete</div>' : `<div class="muted small" style="margin-top:8px">${3 - [l.done, c.done, p.done].filter(Boolean).length} left to close the day</div>`}
         </div>
       </div>
       <div class="h2"><span>This week</span>${isToday ? '' : '<button class="btn sm" data-act="pick-date" data-k="' + todayKey() + '">Back to today</button>'}</div>
       <div class="week">${week}</div>
       ${punishCard(k)}
+      ${isToday ? nightCard(st) : ''}
       ${isToday ? reportCardToday() + recapCard() : ''}
       ${isToday && backupDue() ? `<div class="card" style="margin-top:12px;border-color:#4f8cff66;background:linear-gradient(135deg,#4f8cff22,var(--card) 70%)">
         <div class="row"><div style="font-size:30px">☁️</div>
@@ -2414,19 +2427,57 @@ Judge only what is visible; never invent details. In "reason", speak to the user
   function openProof(kind) {
     const k = ui.date, d = day(k) || { proof: {} };
     const has = !!d.proof[kind];
-    const title = kind === 'gym' ? '📸 Gym check-in' : kind === 'cardio' ? '🏃 Cardio proof' : '🥤 Protein proof';
-    const what = kind === 'gym' ? 'a photo of you at the gym' : kind === 'cardio' ? 'a photo of the treadmill or machine screen, your watch summary, or you on your walk' : 'a photo of you drinking your protein shake';
+    const fit = fitOn(k), shot = kind === 'heart' || (kind === 'cardio' && fit);
+    const title = kind === 'gym' ? '📸 Gym check-in' : kind === 'heart' ? '❤️ Whole-day heart rate' : kind === 'cardio' ? (fit ? '⌚ Fitbit exercise summary' : '🏃 Cardio proof') : '🥤 Protein proof';
+    const what = kind === 'gym' ? 'a photo of you at the gym' : kind === 'heart' ? 'a screenshot of the <b>heart-rate graph for the whole day</b> in the Fitbit app (Today → Heart rate). Take it late in the evening so it covers your workout' : kind === 'cardio' ? (fit ? 'a screenshot of your <b>Fitbit exercise summary</b>: in the Fitbit app open Exercise, tap today\'s workout, and screenshot the page with the heart-rate graph and zones. A treadmill or other photo doesn\'t count' : 'a photo of the treadmill or machine screen, your watch summary, or you on your walk') : 'a photo of you drinking your protein shake';
+    const ai = shot ? (S.settings.aiKey ? `<p class="muted tiny" style="line-height:1.45">🤖 Claude checks it ${kind === 'heart' ? 'is a heart-rate screen for this day and reads your resting, low and high heart rate and your heart rate during your workout' : 'is a Fitbit exercise summary from this day and reads your average and peak heart rate and zone minutes'}. They show on Body → ❤️ Cardio.</p>` : '<p class="muted tiny" style="line-height:1.45">Add an Anthropic key under More → 🤖 AI and Claude will read your heart-rate numbers from it.</p>') : '';
     showModal(`<h3>${title}</h3>
       ${has ? `<img class="share-img" data-photo="${k}:${kind}" alt="">
         <div class="muted small" style="margin-bottom:12px">Saved ${new Date(d.proof[kind]).toLocaleString()}</div>` :
-      `<p class="muted">Take ${what} for <b>${k === todayKey() ? 'today' : esc(k)}</b>. The tick only counts with a photo.</p>`}
-      <div class="grid2">
+      `<p class="muted">${shot ? 'Add' : 'Take'} ${what} for <b>${k === todayKey() ? 'today' : esc(k)}</b>. The tick only counts with ${shot ? 'it' : 'a photo'}.</p>`}
+      ${has && kind === 'heart' && d.heart ? heartLine(d.heart) : ''}${has && kind === 'cardio' && d.cardioHR ? heartLine(d.cardioHR) : ''}
+      ${ai}
+      ${shot ? `<label class="btn primary block">🖼 Choose screenshot<input type="file" accept="image/*" hidden data-proof="${kind}" data-lib="1"></label>` : `<div class="grid2">
         <label class="btn primary">📷 Camera<input type="file" accept="image/*" capture="environment" hidden data-proof="${kind}"></label>
         <label class="btn">🖼 Library<input type="file" accept="image/*" hidden data-proof="${kind}" data-lib="1"></label>
-      </div>
-      <p class="muted tiny">The photo must be taken on ${k === todayKey() ? 'today' : esc(k)} — photos from other days are rejected.</p>
+      </div>`}
+      <p class="muted tiny">The ${shot ? 'screenshot' : 'photo'} must be ${shot ? 'from' : 'taken on'} ${k === todayKey() ? 'today' : esc(k)}: ${shot ? 'screenshots' : 'photos'} from other days are rejected.</p>
+      ${has && shot && S.settings.aiKey && window.HeartAI ? `<button class="btn block" data-act="hr-read" data-kind="${kind}" style="margin-bottom:8px">🔄 Read heart rate again</button>` : ''}
       ${has ? `<button class="btn block danger" data-act="del-proof" data-kind="${kind}">Remove photo</button>` : ''}
       <button class="btn block" data-act="close-modal" style="margin-top:8px">Close</button>`);
+  }
+  // from 9 pm: what's still missing to close today with the Fitbit rules
+  function nightCard(st) {
+    const k = todayKey();
+    if (!fitOn(k) || new Date().getHours() < 21 || st.full) return '';
+    const miss = [];
+    if (st.p.hNeed && !st.p.heart && !st.p.rest) miss.push(['heart', '❤️ Whole-day heart-rate screenshot']);
+    if (st.c.fitbit && st.c.met && !st.c.photo) miss.push(['cardio', '⌚ Fitbit exercise summary']);
+    if (!miss.length) return '';
+    return `<div class="card night-card"><div class="row" style="gap:12px"><div style="font-size:30px">🌙</div>
+      <div class="grow"><div class="bold">${new Date().getHours() >= 23 ? "It's 11 pm: close today's rings" : 'Before bed: close your rings'}</div>
+      <div class="muted small">Upload before midnight or the day won't count.</div></div></div>
+      <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:10px">${miss.map(([kd, l]) => `<button class="btn sm primary" data-act="proof" data-kind="${kd}">${l}</button>`).join('')}</div></div>`;
+  }
+  // if the app is open at 11 pm, remind right away
+  function scheduleNight() {
+    const now = new Date(), at = new Date(now); at.setHours(23, 0, 0, 0);
+    if (at <= now) at.setDate(at.getDate() + 1);
+    setTimeout(() => {
+      const st = dayStatus(todayKey());
+      if (fitOn(todayKey()) && !st.full && !st.p.rest && (!st.p.heart || (st.c.met && !st.c.photo))) {
+        toast('🌙', "It's 11 pm: upload today's heart-rate screenshot to close the day"); beep();
+        if (S.settings.voice !== false) say("It's eleven. Upload today's heart rate screenshot to close your rings.");
+      }
+      render(); scheduleNight();
+    }, Math.min(at - now, 2147483000));
+  }
+  function heartLine(h) {
+    const bits = [];
+    if (h.avg) bits.push(`avg <b>${h.avg}</b>`); if (h.max) bits.push(`peak <b>${h.max}</b>`);
+    if (h.rest) bits.push(`resting <b>${h.rest}</b>`); if (h.min) bits.push(`low <b>${h.min}</b>`);
+    if (h.wAvg) bits.push(`during workout ~<b>${h.wAvg}</b>${h.wMax ? ` (peak ~${h.wMax})` : ''}`);
+    return bits.length ? `<div class="hr-line">❤️ ${bits.join(' · ')} bpm</div>` : h.pending ? '<div class="muted small" style="margin-bottom:10px">⏳ Claude hasn\'t read this yet.</div>' : '';
   }
   async function handleProofFile(input) {
     const file = input.files && input.files[0];
@@ -2448,9 +2499,18 @@ Judge only what is visible; never invent details. In "reason", speak to the user
     save();
     closeModal();
     toast('📸', 'Proof saved');
+    if (window.HeartAI && (kind === 'heart' || (kind === 'cardio' && fitOn(k)))) HeartAI.read(kind, k, blob);
     if (!sheet.classList.contains('hidden')) renderSheet();
     render();
     celebrate(before);
+  }
+
+  async function removeProof(k, kind) {
+    await Photos.del(`${k}:${kind}`);
+    const d = day(k, true); delete d.proof[kind];
+    if (kind === 'heart') delete d.heart;
+    if (kind === 'cardio') delete d.cardioHR;
+    save();
   }
 
   // ---------- STREAKS ----------
@@ -2968,6 +3028,17 @@ Judge only what is visible; never invent details. In "reason", speak to the user
       </div>
       <div class="card"><div class="row"><div class="grow"><div class="bold">Warm-up and stretches</div><div class="muted small">A ~3 min warm-up before lifting and ~2 min of stretches after, picked for the muscles you train. Lifting only counts with both.</div></div>
         <button class="check ${S.settings.warmup !== false ? 'on' : ''}" data-act="toggle-warm">${CHECK_SVG}</button></div></div>
+      <div class="h2">⌚ Fitbit heart rate</div>
+      <div class="card">
+        <div class="row"><div class="grow"><div class="bold">Fitbit proof</div><div class="muted small" style="line-height:1.45">Cardio needs a screenshot of your <b>Fitbit exercise summary</b> (no other photo), and each training day needs a <b>whole-day heart-rate screenshot</b> to close the green ring. Rest days don't need it.</div></div>
+          <button class="check ${S.settings.fitbit !== false ? 'on' : ''}" data-act="toggle-fitbit">${CHECK_SVG}</button></div>
+        ${S.settings.fitbit !== false ? `<div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line)">
+          <div class="bold small">⏰ 11 pm reminder</div>
+          <div class="muted small" style="margin:4px 0 10px;line-height:1.45">LiftStreak shows a reminder card from 9 pm and pings you at 11 pm when it's open. To be reminded even when it's closed, add a daily 11 pm alarm to your phone's calendar:</div>
+          <a class="btn block" href="reminder.ics" target="_blank" rel="noopener">📅 Add daily 11 pm reminder to Calendar</a>
+          <div class="muted tiny" style="margin-top:6px;line-height:1.4">On iPhone, tap <b>Add All</b>. Tap the reminder at 11 pm, then open LiftStreak.</div>
+        </div>` : ''}
+      </div>
       <div class="h2">🤖 AI (optional)</div>
       <div class="card">
         <div class="muted small" style="margin-bottom:10px;line-height:1.5">With your own Anthropic API key, Claude can <b style="color:var(--text)">check any workout</b> (Plan → Ask AI to check) and suggest a better order and other changes, and it checks the proof photos for excused days before accepting them. Without a key, excuses use the honour system. The key stays on this phone and is not included in backups; each check costs a few cents on your Anthropic account.</div>
@@ -3136,7 +3207,7 @@ Judge only what is visible; never invent details. In "reason", speak to the user
         if (!cal) { cal = kcalFor(type, min); est = true; }
         ui.cardioType = type;
         const wasWarm = isWarm(S.days[k]);
-        day(k, true).cardio.push({ id: uid(), type, min, cal, km: km ? Math.round(km * 1000) / 1000 : 0, est });
+        day(k, true).cardio.push({ id: uid(), type, min, cal, km: km ? Math.round(km * 1000) / 1000 : 0, est, at: Date.now() });
         if (!wasWarm && plannedWo(k) && warmNeeded(k) && cardioWarm(S.days[k])) setTimeout(() => toast('🔥', 'Cardio before lifting counts as your warm-up ✓'), 2400);
         save(); render(); celebrate(before); cardioPhotoNudge(k); break;
       }
@@ -3167,7 +3238,7 @@ Judge only what is visible; never invent details. In "reason", speak to the user
         const r = S.run; if (!r) { closeModal(); break; }
         const p = runPreset(), min = num($('#rs-min').value), km = fromDist(num($('#rs-km').value)), cal = num($('#rs-cal').value);
         const wasWarm2 = isWarm(S.days[r.k]);
-        day(r.k, true).cardio.push({ id: uid(), type: r.type, min, cal, km: km ? Math.round(km * 1000) / 1000 : 0, est: cal === kcalFor(r.type, min), preset: p && p.segs ? p.name : '', timed: true });
+        day(r.k, true).cardio.push({ id: uid(), type: r.type, min, cal, km: km ? Math.round(km * 1000) / 1000 : 0, est: cal === kcalFor(r.type, min), preset: p && p.segs ? p.name : '', timed: true, at: Date.now() });
         if (p && p.plan && runElapsed() >= p.total * 0.9) wrProgress();
         if (!wasWarm2 && plannedWo(r.k) && warmNeeded(r.k) && cardioWarm(S.days[r.k])) setTimeout(() => toast('🔥', 'Cardio before lifting counts as your warm-up ✓'), 2400);
         delete S.run; save(); closeModal(); keepAwake(false); render(); runTick(); celebrate(before); cardioPhotoNudge(r.k); break;
@@ -3183,8 +3254,9 @@ Judge only what is visible; never invent details. In "reason", speak to the user
       case 'proof': openProof(t.dataset.kind); break;
       case 'del-proof': {
         if (!confirm('Remove this photo? The tick will be undone.')) break;
-        await Photos.del(`${k}:${t.dataset.kind}`); delete day(k, true).proof[t.dataset.kind]; save(); closeModal(); rerenderAll(); break;
+        await removeProof(k, t.dataset.kind); closeModal(); rerenderAll(); break;
       }
+      case 'hr-read': { const b = await Photos.get(`${k}:${t.dataset.kind}`); if (b && window.HeartAI) { closeModal(); HeartAI.read(t.dataset.kind, k, b, true); } break; }
       case 'close-modal': closeModal(); break;
       case 'close-sheet': closeSheet(); break;
       case 'goto-plan': ui.planWo = plannedWo(k); sheet.classList.add('hidden'); stopTimer(); setTab('plan'); break;
@@ -3357,6 +3429,12 @@ Judge only what is visible; never invent details. In "reason", speak to the user
         if (S.settings.requireProof && !confirm('Turn off photo proof? Ticks will count without photos.')) break;
         S.settings.requireProof = !S.settings.requireProof; save(); render(); celebrate(before); break;
       }
+      case 'toggle-fitbit': {
+        if (S.settings.fitbit !== false && !confirm('Turn off Fitbit proof? Any cardio photo will count again and no heart-rate screenshot is needed.')) break;
+        S.settings.fitbit = S.settings.fitbit === false;
+        if (S.settings.fitbit) S.settings.fitbitFrom = todayKey(); // never break past days
+        save(); render(); break;
+      }
       case 'toggle-cproof': {
         if (S.settings.cardioProof && !confirm('Turn off the cardio photo? Cardio will tick without a photo.')) break;
         S.settings.cardioProof = !S.settings.cardioProof;
@@ -3512,6 +3590,8 @@ Judge only what is visible; never invent details. In "reason", speak to the user
   applyTheme();
   applyBody();
   freezeOld();
+  if (!S.settings.fitbitV) { S.settings.fitbitV = 1; if (S.settings.fitbit !== false) S.settings.fitbitFrom = S.settings.fitbitFrom || todayKey(); save(); }
+  scheduleNight();
   snapshotDaily();
   render();
   // mark badges already earned (e.g. after an import) without a flood of toasts
@@ -3525,7 +3605,7 @@ Judge only what is visible; never invent details. In "reason", speak to the user
   }
   // what coach.js and creator.js use
   window.LSAPI = {
-    get S() { return S; }, get ver() { return ver; }, allStreaks, setFeel, summaryModal, ui, save, day, plannedWo, exDone, afterSetChange, refreshEx, renderSheet, render, rerenderAll, setTab,
+    get S() { return S; }, get ver() { return ver; }, allStreaks, fitOn, removeProof, blobToB64, Photos, todayKey, dayStatus, celebrate, snapshot, kcalFor, cType, CARDIO_TYPES, num, setFeel, summaryModal, ui, save, day, plannedWo, exDone, afterSetChange, refreshEx, renderSheet, render, rerenderAll, setTab,
     showModal, closeModal, toast, beep, say, keepAwake, esc, uid, exKey, mountAnims, openRoutine, warmNeeded, isWarm, cardioWarm,
     liftProgress, animFor, tempoObj, TEMPOS, stopTimer, addWorkout, chooseDayModal, tplCards, renderTplRes, tplById, tplExercises, COLORS, DAYS, CHECK_SVG,
     unlockAudio() { unlockSpeech(); try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); } catch (e) {} },
