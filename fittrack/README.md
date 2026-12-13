@@ -7,6 +7,10 @@ A workout, cardio and protein tracker for your iPhone or Android home screen. **
 - **Cardio:** log walking or jogging until you reach **200 kcal**, **and** add a cardio photo (treadmill screen, watch summary or you on your walk), taken that day. The cardio photo can be turned off separately under *More*.
 - **Protein:** log **1 glass** **and** add a photo of you drinking it, taken that day.
 
+**Rest days (😴) are full rest:** on a planned rest day, lifting, cardio and protein are all not needed, and the day counts as complete. Anything you do log is a bonus, and it still counts toward your cardio and protein totals. This also applies to past rest days. A punishment day that falls on a rest day still needs cardio and protein.
+
+**Editing a workout never changes the past:** each day is judged on the exercises its workout had that day. Adding or deleting an exercise in *Plan* only affects today (until it's finished) and future days.
+
 When all three are done, the day is complete and your 🔥 streak grows. You may miss **1 day per week** (Mon–Sun) without losing the streak; it shows as 💤. You can change the number of free days under *Plan → Daily goals*.
 
 Every **perfect week** (all 7 days complete) banks one extra rest day, up to 3. A banked day is used automatically when you miss a day beyond the weekly allowance, and shows as 🛡️.
