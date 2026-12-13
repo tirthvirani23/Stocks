@@ -32,7 +32,7 @@
       v: 2,
       created: todayKey(),
       profile: { name: '' },
-      settings: { unit: 'kg', cardioCal: 200, cardioMin: 20, proteinGlasses: 1, restCompound: 90, restIsolation: 60, graceDays: 1, requireProof: true, punishCardioMin: 30, punishSetMult: 1.5, progressSessions: 2, bodyWeight: 0, cardioProof: true, cardioProofFrom: todayKey(), excuseMonth: 5, aiKey: '', warmup: true, warmFrom: todayKey(), fitbit: true, fitbitFrom: todayKey() },
+      settings: { unit: 'kg', cardioCal: 200, cardioMin: 20, proteinGlasses: 1, restCompound: 90, restIsolation: 60, graceDays: 1, requireProof: true, punishCardioMin: 30, punishSetMult: 1.5, progressSessions: 2, bodyWeight: 0, cardioProof: true, cardioProofFrom: todayKey(), excuseMonth: 5, aiKey: '', warmup: true, warmFrom: todayKey(), fitbit: true, fitbitFrom: addDays(todayKey(), 1) },
       workouts: {
         A: { id: 'A', name: 'Workout A', subtitle: 'Chest Emphasis', color: '#2f7cf6', exercises: [
           ex('Barbell Bench Press', 3, 8, 10, 'compound', 'bench'),
@@ -3432,7 +3432,7 @@ Judge only what is visible; never invent details. In "reason", speak to the user
       case 'toggle-fitbit': {
         if (S.settings.fitbit !== false && !confirm('Turn off Fitbit proof? Any cardio photo will count again and no heart-rate screenshot is needed.')) break;
         S.settings.fitbit = S.settings.fitbit === false;
-        if (S.settings.fitbit) S.settings.fitbitFrom = todayKey(); // never break past days
+        if (S.settings.fitbit) S.settings.fitbitFrom = addDays(todayKey(), 1); // starts tomorrow: never changes today or the past
         save(); render(); break;
       }
       case 'toggle-cproof': {
@@ -3590,7 +3590,12 @@ Judge only what is visible; never invent details. In "reason", speak to the user
   applyTheme();
   applyBody();
   freezeOld();
-  if (!S.settings.fitbitV) { S.settings.fitbitV = 1; if (S.settings.fitbit !== false) S.settings.fitbitFrom = S.settings.fitbitFrom || todayKey(); save(); }
+  // Fitbit rules start tomorrow, never today or earlier (also for anyone who opened the first version today)
+  if ((S.settings.fitbitV || 0) < 2) {
+    const tmr = addDays(todayKey(), 1), first = '2026-12-14';
+    S.settings.fitbitFrom = [S.settings.fitbitFrom || '', tmr, first].sort().pop();
+    S.settings.fitbitV = 2; save();
+  }
   scheduleNight();
   snapshotDaily();
   render();
