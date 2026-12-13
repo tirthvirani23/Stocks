@@ -539,3 +539,76 @@ body.coach-on { overflow: hidden; }
 .cr-guide p { font-size: 14px; line-height: 1.5; margin: 10px 0 0; color: var(--text2); }
 .day-btn.on { background: var(--yellow); color: #111; border-color: transparent; }
 .day-btn.on span { color: #111a; }
+
+/* ---------- Body tab: muscle heat map ---------- */
+:root { --hm-base: #2b2b3d; --hm-sil: #1d1d2a; }
+html.light { --hm-base: #d9dce6; --hm-sil: #eceef4; }
+.hm-seg { margin: 0 0 12px; }
+.hm-card { padding: 12px 10px 12px; }
+.hm-per { justify-content: center; margin: 0 0 6px; }
+.hm-sub { text-align: center; margin-bottom: 4px; }
+.hm-svg { width: 100%; display: block; max-height: 62vh; }
+.hm-sil { fill: var(--hm-sil); stroke: var(--hm-sil); stroke-width: .6; }
+.hm-m { cursor: pointer; }
+.hm-m path { stroke: var(--card); stroke-width: .8; transition: fill .3s; }
+.hm-m.on path { stroke: var(--text); stroke-width: 1.6; }
+.hm-lbl { fill: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: 1.5px; }
+.hm-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 10px; font-size: 11px; color: var(--muted); margin-top: 6px; }
+.hm-legend span { display: inline-flex; align-items: center; gap: 4px; }
+.hm-legend i { width: 11px; height: 11px; border-radius: 3px; display: inline-block; }
+.hm-stats, .hm-dstats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; }
+.hm-stats > div, .hm-dstats > div { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 10px 6px; text-align: center; }
+.hm-dstats > div { background: var(--inset); border: 0; }
+.hm-stats b, .hm-dstats b { display: block; font-size: 20px; }
+.hm-stats span, .hm-dstats span { font-size: 11px; color: var(--muted); }
+.hm-group { padding: 6px 12px; }
+.hm-gh { font-size: 11px; font-weight: 800; letter-spacing: 1px; color: var(--muted); text-transform: uppercase; padding: 8px 0 4px; }
+.hm-row { display: flex; align-items: center; gap: 8px; width: 100%; padding: 9px 0; border-top: 1px solid var(--line); text-align: left; color: var(--text); background: none; }
+.hm-gh + .hm-row { border-top: 0; }
+.hm-row.on .hm-name { color: var(--yellow); }
+.hm-dot { width: 12px; height: 12px; border-radius: 4px; flex: none; }
+.hm-name { flex: 1; font-size: 14px; font-weight: 600; min-width: 0; }
+.hm-bar { position: relative; width: 64px; height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; flex: none; }
+.hm-bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; }
+.hm-bar u { position: absolute; top: 0; bottom: 0; border-left: 1px solid var(--muted); border-right: 1px solid var(--muted); opacity: .6; }
+.hm-n { width: 26px; text-align: right; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.hm-st { font-size: 11px; font-weight: 700; width: 74px; text-align: right; }
+.hm-dstats .hm-st { width: auto; text-align: center; font-size: 15px; }
+.hm-st.none { color: var(--muted); } .hm-st.low { color: #5b8def; } .hm-st.ok { color: var(--good); } .hm-st.high { color: var(--cardio); }
+.hm-pill { font-size: 12px; font-weight: 700; color: var(--c); background: color-mix(in srgb, var(--c) 16%, transparent); padding: 3px 9px; border-radius: 99px; }
+.hm-bal + .hm-bal { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.hm-split { height: 8px; border-radius: 4px; background: #5b8def; overflow: hidden; margin-top: 6px; }
+.hm-split i { display: block; height: 100%; background: var(--cardio); border-right: 2px solid var(--card); }
+.hm-warn { color: var(--muted); margin-top: 6px; line-height: 1.45; }
+.hm-detail { border: 1px solid var(--yellow); }
+.hm-weeks { width: 100%; height: 64px; display: block; }
+.hm-band { fill: var(--good); opacity: .12; }
+.hm-axis { stroke: var(--line); stroke-width: 1; }
+.hm-ex { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.hm-ex span { background: var(--inset); border-radius: 99px; padding: 5px 10px; font-size: 12px; }
+.hm-ex b { color: var(--yellow); margin-left: 3px; }
+
+/* ---------- exercise Progress tab ---------- */
+.prog-empty { background: var(--inset); border-radius: 14px; padding: 14px; font-size: 13px; color: var(--muted); line-height: 1.5; }
+.prog-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.prog-tiles > div { background: var(--inset); border-radius: 12px; padding: 9px 8px; min-width: 0; }
+.prog-tiles span { display: block; font-size: 10.5px; color: var(--muted); font-weight: 700; }
+.prog-tiles b { display: block; font-size: 16px; margin: 2px 0 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.prog-tiles small { display: block; font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.prog-cmp { font-size: 12.5px; line-height: 1.5; margin-top: 8px; padding: 8px 10px; border-radius: 12px; background: var(--inset); }
+.prog-chart { margin-top: 8px; }
+.prog-seg { margin-bottom: 4px; }
+.prog-plot { position: relative; }
+.prog-svg { width: 100%; height: 110px; display: block; margin: 4px 0; }
+.prog-grid { stroke: var(--line); stroke-width: 1; stroke-dasharray: 3 4; vector-effect: non-scaling-stroke; }
+.prog-dots { position: absolute; left: 0; right: 0; top: 4px; height: 110px; pointer-events: none; }
+.prog-dots i { position: absolute; width: 7px; height: 7px; border-radius: 50%; transform: translate(-50%, -50%); border: 2px solid var(--inset); box-sizing: content-box; }
+.prog-dots i.pr { width: 9px; height: 9px; }
+.down { color: var(--danger); font-weight: 800; }
+.prog-next { font-size: 13px; margin-top: 8px; padding: 9px 10px; border-radius: 12px; background: color-mix(in srgb, var(--yellow) 12%, transparent); line-height: 1.45; }
+.prog-hist { margin-top: 10px; }
+.prog-row { display: flex; gap: 8px; align-items: baseline; padding: 6px 2px; border-top: 1px solid var(--line); font-size: 12.5px; }
+.prog-row.today .pd { color: var(--yellow); }
+.prog-row .pd { width: 50px; flex: none; font-weight: 700; }
+.prog-row .ps { flex: 1; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 0; }
+.prog-row .pv { flex: none; font-weight: 700; font-variant-numeric: tabular-nums; }

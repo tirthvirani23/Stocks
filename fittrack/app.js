@@ -88,6 +88,7 @@
           if (Object.keys(old).every((k) => (s.schedule[k] || null) === old[k])) s.schedule = d.schedule;
           s.v = 2;
         }
+        rebuildHist(s);
         return s;
       }
     } catch (e) { console.error(e); }
@@ -151,6 +152,31 @@
     put(snap) { return this.run('readwrite', (st) => st.put(snap, snap.k)); },
     del(k) { return this.run('readwrite', (st) => st.delete(k)); }
   };
+
+  // Exercise history (s.hist) used to keep only the last 40 sessions per exercise, and sets
+  // logged before it existed may be missing. Every finished set is still in the day logs, so
+  // fill the history back in from them. Logs also remember the exercise name from now on,
+  // so a later rename or delete can't orphan them.
+  function rebuildHist(s) {
+    const byId = {};
+    for (const w of Object.values(s.workouts || {})) for (const e of w.exercises || []) byId[e.id] = e;
+    const touched = new Set();
+    for (const [k, d] of Object.entries(s.days || {})) {
+      for (const [id, l] of Object.entries((d && d.log) || {})) {
+        if (!l || !Array.isArray(l.sets)) continue;
+        const name = l.n || (byId[id] && byId[id].name);
+        if (!name) continue;
+        if (!l.n) l.n = name;
+        const sets = l.sets.filter((x) => x.done).map((x) => ({ w: num(x.w), r: num(x.r) })).filter((x) => x.w > 0 || x.r > 0);
+        if (!sets.length) continue;
+        const key = exKey(name), h = (s.hist[key] = s.hist[key] || []);
+        if (h.some((x) => x.d === k)) continue;
+        h.push({ d: k, sets }); touched.add(key);
+      }
+    }
+    for (const key of touched) s.hist[key] = s.hist[key].sort((a, b) => (a.d < b.d ? -1 : 1)).slice(-150);
+    return touched.size;
+  }
 
   // ---------- day model ----------
   function day(k, create) {
@@ -508,7 +534,7 @@
     window.scrollTo(0, 0);
   }
   function render() {
-    const fns = { today: renderToday, streaks: renderStreaks, plan: renderPlan, create: () => (window.Creator ? Creator.render() : ''), settings: renderSettings };
+    const fns = { today: renderToday, streaks: renderStreaks, plan: renderPlan, create: () => (window.Creator ? Creator.render() : ''), body: () => (window.Heat ? Heat.render() : ''), settings: renderSettings };
     view.innerHTML = fns[ui.tab]();
     view.classList.remove('view-enter'); void view.offsetWidth; view.classList.add('view-enter');
     mountAnims(view);
@@ -839,7 +865,7 @@
         return;
       }
       const prev = lastSession(e.name, k);
-      d.log[e.id] = { sets: Array.from({ length: pun ? punSets(e) : e.sets }, (_, i) => {
+      d.log[e.id] = { n: e.name, sets: Array.from({ length: pun ? punSets(e) : e.sets }, (_, i) => {
         const ps = prev ? prev.sets[Math.min(i, prev.sets.length - 1)] : null;
         return { w: ps ? ps.w : '', r: ps ? ps.r : '', done: false };
       }) };
@@ -858,12 +884,13 @@
   }
   function recordHist(e, k) {
     const d = S.days[k], l = d.log[e.id];
+    l.n = e.name;
     const sets = l.sets.filter((s) => s.done).map((s) => ({ w: num(s.w), r: num(s.r) }));
     const key = exKey(e.name);
     const h = (S.hist[key] = S.hist[key] || []).filter((x) => x.d !== k);
     if (sets.length) h.push({ d: k, sets });
     h.sort((a, b) => (a.d < b.d ? -1 : 1));
-    S.hist[key] = h.slice(-40);
+    S.hist[key] = h.slice(-150);
   }
   // ---- personal records ----
   const beats = (a, b) => a.w > b.w || (a.w === b.w && a.r > b.r);
@@ -943,6 +970,78 @@
       <div class="row tiny muted" style="justify-content:space-between"><span>${fd(h[0].d)} · ${first.w} ${u}</span><span>max ${hi} ${u}</span><span>${fd(h[h.length - 1].d)} · ${last.w} ${u}</span></div>
     </div>`;
   }
+  // ---------- per-exercise progress (Progress tab) ----------
+  const e1rm = (w, r) => (w > 0 && r > 0 ? (r === 1 ? w : w * (1 + r / 30)) : 0); // Epley
+  const fmtN = (x) => (Math.round(x * 10) / 10).toLocaleString();
+  function sessStats(x) {
+    const sets = x.sets.map((s) => ({ w: num(s.w), r: num(s.r) }));
+    return { d: x.d, sets, n: sets.length, t: topSet(sets) || { w: 0, r: 0 }, vol: sets.reduce((a, s) => a + s.w * s.r, 0),
+      reps: sets.reduce((a, s) => a + s.r, 0), best: Math.max(0, ...sets.map((s) => s.r)), e1: Math.max(0, ...sets.map((s) => e1rm(s.w, s.r))) };
+  }
+  function progressHtml(e, color) {
+    const u = S.settings.unit, k = ui.date;
+    const all = (S.hist[exKey(e.name)] || []).filter((x) => x.sets && x.sets.length).map(sessStats);
+    if (!all.length) return `<div class="prog-empty">📈 Tick your first set and your progress starts here: best set, estimated max, volume and every session.</div>`;
+    const bw = all.every((x) => x.sets.every((s) => !(s.w > 0)));
+    const M = bw ? [['reps', 'Total reps', 'reps'], ['best', 'Best set', 'reps']] : [['e1', 'Est. max', u], ['top', 'Top weight', u], ['vol', 'Volume', u]];
+    const m = M.find((x) => x[0] === ui.progM) || M[0];
+    const val = (x) => ({ e1: x.e1, top: x.t.w, vol: x.vol, reps: x.reps, best: x.best })[m[0]];
+    // running bests mark PR sessions
+    let runE = 0, runB = 0;
+    all.forEach((x) => { const v = bw ? x.best : x.e1; x.pr = v > (bw ? runB : runE) && (bw ? runB : runE) > 0; runE = Math.max(runE, x.e1); runB = Math.max(runB, x.best); });
+    const last = all[all.length - 1], prev = all.length > 1 ? all[all.length - 2] : null;
+    // today still in progress: don't call fewer sets a drop in volume
+    const dd = S.days[k], partial = last.d === k && !(dd && dd.log[e.id] && exDone(dd, e)) && prev && last.n < prev.n;
+    const bestSet = bw ? all.reduce((b, x) => (x.best > b.best ? x : b)) : all.reduce((b, x) => (x.e1 > b.e1 ? x : b));
+    const pct = (a, b) => (b ? Math.round(((a - b) / b) * 100) : 0);
+    const chg = (a, b, unit) => { if (b == null) return ''; const dlt = a - b; return `<span class="${dlt > 0 ? 'up' : dlt < 0 ? 'down' : 'muted'}">${dlt > 0 ? '▲' : dlt < 0 ? '▼' : '='} ${dlt ? fmtN(Math.abs(dlt)) + (unit ? ' ' + unit : '') : 'same'}</span>`; };
+    const fd = (kk) => { const d = dateOf(kk); return `${d.getDate()} ${MONTHS[d.getMonth()]}`; };
+    const setStr = (x) => x.sets.map((s) => (bw || !s.w ? `${s.r}` : `${fmtN(s.w)}×${s.r}`)).join(' · ');
+    const tiles = bw ? [
+      ['Best set', `${bestSet.best} reps`, fd(bestSet.d)],
+      [partial ? 'Today so far' : 'Last session', `${last.reps} reps`, partial ? `${last.n} of ${prev.n} sets` : prev ? chg(last.reps, prev.reps) : `${last.n} sets`],
+      ['Sessions', all.length, `since ${fd(all[0].d)}`]
+    ] : [
+      ['Best set', `${fmtN(bestSet.t.w)} × ${bestSet.t.r}`, fd(bestSet.d)],
+      ['Est. max (1 rep)', `${fmtN(last.e1)} ${u}`, prev ? chg(last.e1, Math.max(...all.slice(0, -1).map((x) => x.e1)), u) + ' vs best' : 'from your best set'],
+      [partial ? 'Volume so far' : 'Last volume', `${fmtN(last.vol)} ${u}`, partial ? `last time ${fmtN(prev.vol)}` : prev ? `${chg(last.vol, prev.vol, '')} ${prev.vol ? `(${pct(last.vol, prev.vol) > 0 ? '+' : ''}${pct(last.vol, prev.vol)}%)` : ''}` : `${last.n} sets`]
+    ];
+    // chart
+    const h = all.slice(-16), W = 300, H = 110, px = 10, py = 14;
+    let chart;
+    if (h.length < 2) chart = `<div class="muted small" style="padding:14px 4px;text-align:center">One more session and your chart appears.</div>`;
+    else {
+      const vs = h.map(val), lo = Math.min(...vs), hi = Math.max(...vs), pad = (hi - lo) * 0.15 || hi * 0.1 || 1;
+      const y0 = Math.max(0, lo - pad), y1 = hi + pad;
+      const X = (i) => px + ((W - 2 * px) * i) / (h.length - 1), Y = (v) => H - py - ((H - 2 * py) * (v - y0)) / (y1 - y0);
+      const pts = h.map((x, i) => ({ x: X(i), y: Y(val(x)), pr: x.pr }));
+      const line = pts.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+      chart = `<svg viewBox="0 0 ${W} ${H}" class="prog-svg" preserveAspectRatio="none">
+        ${[0.25, 0.5, 0.75].map((f) => `<line x1="0" x2="${W}" y1="${py + (H - 2 * py) * f}" y2="${py + (H - 2 * py) * f}" class="prog-grid"/>`).join('')}
+        <path d="${line} L${pts[pts.length - 1].x} ${H} L${pts[0].x} ${H} Z" fill="${color}22"/>
+        <path d="${line}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+      </svg><div class="prog-dots">${pts.map((p) => `<i style="left:${(p.x / W) * 100}%;top:${(p.y / H) * 100}%;background:${p.pr ? '#ffd23f' : color}" class="${p.pr ? 'pr' : ''}"></i>`).join('')}</div>
+      <div class="row tiny muted" style="justify-content:space-between"><span>${fd(h[0].d)}</span><span>low ${fmtN(lo)} · high ${fmtN(hi)} ${m[2]}</span><span>${fd(h[h.length - 1].d)}</span></div>`;
+    }
+    const rec = recommend(e, k);
+    const today = all.find((x) => x.d === k), before = all.filter((x) => x.d < k).pop();
+    const cmp = today && before ? `<div class="prog-cmp"><b>Today vs last time</b> (${fd(before.d)}):
+        ${partial ? `${today.n} of ${before.n} sets so far · ` : ''}${bw ? `${today.reps} reps ${partial ? '' : chg(today.reps, before.reps)}` : `${partial ? '' : `volume ${fmtN(today.vol)} ${u} ${chg(today.vol, before.vol, u)} · `}top set ${fmtN(today.t.w)}×${today.t.r} <span class="muted">(was ${fmtN(before.t.w)}×${before.t.r})</span>`}</div>` : '';
+    return `<div class="prog">
+      <div class="prog-tiles">${tiles.map(([a, b, c]) => `<div><span>${a}</span><b>${b}</b><small>${c}</small></div>`).join('')}</div>
+      ${cmp}
+      <div class="chart prog-chart">
+        <div class="seg sm prog-seg">${M.map(([v, l]) => `<button class="${m[0] === v ? 'on' : ''}" data-act="prog-m" data-v="${v}" data-ex="${e.id}">${l}</button>`).join('')}</div>
+        <div class="prog-plot">${chart}</div>
+        ${!bw && m[0] === 'e1' ? '<div class="muted tiny">Estimated max = what you could lift once, worked out from your best set. It rises when you add weight <i>or</i> reps.</div>' : ''}
+        ${m[0] === 'vol' ? `<div class="muted tiny">Volume = weight × reps, added up over all sets.</div>` : ''}
+      </div>
+      ${rec ? `<div class="prog-next">🎯 <b>${all.some((x) => x.d === k) || k === todayKey() ? "Today's target" : 'Target'}:</b> ${rec.w} ${u} × ${rec.r} reps. <span class="muted">${rec.kind === 'weight' ? 'Time to add weight.' : 'Add reps first.'}</span></div>` : ''}
+      <div class="prog-hist"><div class="muted tiny bold" style="margin-bottom:4px">SESSIONS</div>
+        ${all.slice(-8).reverse().map((x) => `<div class="prog-row ${x.d === k ? 'today' : ''}"><span class="pd">${x.d === k ? 'Today' : fd(x.d)}</span><span class="ps">${setStr(x)}</span><span class="pv">${x.pr ? '🏆 ' : ''}${bw ? x.reps + ' reps' : fmtN(x.vol)}</span></div>`).join('')}
+        ${all.length > 8 ? `<div class="muted tiny" style="text-align:center;margin-top:4px">+ ${all.length - 8} earlier sessions</div>` : ''}
+      </div></div>`;
+  }
   function renderSheet() {
     const k = ui.date, id = plannedWo(k);
     if (!id) { sheet.classList.add('hidden'); return; }
@@ -990,7 +1089,7 @@
   function exTabBody(e, anim, w) {
     const t = exTab();
     if (t === 'mus') return musclesHtml(e.name, anim) + `<div class="muted tiny" style="margin:2px 2px 0">Red = main muscles, orange = helpers. The labels on the figure glow as each muscle works.</div>`;
-    if (t === 'prog') return chartSvg(e.name, w.color) || `<div class="muted small" style="padding:6px 2px">Log this exercise once and your weight chart shows up here.</div>`;
+    if (t === 'prog') return progressHtml(e, w.color);
     return postureHtml(e, true);
   }
   function exCard(e, i, d, k, w) {
@@ -1794,6 +1893,17 @@ Judge only what is visible; never invent details. In "reason", speak to the user
     celebrate(before);
   }
 
+  function voiceSettingsHtml() {
+    if (!voiceOK) return '<div class="muted small" style="margin-top:8px">This browser has no speech voices.</div>';
+    const list = englishVoices(); if (!voice) pickVoice();
+    const best = list.some((v) => voiceTier(v) === 'Premium' || voiceTier(v) === 'Enhanced');
+    return `<div class="field" style="margin:12px 0 0"><label>Voice</label>
+        <select class="input" id="voice-pick">${list.length ? list.map((v) => `<option value="${esc(v.name)}" ${voice && v.name === voice.name ? 'selected' : ''}>${voiceTier(v) ? '★ ' : ''}${esc(v.name.replace(/\s*\((premium|enhanced)\)/i, ''))}${voiceTier(v) ? ` · ${voiceTier(v)}` : ''} (${esc(v.lang)})</option>`).join('') : '<option>Phone default</option>'}</select></div>
+      <div class="chips" style="margin:8px 0 0">${[['slow', 'Calmer'], ['normal', 'Normal'], ['fast', 'Quicker']].map(([v, l]) => `<button class="chip ${(S.settings.voiceRate || 'normal') === v ? 'on' : ''}" data-act="voice-rate" data-v="${v}">${l}</button>`).join('')}
+        <button class="chip" data-act="voice-test">🔈 Test</button></div>
+      ${best ? '' : `<div class="muted tiny" style="margin-top:8px;line-height:1.5">${IS_IOS ? '<b>For a much more natural voice:</b> iPhone Settings → Accessibility → Spoken Content → Voices → English → download <b>Ava, Zoe or Evan (Premium)</b>. Then reopen LiftStreak and pick it here (marked ★).' : 'Tip: voices marked ★ sound the most natural. Your phone may let you download more in its text-to-speech settings.'}</div>`}`;
+  }
+
   // ---------- monthly report card ----------
   const now0 = () => dateOf(todayKey());
   const MONTH_FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -1954,18 +2064,40 @@ Judge only what is visible; never invent details. In "reason", speak to the user
   // silent until the first utterance happens inside a tap; both handled here.
   const voiceOK = 'speechSynthesis' in window;
   let voice = null, curU = null, sayT = 0, unlocked = false, blankU = null;
-  function pickVoice() {
-    try {
-      const vs = speechSynthesis.getVoices() || [], en = vs.filter((v) => /^en/i.test(v.lang));
-      voice = en.find((v) => v.localService && v.default) || en.find((v) => v.localService && /samantha|daniel|karen|rishi|moira|tessa/i.test(v.name))
-        || en.find((v) => v.localService) || en[0] || null;
-    } catch (e) { voice = null; }
+  // the most natural English voices first: iPhone Premium / Enhanced (neural) voices, then good standard ones.
+  // Novelty voices (Zarvox, Bubbles, ...) are left out.
+  const NOVELTY = /albert|bad news|bahh|bells|boing|bubbles|cellos|deranged|good news|hysterical|jester|junior|organ|pipe|ralph|superstar|trinoids|whisper|wobble|zarvox|fred|kathy|grandma|grandpa|eddy|flo|reed|rocko|sandy|shelley/i;
+  const GOOD = /ava|zoe|evan|samantha|daniel|karen|serena|tom|allison|susan|nathan|joelle|noelle|matilda|isha|rishi|moira|tessa|arthur|martha|catherine|gordon|aaron|nicky|siri/i;
+  function voiceScore(v) {
+    const id = `${v.name} ${v.voiceURI || ''}`;
+    let sc = 0;
+    if (/premium/i.test(id)) sc += 50; else if (/enhanced/i.test(id)) sc += 40;
+    else if (/neural|natural|wavenet|online/i.test(id)) sc += 35; else if (/google/i.test(id)) sc += 25;
+    if (/compact/i.test(id)) sc -= 5;
+    if (GOOD.test(v.name)) sc += 6;
+    if (v.localService) sc += 3;
+    const nl = (navigator.language || 'en-US').toLowerCase(), vl = String(v.lang || '').toLowerCase().replace('_', '-');
+    if (vl === nl) sc += 8; else if (vl === 'en-us' || vl === 'en-gb') sc += 3;
+    return sc;
   }
-  if (voiceOK) { pickVoice(); try { speechSynthesis.addEventListener('voiceschanged', pickVoice); } catch (e) {} }
+  function englishVoices() {
+    try {
+      const seen = new Set();
+      return (speechSynthesis.getVoices() || []).filter((v) => /^en/i.test(v.lang) && !NOVELTY.test(v.name) && !seen.has(v.name + v.lang) && seen.add(v.name + v.lang))
+        .sort((a, b) => voiceScore(b) - voiceScore(a));
+    } catch (e) { return []; }
+  }
+  const voiceTier = (v) => { const id = `${v.name} ${v.voiceURI || ''}`; return /premium/i.test(id) ? 'Premium' : /enhanced/i.test(id) ? 'Enhanced' : /neural|natural|wavenet|online/i.test(id) ? 'Natural' : ''; };
+  function pickVoice() {
+    const list = englishVoices(), want = S.settings.voiceName;
+    voice = (want && list.find((v) => v.name === want)) || list[0] || null;
+  }
+  const voiceRate = () => ({ slow: 0.92, normal: 1, fast: 1.1 })[S.settings.voiceRate || 'normal'];
+  if (voiceOK) { pickVoice(); try { speechSynthesis.addEventListener('voiceschanged', () => { pickVoice(); if (ui.tab === 'settings' && !document.querySelector('#voice-pick:focus')) render(); }); } catch (e) {} }
   function speakNow(text, opts) {
     const u = new SpeechSynthesisUtterance(text);
     if (voice) { u.voice = voice; u.lang = voice.lang; } else u.lang = 'en-US';
-    u.rate = (opts && opts.rate) || 1.05; u.pitch = 1; u.volume = 1;
+    u.rate = ((opts && opts.rate) || 1) * voiceRate(); u.pitch = 1; u.volume = 1;
     curU = u; // keep a reference so the browser doesn't drop it mid-sentence
     u.onend = u.onerror = () => { if (curU === u) curU = null; };
     if (speechSynthesis.paused) speechSynthesis.resume();
@@ -2576,8 +2708,21 @@ Judge only what is visible; never invent details. In "reason", speak to the user
       type: $('#ed-type').value, anim: $('#ed-anim').value, notes: $('#ed-notes').value.trim()
     };
     if (vals.repMax < vals.repMin) [vals.repMin, vals.repMax] = [vals.repMax, vals.repMin];
-    if (exId) Object.assign(w.exercises.find((x) => x.id === exId), vals);
+    let ex;
+    if (exId) { ex = w.exercises.find((x) => x.id === exId); Object.assign(ex, vals); }
     else w.exercises.push(Object.assign({ id: uid() }, vals));
+    // today's sets follow the new set count (done sets are kept unless you asked for fewer)
+    const k = ui.date, d = S.days[k], l = ex && d && d.log && d.log[ex.id];
+    if (l && plannedWo(k) === woId) {
+      const want = Math.max(vals.sets, isPun(k) ? punSets(ex) : 0);
+      while (l.sets.length < want) { const last = l.sets[l.sets.length - 1] || {}; l.sets.push({ w: last.w || '', r: last.r || '', done: false }); }
+      while (l.sets.length > want) {
+        const i = l.sets.map((x) => x.done).lastIndexOf(false);
+        l.sets.splice(i >= 0 ? i : l.sets.length - 1, 1);
+      }
+      if (!exDone(d, ex)) d.finished = false;
+      recordHist(ex, k); updatePR(ex, k);
+    }
     save(); closeModal(); rerenderAll();
   }
 
@@ -2597,8 +2742,9 @@ Judge only what is visible; never invent details. In "reason", speak to the user
       <div class="h2">🎙 Coach & figure</div>
       <div class="card">
         <div class="row"><div class="grow"><div class="bold">Voice coach</div><div class="muted small">Counts reps, rest and warm-up moves out loud. Works with AirPods.</div>
-          <button class="btn sm" data-act="voice-test" style="margin-top:6px">🔈 Test voice</button></div>
+          </div>
           <button class="check ${S.settings.voice !== false ? 'on' : ''}" data-act="toggle-voice">${CHECK_SVG}</button></div>
+        ${S.settings.voice !== false ? voiceSettingsHtml() : ''}
         <div class="row" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line)"><div class="grow"><div class="bold">Count reps from phone motion <span class="chip" style="cursor:default;padding:1px 7px;font-size:10px">beta</span></div><div class="muted small">Hold the phone or keep it in a pocket that moves with you. Off = the coach counts to the tempo.</div></div>
           <button class="check ${S.settings.motion ? 'on' : ''}" data-act="toggle-motion">${CHECK_SVG}</button></div>
         <div class="field" style="margin:12px 0 0;padding-top:12px;border-top:1px solid var(--line)"><label>Rep tempo (seconds down · pause · up)</label><div class="chips" style="margin-top:0">
@@ -2866,13 +3012,20 @@ Judge only what is visible; never invent details. In "reason", speak to the user
         if (node) node.classList.add('pop');
         break;
       }
+      case 'prog-m': {
+        ui.progM = t.dataset.v;
+        const w = S.workouts[plannedWo(k)], e = w && w.exercises.find((x) => x.id === t.dataset.ex), sb = t.closest('.seg-body');
+        if (e && sb) sb.innerHTML = progressHtml(e, w.color); break;
+      }
       case 'add-set': case 'rm-set': {
         const d = day(k, true), l = d.log[t.dataset.ex];
         if (a === 'add-set') { const last = l.sets[l.sets.length - 1] || {}; l.sets.push({ w: last.w || '', r: last.r || '', done: false }); d.finished = false; }
         else if (l.sets.length > 1) {
           const e = S.workouts[plannedWo(k)].exercises.find((x) => x.id === t.dataset.ex);
           if (punishInfo(k) && l.sets.length <= punSets(e)) { toast('⚔️', `Punishment day: at least ${punSets(e)} sets`); break; }
+          const wasDone = exDone(d, e);
           l.sets.pop();
+          afterSetChange(e, wasDone); break; // re-records history and PRs without the removed set
         }
         save(); refreshEx(t.dataset.ex); break;
       }
@@ -2961,11 +3114,12 @@ Judge only what is visible; never invent details. In "reason", speak to the user
       }
       case 'unit': S.settings.unit = t.dataset.v; save(); render(); break;
       case 'toggle-voice': S.settings.voice = S.settings.voice === false; save(); render(); if (S.settings.voice) say('Voice coach on'); else if (window.speechSynthesis) speechSynthesis.cancel(); break;
+      case 'voice-rate': S.settings.voiceRate = t.dataset.v; save(); render(); unlocked = false; unlockSpeech(); setTimeout(() => say('Ten. Nice and steady. Two more.'), 150); break;
       case 'voice-test':
         if (!voiceOK) { toast('🔇', 'This browser has no voice. Update iOS or open in Safari.'); break; }
         if (S.settings.voice === false) { S.settings.voice = true; save(); render(); }
         unlocked = false; unlockSpeech();
-        setTimeout(() => say('Voice coach ready. One. Two. Three.'), 150);
+        setTimeout(() => say("Hi! I'm your coach. Set one. Get ready. Three. Two. One. Go!"), 150);
         toast('🔈', voice ? `Speaking with ${voice.name}. No sound? Turn off silent mode and raise the volume.` : 'Speaking. No sound? Turn off silent mode and raise the volume.');
         break;
       case 'toggle-motion': S.settings.motion = !S.settings.motion; save(); render(); if (S.settings.motion && window.Coach) Coach.askMotion(); break;
@@ -3089,7 +3243,11 @@ Judge only what is visible; never invent details. In "reason", speak to the user
       const d = day(ui.date, true), l = d.log[t.dataset.ex];
       l.sets[+t.dataset.i][t.dataset.set] = t.value;
       const e = S.workouts[plannedWo(ui.date)].exercises.find((x) => x.id === t.dataset.ex);
-      if (l.sets[+t.dataset.i].done) { recordHist(e, ui.date); updatePR(e, ui.date); }
+      if (l.sets[+t.dataset.i].done) {
+        recordHist(e, ui.date); updatePR(e, ui.date);
+        clearTimeout(ui.progT);
+        ui.progT = setTimeout(() => { const sb = $(`#ex-${e.id} .seg-body`); if (sb && exTab() === 'prog') sb.innerHTML = progressHtml(e, S.workouts[plannedWo(ui.date)].color); }, 500);
+      }
       save();
     } else if (t.dataset.wfield) {
       S.workouts[ui.planWo][t.dataset.wfield] = t.value; save();
@@ -3103,6 +3261,7 @@ Judge only what is visible; never invent details. In "reason", speak to the user
     else if (t.dataset.proof) handleProofFile(t);
     else if (t.id === 'import-file' && t.files[0]) importData(t.files[0]);
     else if (t.id === 'c-type') { ui.cardioType = t.value; updateEst(); }
+    else if (t.id === 'voice-pick') { S.settings.voiceName = t.value; save(); pickVoice(); unlocked = false; unlockSpeech(); setTimeout(() => say("Hi, I'll be your coach today. Let's go!"), 150); }
     else if (t.dataset.sched !== undefined) { S.schedule[t.dataset.sched] = t.value || null; save(); if (restDaysNow() === 2) render(); }
     else if (t.dataset.actChange === 'rest-d2') { setRestDays(2, +t.value); render(); toast('💤', `Second rest day: ${DAYS[+t.value]}`); }
     else if (t.dataset.setting) {
