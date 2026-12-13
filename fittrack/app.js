@@ -1618,7 +1618,7 @@
         <label class="btn">📷 Camera<input type="file" accept="image/*" capture="environment" hidden data-exc-photo="1"></label>
         <label class="btn">🖼 Library<input type="file" accept="image/*" hidden data-exc-photo="1"></label>
       </div>
-      <p class="muted tiny" style="line-height:1.5">${S.settings.aiKey ? '🤖 Claude will check that the photos really support your reason before the day is excused.' : '🤝 Honour system: no AI key is set, so the excuse is accepted with your photos. Add a key under More → AI proof check to have Claude verify proof.'}
+      <p class="muted tiny" style="line-height:1.5">${S.settings.aiKey ? '🤖 Claude will check that the photos really support your reason before the day is excused.' : '🤝 Honour system: no AI key is set, so the excuse is accepted with your photos. Add a key under More → AI to have Claude verify proof.'}
         Photos must be taken between 7 days before and 3 days after the dates. Up to ${S.settings.excuseMonth} excused days a month (trips don't count towards this).</p>
       <button class="btn primary block" data-act="exc-submit" id="exc-submit">Submit</button>
       <button class="btn block" data-act="close-modal" style="margin-top:8px">Cancel</button>`);
@@ -1676,7 +1676,7 @@ Judge only what is visible; never invent details. In "reason", speak to the user
         output_config: { effort: 'medium', format: { type: 'json_schema', schema: EXC_SCHEMA } }
       }).finalMessage();
     } catch (err) {
-      if (err instanceof Anthropic.AuthenticationError) throw new Error('The API key was not accepted. Check it under More → AI proof check.');
+      if (err instanceof Anthropic.AuthenticationError) throw new Error('The API key was not accepted. Check it under More → AI.');
       if (err instanceof Anthropic.PermissionDeniedError) throw new Error('This API key is not allowed to use the model.');
       if (err instanceof Anthropic.RateLimitError) throw new Error('Too many requests right now. Try again in a minute.');
       if (err instanceof Anthropic.BadRequestError) throw new Error(/credit/i.test(err.message) ? 'Your Anthropic account is out of credit.' : 'The request was rejected: ' + err.message);
@@ -2684,6 +2684,7 @@ Judge only what is visible; never invent details. In "reason", speak to the user
       <div class="card">${exs || '<div class="empty-state"><div class="e">🏋️</div><div class="muted">No exercises yet</div></div>'}
         <button class="btn block" data-act="new-ex" style="margin-top:10px">＋ Add exercise</button>
       </div>
+      ${window.AICheck ? AICheck.planHtml(w) : ''}
       <button class="btn block danger" data-act="del-wo">Delete ${esc(w.name)}</button>` : ''}
       <div class="h2">${restDaysNow() === 2 ? 'Workouts and main rest day' : 'Weekly schedule'}</div>
       <div class="card">${sched}</div>
@@ -2849,7 +2850,8 @@ Judge only what is visible; never invent details. In "reason", speak to the user
       <p class="muted" style="margin-top:-6px">Which day do you want to do it? You can change this any time in Plan → Weekly schedule.</p>
       <div class="days-pick">${[1, 2, 3, 4, 5, 6, 0].map((dw) => { const cur = S.schedule[dw]; return `<button class="day-btn" data-act="tpl-day" data-wo="${id}" data-d="${dw}">
         <b>${DAYS[dw].slice(0, 3)}</b><span>${cur && S.workouts[cur] ? esc(S.workouts[cur].name) : 'Rest'}</span></button>`; }).join('')}</div>
-      <button class="btn block" data-act="close-modal" style="margin-top:12px">Not now</button>`);
+      <button class="btn block" data-act="aic-run" data-wo="${id}" style="margin-top:12px">🤖 Ask AI to check it</button>
+      <button class="btn block" data-act="close-modal" style="margin-top:8px">Not now</button>`);
   }
   function pickLib(name) {
     const x = ExLib.find(name); if (!x) return;
@@ -2924,9 +2926,9 @@ Judge only what is visible; never invent details. In "reason", speak to the user
       </div>
       <div class="card"><div class="row"><div class="grow"><div class="bold">Warm-up and stretches</div><div class="muted small">A ~3 min warm-up before lifting and ~2 min of stretches after, picked for the muscles you train. Lifting only counts with both.</div></div>
         <button class="check ${S.settings.warmup !== false ? 'on' : ''}" data-act="toggle-warm">${CHECK_SVG}</button></div></div>
-      <div class="h2">🤖 AI proof check (optional)</div>
+      <div class="h2">🤖 AI (optional)</div>
       <div class="card">
-        <div class="muted small" style="margin-bottom:10px;line-height:1.5">With your own Anthropic API key, Claude checks the proof photos for excused days before accepting them. Without a key, excuses use the honour system. The key stays on this phone and is not included in backups; each check costs a few cents on your Anthropic account.</div>
+        <div class="muted small" style="margin-bottom:10px;line-height:1.5">With your own Anthropic API key, Claude can <b style="color:var(--text)">check any workout</b> (Plan → Ask AI to check) and suggest a better order and other changes, and it checks the proof photos for excused days before accepting them. Without a key, excuses use the honour system. The key stays on this phone and is not included in backups; each check costs a few cents on your Anthropic account.</div>
         <div class="field" style="margin-bottom:10px"><label>Anthropic API key</label><input class="input" type="password" id="ai-key" autocomplete="off" placeholder="sk-ant-…" value="${esc(S.settings.aiKey)}"></div>
         <div class="row" style="gap:8px"><button class="btn sm primary" data-act="ai-save">Save key</button>${S.settings.aiKey ? '<button class="btn sm" data-act="ai-test">Test</button><button class="btn sm danger" data-act="ai-clear">Remove</button>' : ''}<span class="muted tiny" id="ai-test-out"></span></div>
       </div>

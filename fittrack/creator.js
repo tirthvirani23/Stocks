@@ -278,7 +278,8 @@
       <p class="muted" style="margin-top:-6px">Which days? Tap one or more. You can change this in Plan any time.</p>
       <div class="days-pick">${[1, 2, 3, 4, 5, 6, 0].map((dw) => { const cur = A.S.schedule[dw]; return `<button class="day-btn" data-act="cr-day" data-d="${dw}">
         <b>${A.DAYS[dw].slice(0, 3)}</b><span>${cur && A.S.workouts[cur] ? A.esc(A.S.workouts[cur].name) : 'Rest'}</span></button>`; }).join('')}</div>
-      <button class="btn primary block" data-act="cr-days-save" data-wo="${id}" style="margin-top:12px">Done</button>`);
+      <button class="btn primary block" data-act="cr-days-save" data-wo="${id}" style="margin-top:12px">Done</button>
+      <button class="btn block" data-act="cr-days-save" data-wo="${id}" data-ai="1" style="margin-top:8px">🤖 Done, then ask AI to check it</button>`);
   }
 
   document.addEventListener('click', (ev) => {
@@ -313,6 +314,7 @@
         const id = t.dataset.wo, s = A.ui.crDays || new Set();
         s.forEach((d) => { A.S.schedule[d] = id; });
         A.save(); A.closeModal(); A.setTab('plan');
+        if (t.dataset.ai && window.AICheck) { AICheck.check(id); break; }
         A.toast('📅', s.size ? `${A.S.workouts[id].name} is on ${[...s].sort((x, y) => ((x + 6) % 7) - ((y + 6) % 7)).map((d) => A.DAYS[d].slice(0, 3)).join(', ')}` : `${A.S.workouts[id].name} saved. Pick its days in Plan`);
         break;
       }
