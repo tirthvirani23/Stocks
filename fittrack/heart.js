@@ -6,12 +6,14 @@
 
   const SUM_SCHEMA = {
     type: 'object', additionalProperties: false,
-    required: ['shot1_ok', 'shot2_ok', 'same_workout', 'date_shown', 'matches_day', 'activity', 'device', 'start_time', 'duration_min', 'calories', 'distance_km', 'steps', 'pace', 'avg_hr', 'max_hr', 'cardio_load', 'zone_minutes', 'zones', 'zone_bpm', 'curve', 'note'],
+    required: ['shot1_ok', 'shot2_ok', 'same_workout', 'date_shown', 'matches_day', 'activity', 'device', 'start_time', 'duration_min', 'calories', 'calories_unit', 'distance', 'distance_unit', 'steps', 'pace', 'pace_unit', 'avg_hr', 'max_hr', 'cardio_load', 'zone_minutes', 'zones', 'zone_bpm', 'curve', 'note'],
     properties: {
       shot1_ok: { type: 'boolean' }, shot2_ok: { type: 'boolean' }, same_workout: { type: 'boolean' },
       date_shown: { type: 'string' }, matches_day: { type: 'string', enum: ['yes', 'no', 'unclear'] },
       activity: { type: 'string' }, device: { type: 'string' }, start_time: { type: 'string' }, duration_min: { type: 'number' },
-      calories: { type: 'integer' }, distance_km: { type: 'number' }, steps: { type: 'integer' }, pace: { type: 'string' },
+      calories: { type: 'integer' }, calories_unit: { type: 'string', enum: ['kcal', 'kJ', 'none'] },
+      distance: { type: 'number' }, distance_unit: { type: 'string', enum: ['km', 'm', 'mi', 'yd', 'ft', 'none'] }, steps: { type: 'integer' },
+      pace: { type: 'string' }, pace_unit: { type: 'string', enum: ['per_km', 'per_mi', 'per_100m', 'kmh', 'mph', 'none'] },
       avg_hr: { type: 'integer' }, max_hr: { type: 'integer' }, cardio_load: { type: 'number' }, zone_minutes: { type: 'integer' },
       zones: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['name', 'minutes'], properties: { name: { type: 'string' }, minutes: { type: 'number' } } } },
       zone_bpm: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['name', 'from_bpm'], properties: { name: { type: 'string' }, from_bpm: { type: 'integer' } } } },
@@ -34,7 +36,7 @@
 - Screenshot 2 (shot2_ok) must be the heart-rate zones part of a Fitbit exercise page: the workout's heart-rate graph and/or "Time in each zone" (Light, Moderate, Vigorous, Peak).
 A treadmill photo, a gym photo, the Fitbit Today dashboard, a whole-day heart-rate screen, another app or any other image does not count for either. same_workout: false only if the two clearly show different workouts (for example a different time, date or duration).
 - date_shown: as printed on screenshot 1 ("Today, 1:23PM" -> "Today"). matches_day: "yes" if it matches the expected date ("Today" counts when the expected date is today, "Yesterday" when it is yesterday), "no" if it clearly shows another date, "unclear" if none.
-- Copy every number exactly as printed; use 0 or "" for anything not shown, never guess. activity: the name (e.g. "Treadmill run"). device: as printed (e.g. "Fitbit Air"). start_time: 24-hour HH:MM. duration_min: minutes with seconds as a decimal (21 min 35 secs -> 21.58). distance_km: convert miles x 1.609 (1.72 mi -> 2.77). pace: as printed, e.g. 12'32" /mi. zone_minutes: the "Zone min" value. zones: each zone in "Time in each zone" with its minutes (include zones with 0). zone_bpm: the bpm where each zone starts if the graph marks them (e.g. Moderate 119, Vigorous 143, Peak 173). curve: read the workout graph about every 2 minutes as {time HH:MM, bpm}.
+- Copy every number exactly as printed; use 0 or "" for anything not shown, never guess. activity: the name (e.g. "Treadmill run"). device: as printed (e.g. "Fitbit Air"). start_time: 24-hour HH:MM. duration_min: minutes with seconds as a decimal (21 min 35 secs -> 21.58). calories: the number as printed; calories_unit: kcal (Fitbit's "Cal" or "Calories" are kcal) or kJ. distance: the number exactly as printed and distance_unit its unit (1.72 mi -> 1.72, "mi"); never convert, the app converts. pace: the time exactly as printed without the unit (12'32" /mi -> "12:32", 7:47 /km -> "7:47"; a speed like 8.2 mph -> "8.2") and pace_unit: per_km, per_mi, per_100m, kmh or mph. zone_minutes: the "Zone min" value. zones: each zone in "Time in each zone" with its minutes (include zones with 0). zone_bpm: the bpm where each zone starts if the graph marks them (e.g. Moderate 119, Vigorous 143, Peak 173). curve: read the workout graph about every 2 minutes as {time HH:MM, bpm}.
 - note: one short, friendly sentence for the user about the workout, or which screenshot is wrong and why.`;
   const DAY_SYS = `You read a screenshot from the Fitbit app for a fitness streak app. The user must upload the WHOLE-DAY HEART RATE screen (the heart-rate graph across the day, usually with resting heart rate, and often the day's range or zones). An exercise summary, the Today dashboard alone, a sleep screen, a photo or another app does not count.
 - is_heart_rate_day: true only if it shows the heart rate across the day.
@@ -46,6 +48,17 @@ A treadmill photo, a gym photo, the Fitbit Today dashboard, a whole-day heart-ra
 
   const TYPES = [[/run|jog/i, 'Run'], [/treadmill/i, 'Walk + Jog'], [/hik|incline/i, 'Incline walk'], [/walk/i, 'Brisk walk'], [/bik|cycl|spin/i, 'Bike'], [/ellip|cross/i, 'Elliptical'],
     [/row/i, 'Rowing'], [/swim/i, 'Swim'], [/stair|step/i, 'Stairs']];
+  // the app is metric: convert whatever units the screenshot shows (miles, yards, feet, mph, kJ)
+  const KM = { km: 1, m: 0.001, mi: 1.609344, yd: 0.0009144, ft: 0.0003048 };
+  const toKm = (v, u) => (v > 0 ? Math.round(v * (KM[u] || 1) * 1000) / 1000 : 0);
+  const kcal = (r) => (r.calories > 0 ? Math.round(r.calories_unit === 'kJ' ? r.calories / 4.184 : r.calories) : 0);
+  function paceSec(p, u) {
+    const t = String(p || '').trim(); if (!t || u === 'none') return 0;
+    if (u === 'kmh' || u === 'mph') { const v = parseFloat(t); return v > 0 ? 3600 / (u === 'mph' ? v * 1.609344 : v) : 0; }
+    const m = t.match(/(\d+)\s*(?:'|:|′|m)\s*(\d{1,2})?/); if (!m) return 0;
+    const sec = +m[1] * 60 + (+m[2] || 0);
+    return Math.round(u === 'per_mi' ? sec / 1.609344 : u === 'per_100m' ? sec * 10 : sec);
+  }
   const typeOf = (a) => (TYPES.find((t) => t[0].test(a || '')) || [0, 'Other'])[1];
   const pad = (n) => String(n).padStart(2, '0');
   const hm = (ms) => { const d = new Date(ms); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
@@ -127,15 +140,15 @@ A treadmill photo, a gym photo, the Fitbit Today dashboard, a whole-day heart-ra
         d.heart = { rest: r.resting_hr || 0, min: r.low_hr || 0, max: r.high_hr || 0, wAvg: r.workout_avg_hr || 0, wMax: r.workout_max_hr || 0,
           curve: (r.curve || []).filter((x) => /^\d{1,2}:\d{2}$/.test(x.time) && x.bpm > 25 && x.bpm < 230).slice(0, 30), at: Date.now() };
       } else {
-        d.cardioHR = { avg: r.avg_hr || 0, max: r.max_hr || 0, activity: r.activity || '', device: r.device || '', start: r.start_time || '', dur: r.duration_min || 0, cal: r.calories || 0,
-          km: r.distance_km || 0, steps: r.steps || 0, pace: r.pace || '', load: r.cardio_load || 0, azm: r.zone_minutes || 0,
+        d.cardioHR = { avg: r.avg_hr || 0, max: r.max_hr || 0, activity: r.activity || '', device: r.device || '', start: r.start_time || '', dur: r.duration_min || 0, cal: kcal(r),
+          km: toKm(r.distance, r.distance_unit), steps: r.steps || 0, paceSec: paceSec(r.pace, r.pace_unit), pace: '', load: r.cardio_load || 0, azm: r.zone_minutes || 0,
           zones: (r.zones || []).filter((z) => z.name && z.minutes >= 0).slice(0, 6), zoneBpm: (r.zone_bpm || []).slice(0, 6),
           curve: (r.curve || []).filter((x) => /^\d{1,2}:\d{2}$/.test(x.time) && x.bpm > 25 && x.bpm < 230).slice(0, 60), note: r.note || '', at: Date.now() };
         // nothing logged yet: log the workout from the summary
         if (!(d.cardio || []).length && r.duration_min > 0) {
           const type = typeOf(r.activity), min = Math.round(r.duration_min);
-          const cal = r.calories || A.kcalFor(type, min);
-          d.cardio.push({ id: A.uid(), type, min, cal, km: r.distance_km ? Math.round(r.distance_km * 1000) / 1000 : 0, est: !r.calories, at: Date.now(), fitbit: true });
+          const cal = kcal(r) || A.kcalFor(type, min);
+          d.cardio.push({ id: A.uid(), type, min, cal, km: Math.round(toKm(r.distance, r.distance_unit) * 1000) / 1000, est: !kcal(r), at: Date.now(), fitbit: true });
           setTimeout(() => A.toast('🏃', `Logged ${type} · ${min} min · ${cal} kcal from your Fitbit summary`), 1800);
         }
       }

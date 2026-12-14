@@ -1425,7 +1425,21 @@
   const distU = () => (isMi() ? 'mi' : 'km');
   const toDist = (km) => (isMi() ? km / 1.609344 : km);
   const fromDist = (v) => (isMi() ? v * 1.609344 : v);
-  const fmtDist = (km) => `${Math.round(toDist(km) * 100) / 100} ${distU()}`;
+  // metric everywhere: under 1 km shows metres
+  const fmtDist = (km) => (km > 0 && km < 1 ? `${Math.round(km * 1000)} m` : `${Math.round(toDist(km) * 100) / 100} ${distU()}`);
+  // Fitbit pace as min:ss per km (older saves may hold the screenshot's text, e.g. 12'32" /mi)
+  function paceKm(h) {
+    if (!h) return '';
+    let sec = h.paceSec;
+    if (!(sec > 0) && h.pace) {
+      const m = String(h.pace).match(/(\d+)\s*(?:'|:|′|min)\s*(\d{1,2})?/), mi = /mi|mile/i.test(h.pace);
+      if (m) sec = (+m[1] * 60 + (+m[2] || 0)) / (mi ? 1.609344 : 1);
+    }
+    if (!(sec > 0) && h.dur && h.km) sec = (h.dur * 60) / h.km;
+    if (!(sec > 0)) return '';
+    const mm = Math.floor(sec / 60), ss = Math.round(sec % 60);
+    return ss === 60 ? `${mm + 1}:00 /km` : `${mm}:${pad(ss)} /km`;
+  }
   const fmtClock = (sec) => { sec = Math.max(0, Math.floor(sec)); const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60; return h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`; };
   const fmtPace = (min, km) => { if (!min || !km) return ''; const p = min / toDist(km); let m = Math.floor(p), s = Math.round((p - m) * 60); if (s === 60) { m++; s = 0; } return `${m}:${pad(s)} /${distU()}`; };
 
@@ -2465,7 +2479,7 @@ Judge only what is visible; never invent details. In "reason", speak to the user
     if (h.cal) it.push(['🔥', h.cal, 'kcal']);
     if (h.km) it.push(['📏', fmtDist(h.km), '']);
     if (h.steps) it.push(['👣', h.steps.toLocaleString(), 'steps']);
-    if (h.pace) it.push(['⚡', h.pace, 'pace']);
+    if (paceKm(h)) it.push(['⚡', paceKm(h), 'pace']);
     if (h.avg) it.push(['❤️', h.avg, 'avg bpm']);
     if (h.max) it.push(['📈', h.max, 'max bpm']);
     if (h.load) it.push(['🫀', h.load, 'cardio load']);
@@ -3036,8 +3050,7 @@ Judge only what is visible; never invent details. In "reason", speak to the user
       <div class="top"><div><div class="sub">Settings</div><h1>More</h1></div></div>
       <div class="card">
         <div class="field" style="margin-bottom:10px"><label>Your name (shown on share cards)</label><input class="input" data-profile="name" value="${esc(S.profile.name)}" placeholder="Name"></div>
-        <div class="field" style="margin-bottom:10px"><label>Weight unit</label><div class="chips" style="margin-top:0">
-          ${['kg', 'lb'].map((u) => `<button class="chip ${S.settings.unit === u ? 'on' : ''}" data-act="unit" data-v="${u}">${u}</button>`).join('')}</div></div>
+        <div class="field" style="margin-bottom:10px"><label>Units</label><div class="muted small">Metric: kg and g, km, m and cm. Imperial numbers on screenshots are converted for you.</div></div>
         <div class="field"><label>Appearance</label><div class="chips" style="margin-top:0">
           ${[['dark', '🌙 Night'], ['light', '☀️ Day'], ['auto', '🌓 Auto']].map(([m, l]) => `<button class="chip ${(S.settings.mode || 'dark') === m ? 'on' : ''}" data-act="mode" data-v="${m}">${l}</button>`).join('')}</div>
           <div class="muted tiny" style="margin-top:6px">Auto follows your phone's light or dark setting.</div></div>
@@ -3435,7 +3448,6 @@ Judge only what is visible; never invent details. In "reason", speak to the user
         S.workouts[woId].exercises = S.workouts[woId].exercises.filter((x) => x.id !== exId);
         save(); closeModal(); rerenderAll(); break;
       }
-      case 'unit': S.settings.unit = t.dataset.v; save(); render(); break;
       case 'toggle-voice': S.settings.voice = S.settings.voice === false; save(); render(); if (S.settings.voice) say('Voice coach on'); else if (window.speechSynthesis) speechSynthesis.cancel(); break;
       case 'voice-rate': S.settings.voiceRate = t.dataset.v; save(); render(); unlocked = false; unlockSpeech(); setTimeout(() => say('Ten. Nice and steady. Two more.'), 150); break;
       case 'voice-test':
@@ -3637,6 +3649,19 @@ Judge only what is visible; never invent details. In "reason", speak to the user
     S.settings.fitbitFrom = [S.settings.fitbitFrom || '', tmr, first].sort().pop();
     S.settings.fitbitV = 2; save();
   }
+  // metric only (kg, g, km, m, cm): anyone who used lb has every logged weight converted once
+  if ((S.settings.unitsV || 0) < 1) {
+    if (S.settings.unit === 'lb') {
+      const kg = (w) => { const n = num(w); return n > 0 ? String(Math.round(n * 0.45359237 * 4) / 4) : w; };
+      for (const k in S.days) {
+        const d = S.days[k];
+        for (const id in d.log || {}) for (const x of d.log[id].sets || []) x.w = kg(x.w);
+        for (const id in d.prs || {}) d.prs[id].w = +kg(d.prs[id].w);
+      }
+      for (const key in S.hist || {}) for (const h of S.hist[key]) for (const x of h.sets || []) x.w = +kg(x.w);
+    }
+    S.settings.unit = 'kg'; S.settings.unitsV = 1; save();
+  }
   scheduleNight();
   snapshotDaily();
   render();
@@ -3651,7 +3676,7 @@ Judge only what is visible; never invent details. In "reason", speak to the user
   }
   // what coach.js and creator.js use
   window.LSAPI = {
-    get S() { return S; }, get ver() { return ver; }, allStreaks, progressHtml, allPRs, firstKey, excusedSet, dateOf, MONTHS, MONTH_FULL, cardioTotals, proteinProgress, isMi: () => isMi(), fitOn, removeProof, blobToB64, Photos, todayKey, dayStatus, fmtDist, celebrate, snapshot, kcalFor, cType, CARDIO_TYPES, num, setFeel, summaryModal, ui, save, day, plannedWo, exDone, afterSetChange, refreshEx, renderSheet, render, rerenderAll, setTab,
+    get S() { return S; }, get ver() { return ver; }, allStreaks, progressHtml, allPRs, firstKey, excusedSet, dateOf, MONTHS, MONTH_FULL, cardioTotals, proteinProgress, isMi: () => isMi(), paceKm, fitOn, removeProof, blobToB64, Photos, todayKey, dayStatus, fmtDist, celebrate, snapshot, kcalFor, cType, CARDIO_TYPES, num, setFeel, summaryModal, ui, save, day, plannedWo, exDone, afterSetChange, refreshEx, renderSheet, render, rerenderAll, setTab,
     showModal, closeModal, toast, beep, say, keepAwake, esc, uid, exKey, mountAnims, openRoutine, warmNeeded, isWarm, cardioWarm,
     liftProgress, animFor, tempoObj, TEMPOS, stopTimer, addWorkout, chooseDayModal, tplCards, renderTplRes, tplById, tplExercises, COLORS, DAYS, CHECK_SVG,
     unlockAudio() { unlockSpeech(); try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); } catch (e) {} },
