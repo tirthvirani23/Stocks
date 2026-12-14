@@ -58,15 +58,15 @@
     // strength
     o.lifts = Lifts.data(from === first ? '' : from, today).filter((x) => x.inP.length);
     // muscles (lifting)
-    const weeks = Math.max(1, days.length / 7);
+    const weeks = days.length ? A.wk.count(days[0].k, days[days.length - 1].k) : 1; // 6 training days a week (calendar weeks before that)
     const ses = Heat._sessions();
     const v = Heat.volume(ses, from, today); for (const m in v) v[m] /= weeks;
     o.mus = v; o.weeks = weeks;
     o.groups = Heat.groupSets(ses, from, today).map((s, i) => ({ nm: Heat.WGOAL[i][0], v: s / weeks, need: Heat.WGOAL[i][2] }));
-    const wk = {}; for (const x of days) { const m = monK(x.k); wk[m] = wk[m] || { sets: 0, min: 0, pts: 0 }; wk[m].sets += x.sets; }
+    const wk = {}; for (const x of days) { const m = A.wk.of(x.k); wk[m] = wk[m] || { sets: 0, min: 0, pts: 0 }; wk[m].sets += x.sets; }
     // cardio
     o.cList = Heat.cardioList().filter((x) => x.d >= from && x.d <= today);
-    for (const x of o.cList) { const m = monK(x.d); if (wk[m]) { wk[m].min += x.min; wk[m].pts += Heat.pts(x); } }
+    for (const x of o.cList) { const m = A.wk.of(x.d); if (wk[m]) { wk[m].min += x.min; wk[m].pts += Heat.pts(x); } }
     o.weeksList = Object.keys(wk).sort().map((m) => Object.assign({ m }, wk[m]));
     o.cMin = o.cList.reduce((a, x) => a + x.min, 0); o.cCal = o.cList.reduce((a, x) => a + x.cal, 0); o.cKm = o.cList.reduce((a, x) => a + x.km, 0);
     o.cPts = o.cList.reduce((a, x) => a + Heat.pts(x), 0);
