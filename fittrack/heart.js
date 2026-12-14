@@ -150,6 +150,23 @@ A treadmill photo, a gym photo, the Fitbit Today dashboard, a whole-day heart-ra
           const cal = kcal(r) || A.kcalFor(type, min);
           d.cardio.push({ id: A.uid(), type, min, cal, km: Math.round(toKm(r.distance, r.distance_unit) * 1000) / 1000, est: !kcal(r), at: Date.now(), fitbit: true });
           setTimeout(() => A.toast('🏃', `Logged ${type} · ${min} min · ${cal} kcal from your Fitbit summary`), 1800);
+        } else if (r.duration_min > 0) {
+          // you logged it yourself: Fitbit's numbers replace yours on the matching entry (the one already corrected,
+          // else the closest in minutes). The old numbers are kept for Undo; an undone entry is left alone.
+          // only an entry close to Fitbit's time (within 10 min or half the workout), never after you pressed Undo
+          const near = (e) => Math.abs(A.num(e.min) - r.duration_min) <= Math.max(10, r.duration_min * 0.5);
+          const list = d.cardio.some((e) => e.keep) ? [] : d.cardio.filter((e) => e.fitbit || near(e));
+          const best = list.find((e) => e.fitbit) || list.reduce((a2, x) => (a2 && Math.abs(A.num(a2.min) - r.duration_min) <= Math.abs(A.num(x.min) - r.duration_min) ? a2 : x), null);
+          if (best) {
+            const nv = { min: Math.round(r.duration_min), cal: kcal(r) || A.num(best.cal), km: Math.round(toKm(r.distance, r.distance_unit) * 1000) / 1000 || A.num(best.km) };
+            const changed = nv.min !== A.num(best.min) || nv.cal !== A.num(best.cal) || Math.abs(nv.km - A.num(best.km)) > 0.005;
+            if (changed) {
+              if (!best.prev && !best.fitbit) best.prev = { min: best.min, cal: best.cal, km: best.km || 0, est: !!best.est };
+              const was = `${A.num(best.min)} min · ${A.num(best.cal)} kcal${A.num(best.km) ? ' · ' + A.fmtDist(A.num(best.km)) : ''}`;
+              Object.assign(best, nv, { est: false, fitbit: true });
+              setTimeout(() => A.toast('⌚', `Corrected from Fitbit: ${nv.min} min · ${nv.cal} kcal${nv.km ? ' · ' + A.fmtDist(nv.km) : ''} (was ${was})`), 1800);
+            }
+          }
         }
       }
       A.save(); A.render(); if (A.rerenderAll) A.rerenderAll();
