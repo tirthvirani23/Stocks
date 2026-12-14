@@ -69,10 +69,18 @@
     }
     return v;
   }
-  const PER = { week: [7, 'This week', 'last 7 days'], m1: [28, '4 weeks', 'weekly average, last 4 weeks'], m3: [84, '3 months', 'weekly average, last 12 weeks'] };
+  // weeks come from LSAPI.wk: 6 training days a week (rest days don't count), calendar weeks before that started
+  const WK = () => L().wk;
+  function span(per) {
+    const today = keyOf(addDays(0));
+    if (per === 'week') return [WK().of(today), today, 1];
+    const from = keyOf(addDays(1 - PER[per][0]));
+    return [from, today, WK().count(from, today)];
+  }
+  const PER = { week: [7, 'This week', 'this week'], m1: [28, '4 weeks', 'weekly average, last 4 weeks'], m3: [84, '3 months', 'weekly average, last 12 weeks'] };
   function setsPerWeek(list, per) {
-    const [days] = PER[per], v = volume(list, keyOf(addDays(1 - days)), keyOf(addDays(0)));
-    for (const m in v) v[m] = v[m] / (days / 7);
+    const [from, to, n] = span(per), v = volume(list, from, to);
+    for (const m in v) v[m] = v[m] / n;
     return v;
   }
   function lastTrained(list) {
@@ -171,11 +179,9 @@
       ${figure(FRONT, colOf, 0, 'FRONT', pal)}${figure(BACK, colOf, 220, 'BACK', pal)}</svg>`;
   }
 
-  // ---------- weekly goal: every muscle group 10+ sets in a calendar week (Mon–Sun) ----------
+  // ---------- weekly goal: every muscle group 10+ sets in a week (6 workouts plus their rest days) ----------
   const WGOAL = [['Chest', ['chestU', 'chestM', 'chestL'], 10], ['Back', ['lats', 'midback', 'traps'], 10], ['Shoulders', ['deltF', 'deltS', 'deltR'], 10],
     ['Arms', ['biceps', 'brach', 'triceps'], 10], ['Legs', ['quads', 'hams', 'glutes', 'gluteMed', 'adductors'], 10], ['Core', ['abs', 'obliques'], 6]];
-  const monday = (d) => { const x = new Date(d); x.setHours(12, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
-  const keyPlus = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return keyOf(x); };
   // sets per group: a set counts once for a group if it is a main muscle there, half if only a helper
   function groupSets(list, from, to) {
     const out = WGOAL.map(() => 0);
@@ -188,11 +194,11 @@
     }
     return out;
   }
-  function weekGoal(date) {
-    const mon = monday(date || addDays(0)), from = keyOf(mon), to = keyPlus(mon, 6);
+  function weekGoal(k) {
+    const days = WK().days(k || keyOf(addDays(0))), from = days[0], to = days[days.length - 1];
     const v = groupSets(sessions(), from, to);
     const groups = WGOAL.map(([nm, , need], i) => ({ nm, v: v[i], need, ok: v[i] >= need }));
-    return { from, to, groups, done: groups.filter((g) => g.ok).length, all: groups.every((g) => g.ok) };
+    return { from, to, days, groups, done: groups.filter((g) => g.ok).length, all: groups.every((g) => g.ok) };
   }
   let fwCache = 0, fwVer = -1;
   function fullWeeks() {
@@ -200,17 +206,17 @@
     if (fwVer === A.ver) return fwCache;
     const list = sessions(); fwVer = A.ver; fwCache = 0;
     if (!list.length) return 0;
-    const first = list.reduce((a, x) => (x.d < a ? x.d : a), list[0].d), [y, m, d] = first.split('-').map(Number);
-    for (let w = monday(new Date(y, m - 1, d, 12)); keyOf(w) <= keyOf(addDays(0)); w.setDate(w.getDate() + 7)) if (weekGoal(w).all) fwCache++;
+    const first = list.reduce((a, x) => (x.d < a ? x.d : a), list[0].d), today = keyOf(addDays(0));
+    for (let w = WK().of(first); w <= today; w = A.dateKeyPlus(WK().end(w), 1)) if (weekGoal(w).all) fwCache++;
     return fwCache;
   }
   function goalCard() {
-    const g = weekGoal(), left = 7 - ((addDays(0).getDay() + 6) % 7) - 1;
+    const today = keyOf(addDays(0)), g = weekGoal(), left = g.days.filter((x) => x > today).length;
     return `<div class="card hm-goal ${g.all ? 'won' : ''}">
       <div class="row" style="justify-content:space-between"><div class="bold">${g.all ? '✅ Full-body week!' : '🎯 This week: every muscle group'}</div>
         <div class="muted small">${g.all ? '+25 🪙' : `${g.done}/6 · ${left === 0 ? 'last day' : `${left} day${left === 1 ? '' : 's'} left`}`}</div></div>
       <div class="hm-goal-g">${g.groups.map((x) => `<div class="${x.ok ? 'ok' : ''}"><i style="--p:${Math.min(100, (x.v / x.need) * 100)}%"></i><b>${x.ok ? '✓' : r1(x.v)}</b><span>${x.nm}</span></div>`).join('')}</div>
-      <div class="muted tiny" style="margin-top:6px">${g.all ? `Every group got its sets this week. ${fullWeeks()} full-body week${fullWeeks() === 1 ? '' : 's'} so far.` : 'Goal: 10+ sets for chest, back, shoulders, arms and legs, 6+ for core (Mon–Sun). +25 🪙 when you get there.'}</div>
+      <div class="muted tiny" style="margin-top:6px">${g.all ? `Every group got its sets this week. ${fullWeeks()} full-body week${fullWeeks() === 1 ? '' : 's'} so far.` : 'Goal: 10+ sets for chest, back, shoulders, arms and legs, 6+ for core, in one week (6 workouts plus their rest days). +25 🪙 when you get there.'}</div>
     </div>`;
   }
   // a front/back map of one day's sets, with fixed colours, for the workout summary
@@ -245,7 +251,6 @@
   const EFFORT = [[4, 'Easy', '#5b8def'], [6, 'Steady', '#39d98a'], [8, 'Tempo', '#ffbf47'], [99, 'Hard', '#ff5a4e']];
   const cMet = (t) => C_MET[t] || 5;
   const effortOf = (t) => EFFORT.findIndex((e) => cMet(t) < e[0]);
-  const monK = (k) => { const [y, m, d] = k.split('-').map(Number), dt = new Date(y, m - 1, d, 12); dt.setDate(dt.getDate() - ((dt.getDay() + 6) % 7)); return keyOf(dt); };
   function cardioList() {
     const S = L().S, out = [];
     for (const k in S.days) {
@@ -276,11 +281,11 @@
     }).filter((x) => x.n > 0);
   }
   function cardioHtml() {
-    const A = L(), esc = A.esc, all = cardioList(), today = keyOf(addDays(0)), wk = monK(today);
-    const per = st.cper || 'week', days = per === 'week' ? 7 : per === 'm1' ? 28 : 84, from = keyOf(addDays(1 - days)), weeks = days / 7;
+    const A = L(), esc = A.esc, all = cardioList(), today = keyOf(addDays(0)), wk = WK().of(today), lwk = WK().of(A.dateKeyPlus(wk, -1));
+    const per = st.cper || 'week', [from, , weeks] = span(per);
     const inPer = all.filter((x) => x.d >= from && x.d <= today);
     const thisWk = all.filter((x) => x.d >= wk && x.d <= today);
-    const lastWk = all.filter((x) => x.d >= monK(keyOf(addDays(-7))) && x.d < wk);
+    const lastWk = all.filter((x) => x.d >= lwk && x.d < wk);
     const sum = (l, f) => l.reduce((a, x) => a + f(x), 0);
     const hp = sum(thisWk, pts), hpLast = sum(lastWk, pts);
     const modMin = sum(thisWk.filter((x) => !x.vig), (x) => x.min), vigMin = sum(thisWk.filter((x) => x.vig), (x) => x.min);
@@ -299,7 +304,7 @@
 
     // 8-week chart of heart points
     const W = 320, H = 120, n = 8, bw = 24, gap = (W - n * bw) / n, base = H - 16;
-    const wks = []; for (let i = n - 1; i >= 0; i--) { const s = monK(keyOf(addDays(-7 * i))), e = keyOf(new Date(+new Date(s + 'T12:00') + 6 * 864e5)); const l = all.filter((x) => x.d >= s && x.d <= e); wks.push({ s, mod: sum(l.filter((x) => !x.vig), pts), vig: sum(l.filter((x) => x.vig), pts) }); }
+    const wks = []; for (const s of WK().back(n)) { const e = WK().end(s); const l = all.filter((x) => x.d >= s && x.d <= e); wks.push({ s, mod: sum(l.filter((x) => !x.vig), pts), vig: sum(l.filter((x) => x.vig), pts) }); }
     const mx = Math.max(C_GOAL, ...wks.map((w) => w.mod + w.vig)) * 1.12, sc = (v) => v / mx * (base - 8);
     const chart = `<svg viewBox="0 0 ${W} ${H}" class="hm-cchart">
       <line x1="0" x2="${W}" y1="${base - sc(C_GOAL)}" y2="${base - sc(C_GOAL)}" class="goal"/><text x="${W - 2}" y="${base - sc(C_GOAL) - 3}" text-anchor="end" class="gl">${C_GOAL}</text>
@@ -325,7 +330,7 @@
     const types = Object.entries(byT).sort((a, b) => b[1].min - a[1].min), tmax = types.length ? types[0][1].min : 1;
     const tot = { n: inPer.length, min: sum(inPer, (x) => x.min), cal: sum(inPer, (x) => x.cal), days: new Set(inPer.map((x) => x.d)).size };
     const streak = A.allStreaks ? A.allStreaks().cardio : null;
-    const perLbl = { week: 'Last 7 days', m1: 'Last 4 weeks', m3: 'Last 12 weeks' };
+    const perLbl = { week: 'This week', m1: 'Last 4 weeks', m3: 'Last 12 weeks' };
 
     return goalCard + heartHtml() + `
       <div class="card"><div class="bold" style="margin-bottom:6px">📈 Heart points, last 8 weeks</div>${chart}</div>
@@ -378,7 +383,7 @@
     const top = lastH ? `<div class="hm-stats" style="margin:10px 0 0"><div><b>${lastH[1].rest || '–'}</b><span>resting</span></div><div><b>${lastH[1].min || '–'}</b><span>low</span></div><div><b>${lastH[1].max || '–'}</b><span>high</span></div></div>
       <div class="muted tiny" style="text-align:center;margin-top:4px">${lastH[0] === today ? 'Today' : fmtD(lastH[0])}${lastH[1].wAvg ? ` · during your workout ~${lastH[1].wAvg} bpm${lastH[1].wMax ? `, peak ~${lastH[1].wMax}` : ''} (read from the graph)` : ''}</div>` : '';
     // this week's zone minutes from exercise summaries
-    const wk = monK(today), zw = {};
+    const wk = WK().of(today), zw = {};
     ws.filter(([k]) => k >= wk).forEach(([, s]) => (s.zones || []).forEach((z) => { zw[z.name] = (zw[z.name] || 0) + (+z.minutes || 0); }));
     const zEntries = Object.entries(zw).filter((z) => z[1] > 0), zT = zEntries.reduce((a, z) => a + z[1], 0) || 1;
     const ZC = ['#5b8def', '#39d98a', '#ffbf47', '#ff8a3d', '#ff5a4e'], ZN = { light: '#5b8def', moderate: '#39d98a', 'fat burn': '#39d98a', vigorous: '#ffbf47', cardio: '#ffbf47', peak: '#ff5a4e' };
@@ -415,7 +420,7 @@
     const last = lastTrained(list);
     if (st.mode === 'sets') {
       val = setsPerWeek(list, st.per);
-      { const days = PER[st.per][0], from = keyOf(addDays(1 - days)); totalSets = list.filter((x) => x.d >= from).reduce((a, x) => a + x.n, 0) / (days / 7); }
+      { const [from, , n] = span(st.per); totalSets = list.filter((x) => x.d >= from).reduce((a, x) => a + x.n, 0) / n; }
       colOf = (m) => heatCol(val[m], m);
       sub = `Sets per week · ${PER[st.per][2]}${withC ? ' · cardio included' : ''}`;
       legend = `<span><i style="background:var(--hm-base)"></i>None</span>${['Light', '', 'Moderate', '', 'Heavy'].map((l, i) => `<span><i style="background:${HEAT[i]}"></i>${l}</span>`).join('')}`;
@@ -512,8 +517,8 @@
     const A = L(), esc = A.esc, nm = Muscles.name(m), [lo, hi] = TGT[m];
     // 8 weekly bars
     const weeks = [];
-    for (let i = 7; i >= 0; i--) {
-      const v = volume(list, keyOf(addDays(-7 * i - 6)), keyOf(addDays(-7 * i)));
+    for (const s of WK().back(8)) {
+      const v = volume(list, s, WK().end(s));
       weeks.push(v[m]);
     }
     const mx = Math.max(hi * 1.1, ...weeks, 1);

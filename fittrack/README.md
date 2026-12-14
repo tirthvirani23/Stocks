@@ -11,9 +11,9 @@ A workout, cardio and protein tracker for your iPhone or Android home screen. **
 
 **Editing a workout never changes the past:** each day is judged on the exercises its workout had that day. Adding or deleting an exercise in *Plan* only affects today (until it's finished) and future days.
 
-When all three are done, the day is complete and your 🔥 streak grows. You may miss **1 day per week** (Mon–Sun) without losing the streak; it shows as 💤. You can change the number of free days under *Plan → Daily goals*.
+When all three are done, the day is complete and your 🔥 streak grows. You may miss **1 day per week** without losing the streak; it shows as 💤. You can change the number of free days under *Plan → Daily goals*.
 
-Every **perfect week** (all 7 days complete) banks one extra rest day, up to 3. A banked day is used automatically when you miss a day beyond the weekly allowance, and shows as 🛡️.
+Every **perfect week** (every day of the week complete) banks one extra rest day, up to 3. A banked day is used automatically when you miss a day beyond the weekly allowance, and shows as 🛡️.
 
 **Punishment days:** if a missed day would still break the streak, the next day becomes a ⚔️ punishment day: your workout with 1.5× the sets (3 sets → 5), **30 min** of cardio plus the usual 200 kcal, and your protein. Complete it and the missed day is forgiven (🩹), so the streak continues. Miss it and the streak resets. On a rest day, the punishment is cardio and protein only. You can change the minutes and the set multiplier in *Plan*.
 
@@ -22,6 +22,8 @@ Every **perfect week** (all 7 days complete) banks one extra rest day, up to 3. 
 **Monthly report card:** a grade (A+ to E), stats against last month, PRs and badges for any month, with a shareable image. *Streaks → Monthly report card*, or the card on Today in the first week of a new month.
 
 **Moving a rest day:** skipping the gym? Tap *Rest* on that day and this week's next rest day becomes a gym day with the skipped workout. Rest can't add extra rest days, and tapping the workout again undoes the swap.
+
+**What a week is:** a week is **6 workouts**, not Monday to Sunday. Rest days don't count; each one belongs to the week of the workout before it. With Sunday off that's still Mon–Sun; with 2 rest days a week lasts 8 or 9 days. Everything weekly uses it: the free rest day, perfect weeks, the full-body goal, heart points, sets per week, the recap, the *This week* strip (it shows *workout 3 of 6*), moving a rest day, cardio per week, badges and the PDF report. It started on 14 Dec 2026 (or the day you install); older days keep their Mon–Sun weeks.
 
 **Rest days per week:** in *Plan*, pick 1 (the weekly schedule, Sunday off) or 2. With 2 you choose the second rest day, and training days rotate A → B → C so no workout is skipped. It only changes today onwards.
 
@@ -43,7 +45,7 @@ Photos must be taken on the day they prove. The app reads each photo's date and 
 - **Workout summary** when you finish: time, weight lifted, sets and reps, records, a map of the muscles worked, each exercise's top set and volume vs the last time you did that workout, with a shareable image.
 - **All my records**: best set, estimated max and best volume for every exercise, newest first (from Progress or Streaks → Recent PRs).
 - **Strength level** for the big lifts: Beginner → Elite for your estimated max and bodyweight, with what you need for the next level.
-- **Full-body week**: on the Body tab, hit 10+ sets for chest, back, shoulders, arms and legs and 6+ for core in a Monday–Sunday week for +25 coins, with badges at 1, 4 and 12 weeks.
+- **Full-body week**: on the Body tab, hit 10+ sets for chest, back, shoulders, arms and legs and 6+ for core in one week for +25 coins, with badges at 1, 4 and 12 weeks.
 - **Voice coach**: spoken rep counts, rest warnings, and move names and side switches during warm-ups and stretches. Choose the voice (the most natural Premium/Enhanced voices first) and its speed in More → Coach & figure, with a Test button.
 - **Create tab**: build a workout for any body part, several body parts together, a shortcut (Push, Pull, Legs, Upper, Lower, Full body, Arms, Abs) or a two-in-one pair (Legs + Abs, Chest + Triceps, Back + Biceps…) by goal, time, kit and level; swap, shuffle, add or remove moves, check muscle coverage, then save it and pick its days. It can also plan a whole 2–6 day week, and it holds the ready-made workouts and a short guide to building good workouts.
 - **🤖 AI workout check** (optional, uses your own Anthropic API key): tap *Ask AI to check this workout* under any workout in *Plan*, or *Done, then ask AI to check it* after saving one in Create. Claude reviews the exercise order, balance, sets and reps, and exercise choice. It also looks at your other workouts, your weekly schedule and your recent lifts. It suggests a better order, swaps, adds, removes, set/rep changes and tips; you tick the ones you want and tap *Apply*. *Undo AI changes* puts the workout back. The last check is saved, so reopening it is free.
@@ -58,7 +60,7 @@ Photos must be taken on the day they prove. The app reads each photo's date and 
 - A 3D demo for each exercise that you can drag to turn and see from any angle, with the muscles it works highlighted and named on the figure (main muscles in red, helpers in orange), posture instructions (set up, move, avoid) written for every exercise, editable weight and reps for each set, the numbers from last time, a hint to add weight, and a rest timer.
 - A strength chart for every exercise and 🏆 personal-record alerts.
 - Recommended weight and reps for each exercise, using double progression: add reps until every set hits the top of the range for 2 sessions, then add weight (+2.5 kg compound, +2 kg isolation) and start again at the bottom of the range. Tap *Apply* to fill in your sets.
-- A weekly recap every Monday comparing last week with the week before.
+- A weekly recap at the start of each week comparing last week with the week before.
 - Streaks (perfect days, workouts, cardio, protein), XP levels, 60 badges and a calendar. **Rewards:** coins for every perfect day, workout, PR, perfect week and badge; a shop with streak freezes, colour themes and fire confetti; flame tiers (Spark → Bronze → Silver → Gold → Diamond → Legendary) as your streak grows; and your own real rewards (e.g. new shoes at a 30-day streak) with progress bars and an unlock celebration.
 - **Share**: makes a streak image (optionally with today's photo), or a **progress link** that opens a read-only page with your streaks, calendar, badges and recent workouts as of that moment.
 - A reminder every 7 days to back up to iCloud Drive (one tap: the file is ready in advance), a daily snapshot kept on the phone for the last 7 days (works offline; More → Backup → Restore a daily snapshot), plus import to restore (More tab).

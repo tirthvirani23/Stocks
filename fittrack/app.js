@@ -32,7 +32,7 @@
       v: 2,
       created: todayKey(),
       profile: { name: '' },
-      settings: { unit: 'kg', cardioCal: 200, cardioMin: 20, proteinGlasses: 1, restCompound: 90, restIsolation: 60, graceDays: 1, requireProof: true, punishCardioMin: 30, punishSetMult: 1.5, progressSessions: 2, bodyWeight: 0, cardioProof: true, cardioProofFrom: todayKey(), excuseMonth: 5, aiKey: '', warmup: true, warmFrom: todayKey(), fitbit: true, fitbitFrom: addDays(todayKey(), 1) },
+      settings: { unit: 'kg', cardioCal: 200, cardioMin: 20, proteinGlasses: 1, restCompound: 90, restIsolation: 60, graceDays: 1, requireProof: true, punishCardioMin: 30, punishSetMult: 1.5, progressSessions: 2, bodyWeight: 0, cardioProof: true, cardioProofFrom: todayKey(), excuseMonth: 5, aiKey: '', warmup: true, warmFrom: todayKey(), fitbit: true, fitbitFrom: addDays(todayKey(), 1), weekFrom: todayKey() },
       workouts: {
         A: { id: 'A', name: 'Workout A', subtitle: 'Chest Emphasis', color: '#2f7cf6', exercises: [
           ex('Barbell Bench Press', 3, 8, 10, 'compound', 'bench'),
@@ -226,6 +226,43 @@
     if (d && d.wo !== undefined) return d.wo === 'rest' ? null : (S.workouts[d.wo] ? d.wo : null);
     return schedWo(k);
   }
+  // ---------- training weeks ----------
+  // From settings.weekFrom on, a week is 6 training days. Rest days don't count and belong to the week
+  // of the training day before them, so the week ends on the 6th workout plus any rest days after it.
+  // Days before weekFrom keep their calendar weeks (Mon–Sun). A week with no training days ends after 14 days.
+  const WK_TRAIN = 6, WK_MAX = 14;
+  const wkFrom = () => S.settings.weekFrom || '9999-12-31';
+  let wkC = null;
+  function wkBuild(upto) {
+    const t = todayKey();
+    if (!wkC || wkC.v !== ver || wkC.t !== t) wkC = { v: ver, t, map: {}, end: addDays(wkFrom(), -1), cur: null, cnt: 0, len: 0 };
+    while (wkC.end < upto) {
+      const x = addDays(wkC.end, 1), tr = !!plannedWo(x);
+      if (!wkC.cur || (tr && wkC.cnt >= WK_TRAIN) || wkC.len >= WK_MAX) { wkC.cur = x; wkC.cnt = 0; wkC.len = 0; }
+      if (tr) wkC.cnt++;
+      wkC.len++; wkC.map[x] = wkC.cur; wkC.end = x;
+    }
+    return wkC.map;
+  }
+  // the first day of the week k is in
+  const wkOf = (k) => (k < wkFrom() ? weekStart(k) : wkBuild(k)[k]);
+  // every day of the week k is in (past and future)
+  function wkDays(k) {
+    const ws = wkOf(k), out = [];
+    for (let x = ws; out.length < WK_MAX + 1 && wkOf(x) === ws; x = addDays(x, 1)) out.push(x);
+    return out;
+  }
+  const wkEnd = (k) => { const d = wkDays(k); return d[d.length - 1]; };
+  // the first days of the last n weeks, oldest first, ending with the week of k (today by default)
+  function wkBack(n, k) { const out = [wkOf(k || todayKey())]; while (out.length < n) out.unshift(wkOf(addDays(out[0], -1))); return out; }
+  // how many weeks a span of days is: calendar days / 7 before weekFrom, training days / 6 after it
+  function wkCount(from, to) {
+    let n = 0;
+    for (let x = from; x <= to; x = addDays(x, 1)) n += x < wkFrom() ? 1 / 7 : plannedWo(x) ? 1 / WK_TRAIN : 0;
+    return Math.max(1, n);
+  }
+  // training days done/planned in the week of k
+  function wkTrain(k) { const d = wkDays(k), tr = d.filter((x) => plannedWo(x)); return { days: d, train: tr.length, left: tr.filter((x) => x > todayKey()).length + (tr.includes(todayKey()) ? 1 : 0) }; }
   const punSets = (e) => Math.ceil(e.sets * S.settings.punishSetMult);
   // pun: undefined = decide automatically, true/false = force punishment rules on/off
   function isPun(k, pun) { return pun === undefined ? !!punishInfo(k) : pun; }
@@ -348,8 +385,8 @@
     const frz = (opts.freezes || []).slice().sort();
     const pun = {};
     const endDay = (x) => {
-      if (dateOf(x).getDay() === 0) { // Sunday closes the week
-        if (opts.bank && weekDone === 7) { perfectWeeks++; bank = Math.min(BANK_MAX, bank + 1); }
+      if (x === wkEnd(x)) { // the last day of a week (calendar or training week) closes it
+        if (opts.bank && weekDone === wkDays(x).length) { perfectWeeks++; bank = Math.min(BANK_MAX, bank + 1); }
         weekDone = 0;
       }
     };
@@ -368,7 +405,7 @@
       const st = x === today && st0 !== 'done' ? 'skip' : st0; // today is still in progress
       if (st === 'done') { run++; best = Math.max(best, run); if (hadBreak && run >= 7) comeback = true; weekDone++; }
       else if (st === 'miss') {
-        const w = weekStart(x);
+        const w = wkOf(x);
         if (run > 0 && (used[w] || 0) < grace) { used[w] = (used[w] || 0) + 1; forgiven.push([x, 'week']); }
         else if (run > 0 && opts.bank && bank > 0) { bank--; forgiven.push([x, 'bank']); }
         else if (run > 0 && fz < frz.length && frz[fz] <= x) { fz++; forgiven.push([x, 'freeze']); }
@@ -377,13 +414,13 @@
       }
       endDay(x);
     }
-    const wk = weekStart(today);
+    const wk = wkOf(today);
     return {
       cur: run, best, bank, perfectWeeks, pun, atRisk: !!(pun[today] && pun[today].state === 'pending'),
       graceDays: forgiven.map((f) => f[0]), bankDays: forgiven.filter((f) => f[1] === 'bank').map((f) => f[0]),
       punDays: forgiven.filter((f) => f[1] === 'punish').map((f) => f[0]), excused,
       freezeDays: forgiven.filter((f) => f[1] === 'freeze').map((f) => f[0]), freezesLeft: frz.length - fz, comeback,
-      usedThisWeek: forgiven.filter((f) => f[1] === 'week' && weekStart(f[0]) === wk).length
+      usedThisWeek: forgiven.filter((f) => f[1] === 'week' && wkOf(f[0]) === wk).length
     };
   }
   const STREAK_FNS = {
@@ -462,7 +499,7 @@
     { id: 'v100', ico: '🦍', nm: '100-Tonne Club', ds: '100,000 kg lifted', v: (t) => t.volume, need: 100000 },
     { id: 'pr1', ico: '🏆', nm: 'First PR', ds: 'Beat a personal record', v: (t) => t.prs, need: 1 },
     { id: 'pr10', ico: '🚀', nm: 'PR Machine', ds: '10 personal records', v: (t) => t.prs, need: 10 },
-    { id: 'pw1', ico: '🌟', nm: 'Perfect Week', ds: 'All 7 days done', v: (t, s) => s.perfect.perfectWeeks, need: 1 },
+    { id: 'pw1', ico: '🌟', nm: 'Perfect Week', ds: 'Every day of a week done (6 workouts + rest days)', v: (t, s) => s.perfect.perfectWeeks, need: 1 },
     { id: 'pw4', ico: '💎', nm: 'Flawless Month', ds: '4 perfect weeks', v: (t, s) => s.perfect.perfectWeeks, need: 4 },
     { id: 'k5', ico: '☄️', nm: '5K Burner', ds: '5,000 cardio kcal', v: (t) => t.cal, need: 5000 },
     { id: 'cw', ico: '🌋', nm: 'Furnace Week', ds: '1,500 cardio kcal in a week', v: (t) => t.bestWeekCal, need: 1500 },
@@ -686,16 +723,16 @@
     const greet = S.profile.name ? `Let's go, ${esc(S.profile.name)}` : `${DAYS[dt.getDay()]}, ${dt.getDate()} ${MONTHS[dt.getMonth()]}`;
 
     // week strip
-    const ws = weekStart(k);
+    const wdays = wkDays(k), wt = wkTrain(k), wnum = wdays.filter((x) => plannedWo(x) && x <= k).length;
     const graceSet = new Set(perfect.graceDays), bankSet = new Set(perfect.bankDays), freezeSet = new Set(perfect.freezeDays), punSet = new Set(perfect.punDays), excSet = excusedSet();
     let week = '';
-    for (let i = 0; i < 7; i++) {
-      const dk = addDays(ws, i), s2 = dayStatus(dk), wo = plannedWo(dk), pi = punishInfo(dk);
+    for (const dk of wdays) {
+      const s2 = dayStatus(dk), wo = plannedWo(dk), pi = punishInfo(dk);
       const future = dk > todayKey();
       const dots = [s2.l.rest ? '#555' : s2.l.done ? 'var(--lift)' : '', s2.c.done ? 'var(--cardio)' : '', s2.p.done ? 'var(--protein)' : '']
         .map((c) => `<i style="${c ? 'background:' + c : ''}"></i>`).join('');
       week += `<button class="d ${dk === todayKey() ? 'today' : ''} ${dk === k ? 'sel' : ''} ${s2.full ? 'full' : ''}" data-act="pick-date" data-k="${dk}" ${future ? 'disabled style="opacity:.45"' : ''}>
-        <div class="n">${'MTWTFSS'[i]}</div>
+        <div class="n">${'SMTWTFS'[dateOf(dk).getDay()]}</div>
         <div class="w" style="color:${wo ? S.workouts[wo].color : 'var(--muted)'}">${pi ? '⚔️' : s2.rested ? '😴' : s2.full ? '🔥' : excSet.has(dk) ? '🧾' : punSet.has(dk) ? '🩹' : freezeSet.has(dk) ? '🧊' : bankSet.has(dk) ? '🛡️' : graceSet.has(dk) ? '💤' : wo ? esc(wo) : '–'}</div>
         <div class="dots">${dots}</div></button>`;
     }
@@ -807,8 +844,8 @@
           ${st.rested ? '<div class="day-done-banner">😴 Rest day: all three rest</div>' : st.full ? '<div class="day-done-banner">🔥 Day complete</div>' : `<div class="muted small" style="margin-top:8px">${3 - [l.done, c.done, p.done].filter(Boolean).length} left to close the day</div>`}
         </div>
       </div>
-      <div class="h2"><span>This week</span>${isToday ? '' : '<button class="btn sm" data-act="pick-date" data-k="' + todayKey() + '">Back to today</button>'}</div>
-      <div class="week">${week}</div>
+      <div class="h2"><span>${wdays[0] >= wkFrom() ? `This week <span class="muted small">· workout ${wnum || 1} of ${wt.train}</span>` : 'This week'}</span>${isToday ? '' : '<button class="btn sm" data-act="pick-date" data-k="' + todayKey() + '">Back to today</button>'}</div>
+      <div class="week" style="grid-template-columns:repeat(${wdays.length <= 9 ? wdays.length : Math.ceil(wdays.length / 2)},1fr)">${week}</div>
       ${punishCard(k)}
       ${isToday ? nightCard(st) : ''}
       ${isToday ? reportCardToday() + recapCard() : ''}
@@ -850,8 +887,9 @@
   function weekStats(ws) {
     const o = { workouts: 0, perfect: 0, cal: 0, vol: 0, prs: 0, any: false };
     const toKg = S.settings.unit === 'lb' ? 0.4536 : 1;
-    for (let i = 0; i < 7; i++) {
-      const k = addDays(ws, i), d = S.days[k];
+    o.days = wkDays(ws);
+    for (const k of o.days) {
+      const d = S.days[k];
       if (!d) continue;
       o.any = true;
       const st = dayStatus(k);
@@ -864,23 +902,23 @@
     return o;
   }
   function recapCard() {
-    const thisWk = weekStart(todayKey());
+    const thisWk = wkOf(todayKey());
     if (S.recapSeen === thisWk) return '';
-    const last = addDays(thisWk, -7), a = weekStats(last), b = weekStats(addDays(last, -7));
+    const last = wkOf(addDays(thisWk, -1)), a = weekStats(last), b = weekStats(wkOf(addDays(last, -1)));
     if (!a.any) return '';
     const row = (ico, label, v, pv, fmt) => {
       const dlt = v - pv, f = fmt || ((x) => Math.round(x).toLocaleString());
       return `<div class="recap-row"><span>${ico} ${label}</span><b>${f(v)}</b>
-        <span class="${dlt > 0 ? 'up' : dlt < 0 ? 'down' : 'muted'}">${b.any ? (dlt > 0 ? '▲ ' + f(dlt) : dlt < 0 ? '▼ ' + f(-dlt) : '=') : ''}</span></div>`;
+        <span class="${dlt > 0 ? 'up' : dlt < 0 ? 'down' : 'muted'}">${b.any ? (dlt > 0 ? '▲ ' + String(f(dlt)).split('/')[0] : dlt < 0 ? '▼ ' + String(f(-dlt)).split('/')[0] : '=') : ''}</span></div>`;
     };
-    const verdict = a.perfect === 7 ? '🌟 A perfect week. Incredible.' : a.perfect >= 5 ? '💪 Strong week. Keep it rolling.' : a.workouts >= 4 ? '👍 Solid training. Close more full days this week.' : '🔄 New week, fresh start. You got this.';
-    const ld = dateOf(last), le = dateOf(addDays(last, 6));
+    const verdict = a.perfect === a.days.length ? '🌟 A perfect week. Incredible.' : a.perfect >= 5 ? '💪 Strong week. Keep it rolling.' : a.workouts >= 4 ? '👍 Solid training. Close more full days this week.' : '🔄 New week, fresh start. You got this.';
+    const ld = dateOf(last), le = dateOf(a.days[a.days.length - 1]);
     return `<div class="card recap">
       <div class="row"><div class="grow"><div class="muted tiny bold">WEEKLY RECAP · ${ld.getDate()} ${MONTHS[ld.getMonth()]} – ${le.getDate()} ${MONTHS[le.getMonth()]}</div>
         <div class="bold" style="font-size:17px;margin-top:4px">${verdict}</div></div></div>
       <div style="margin-top:10px">
         ${row('🏋️', 'Workouts', a.workouts, b.workouts)}
-        ${row('🔥', 'Perfect days', a.perfect, b.perfect, (x) => x + '/7')}
+        ${row('🔥', 'Perfect days', a.perfect, b.perfect, (x) => x + '/' + a.days.length)}
         ${row('🏃', 'Cardio kcal', a.cal, b.cal)}
         ${row('⚖️', `Lifted (kg)`, a.vol, b.vol)}
         ${row('🏆', 'PRs', a.prs, b.prs)}
@@ -1583,7 +1621,7 @@
       const d = S.days[k];
       if (!d.cardio || !d.cardio.length) continue;
       let dayCal = 0;
-      const w = (r.weeks[weekStart(k)] = r.weeks[weekStart(k)] || { cal: 0, min: 0, km: 0 });
+      const wk = wkOf(k), w = (r.weeks[wk] = r.weeks[wk] || { cal: 0, min: 0, km: 0 });
       for (const c of d.cardio) {
         const min = num(c.min), cal = num(c.cal), km = num(c.km);
         r.n++; r.min += min; r.cal += cal; r.km += km; dayCal += cal;
@@ -1601,9 +1639,8 @@
     const cs = cardioStats();
     if (!cs.n) return '';
     const stat = ui.cStat || 'cal';
-    const wk0 = weekStart(todayKey()), weeks = [];
-    for (let i = 7; i >= 0; i--) { const w = addDays(wk0, -7 * i), v = cs.weeks[w] || {}; weeks.push([w, stat === 'km' ? toDist(v.km || 0) : v[stat] || 0]); }
-    const goal = stat === 'cal' ? S.settings.cardioCal * 7 : stat === 'min' ? S.settings.cardioMin * 7 : 0;
+    const weeks = wkBack(8).map((w) => { const v = cs.weeks[w] || {}; return [w, stat === 'km' ? toDist(v.km || 0) : v[stat] || 0]; });
+    const goal = stat === 'cal' ? S.settings.cardioCal * wkDays(todayKey()).length : stat === 'min' ? S.settings.cardioMin * wkDays(todayKey()).length : 0;
     const max = Math.max(goal, ...weeks.map((w) => w[1]), 1) * 1.15;
     const W = 320, H = 140, bw = 26, gap = (W - 8 * bw) / 8, base = H - 18, sc = (v) => (v / max) * (base - 14);
     const fmtV = (v) => (stat === 'km' ? Math.round(v * 10) / 10 : Math.round(v));
@@ -2254,7 +2291,7 @@ Judge only what is visible; never invent details. In "reason", speak to the user
   // ---------- moving a rest day ----------
   // Rest on a gym day swaps with this week's next planned rest day, which takes the skipped workout.
   // Rest days per week never go up, so Rest can't be used as a free pass.
-  const weekDays = (k) => { const ws = weekStart(k); return [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(ws, i)); };
+  const weekDays = (k) => wkDays(k);
   const hasLifted = (x) => { const d = S.days[x]; return !!(d && Object.values(d.log || {}).some((l) => (l.sets || []).some((st) => st.done))); };
   function clearSwap(x) { const d = S.days[x]; if (d) { delete d.wo; delete d.swap; } }
   function setDayWo(k, v) {
@@ -2616,7 +2653,7 @@ Judge only what is visible; never invent details. In "reason", speak to the user
         <div class="streak"><div class="lbl">📊 Totals</div>
           <div class="small" style="margin-top:8px;line-height:1.6">${t.workouts} workouts<br>${Math.round(t.cal).toLocaleString()} kcal<br>${Math.round(t.volume).toLocaleString()} kg lifted</div></div>
       </div>
-      <div class="muted tiny" style="margin:8px 4px;line-height:1.5">💤 = missed day covered by your ${g} free rest day${g === 1 ? '' : 's'} per week (Mon–Sun). 🛡️ = covered by a banked rest day. A perfect week (all 7 days) banks 1 extra, up to ${BANK_MAX}. ⚔️ = punishment day (after a day that would break the streak: ${S.settings.punishCardioMin} min cardio, ×${S.settings.punishSetMult} sets). 🩹 = missed day saved by a punishment day. 🧊 = covered by a streak freeze from the shop. 🧾 = excused with proof (emergency, trip or illness): paused, not broken.</div>
+      <div class="muted tiny" style="margin:8px 4px;line-height:1.5">💤 = missed day covered by your ${g} free rest day${g === 1 ? '' : 's'} per week. A week is 6 workouts plus the rest days after them (before ${fmtD(wkFrom())}: Mon–Sun). 🛡️ = covered by a banked rest day. A perfect week (every day of it done) banks 1 extra, up to ${BANK_MAX}. ⚔️ = punishment day (after a day that would break the streak: ${S.settings.punishCardioMin} min cardio, ×${S.settings.punishSetMult} sets). 🩹 = missed day saved by a punishment day. 🧊 = covered by a streak freeze from the shop. 🧾 = excused with proof (emergency, trip or illness): paused, not broken.</div>
       ${cardioProgress()}
       ${excuseSection()}
       ${(() => { const p = allPRs().slice(-5).reverse(); return p.length ? `<div class="h2">Recent PRs <button class="link-btn" data-act="records">All records ›</button></div><div class="card">${p.map(([k, n, w, r2]) => `<div class="cardio-list"><div class="entry"><span>🏆 ${esc(n)}</span><span><b>${w} ${S.settings.unit} × ${r2}</b> <span class="muted tiny">${dateOf(k).getDate()} ${MONTHS[dateOf(k).getMonth()]}</span></span></div></div>`).join('')}</div>` : ''; })()}
@@ -3565,7 +3602,7 @@ Judge only what is visible; never invent details. In "reason", speak to the user
       case 'ai-save': S.settings.aiKey = $('#ai-key').value.trim(); save(); render(); toast('🤖', S.settings.aiKey ? 'Key saved on this phone' : 'Key removed'); break;
       case 'ai-clear': S.settings.aiKey = ''; save(); render(); toast('🤖', 'Key removed'); break;
       case 'ai-test': aiKeyTest(); break;
-      case 'recap-ok': S.recapSeen = weekStart(todayKey()); save(); render(); break;
+      case 'recap-ok': S.recapSeen = wkOf(todayKey()); save(); render(); break;
       case 'backup-later': S.backupSnooze = todayKey(); save(); render(); break;
       case 'reset-plan': {
         if (!confirm('Replace your workouts and schedule with the original programme? Logs are kept.')) break;
@@ -3663,6 +3700,8 @@ Judge only what is visible; never invent details. In "reason", speak to the user
     }
     S.settings.unit = 'kg'; S.settings.unitsV = 1; save();
   }
+  // a week is 6 training days from the day this version first ran; older days keep Mon–Sun weeks
+  if (!S.settings.weekFrom) { S.settings.weekFrom = todayKey(); save(); }
   scheduleNight();
   snapshotDaily();
   render();
@@ -3677,7 +3716,7 @@ Judge only what is visible; never invent details. In "reason", speak to the user
   }
   // what coach.js and creator.js use
   window.LSAPI = {
-    get S() { return S; }, get ver() { return ver; }, allStreaks, progressHtml, allPRs, firstKey, excusedSet, dateOf, MONTHS, MONTH_FULL, cardioTotals, proteinProgress, isMi: () => isMi(), paceKm, fitOn, removeProof, blobToB64, Photos, todayKey, dayStatus, fmtDist, celebrate, snapshot, kcalFor, cType, CARDIO_TYPES, num, setFeel, summaryModal, ui, save, day, plannedWo, exDone, afterSetChange, refreshEx, renderSheet, render, rerenderAll, setTab,
+    get S() { return S; }, get ver() { return ver; }, dateKeyPlus: addDays, wk: { of: wkOf, days: wkDays, back: wkBack, count: wkCount, train: wkTrain, from: wkFrom, end: wkEnd }, allStreaks, progressHtml, allPRs, firstKey, excusedSet, dateOf, MONTHS, MONTH_FULL, cardioTotals, proteinProgress, isMi: () => isMi(), paceKm, fitOn, removeProof, blobToB64, Photos, todayKey, dayStatus, fmtDist, celebrate, snapshot, kcalFor, cType, CARDIO_TYPES, num, setFeel, summaryModal, ui, save, day, plannedWo, exDone, afterSetChange, refreshEx, renderSheet, render, rerenderAll, setTab,
     showModal, closeModal, toast, beep, say, keepAwake, esc, uid, exKey, mountAnims, openRoutine, warmNeeded, isWarm, cardioWarm,
     liftProgress, animFor, tempoObj, TEMPOS, stopTimer, addWorkout, chooseDayModal, tplCards, renderTplRes, tplById, tplExercises, COLORS, DAYS, CHECK_SVG,
     unlockAudio() { unlockSpeech(); try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); } catch (e) {} },
