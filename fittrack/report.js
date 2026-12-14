@@ -33,7 +33,7 @@
     for (let k = from; k <= today; k = shift(k, 1)) {
       const st = A.dayStatus(k), d = S.days[k], wid = A.plannedWo(k), w = wid && S.workouts[wid];
       let sets = 0, vol = 0;
-      if (d) for (const id in d.log || {}) for (const x of d.log[id].sets || []) if (x.done) { sets++; vol += A.num(x.w) * A.num(x.r); }
+      if (d) for (const id in d.log || {}) { const l = d.log[id]; sets += (l.sets || []).filter((x) => x.done).length; vol += A.logVol(l); }
       const cardio = ((d && d.cardio) || []).filter((c) => +c.min > 0 || +c.cal > 0);
       const any = sets > 0 || cardio.length > 0 || (d && d.protein > 0);
       const kind = st.rested ? 'rest' : st.full ? 'perfect' : k === today ? 'today' : exc.has(k) ? 'excused' : forgiven.has(k) ? 'forgiven' : any || st.count ? 'partial' : 'missed';

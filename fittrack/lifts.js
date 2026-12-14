@@ -26,7 +26,7 @@
         const sets = (x.sets || []).map((s) => ({ w: A.num(s.w), r: A.num(s.r) })).filter((s) => s.r > 0 || s.w > 0);
         if (!sets.length) return null;
         let t = sets[0]; for (const s of sets) if (s.w > t.w || (s.w === t.w && s.r > t.r)) t = s;
-        return { d: x.d, sets, n: sets.length, t, vol: sets.reduce((a, s) => a + s.w * s.r, 0), reps: sets.reduce((a, s) => a + s.r, 0),
+        return { d: x.d, sets, n: sets.length, t, vol: sets.reduce((a, s) => a + s.w * s.r, 0) * A.loadMult(key), reps: sets.reduce((a, s) => a + s.r, 0),
           best: Math.max(...sets.map((s) => s.r)), e1: Math.max(...sets.map((s) => e1rm(s.w, s.r))) };
       }).filter(Boolean);
       if (!ss.length) continue;

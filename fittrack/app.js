@@ -18,6 +18,12 @@
   const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const exKey = (name) => name.trim().toLowerCase();
+  // Dumbbell moves with one dumbbell in each hand: the weight logged is ONE dumbbell, so the load is ×2 for volume.
+  // Moves that hold a single dumbbell (pullover, goblet squat, overhead extension) count as logged.
+  const DB_ONE = /pullover|goblet|overhead dumbbell extension/i;
+  const isPairDB = (name) => /dumbbell|\bdb\b|arnold press|farmer/i.test(name || '') && !DB_ONE.test(name || '');
+  const loadMult = (name) => (isPairDB(name) ? 2 : 1);
+  const logVol = (l) => (l && l.sets ? l.sets.reduce((a, x) => a + (x.done ? num(x.w) * num(x.r) : 0), 0) * loadMult(l.n) : 0);
   const num = (v) => { const n = parseFloat(String(v).replace(',', '.')); return isFinite(n) ? n : 0; };
   const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const CLOUD = IS_IOS ? 'iCloud Drive' : 'Google Drive or Files';
@@ -453,7 +459,7 @@
       if (s.full) { t.perfect++; t.xp += 40; }
       t.cal += s.c.cal; t.min += s.c.min; t.glasses += d.protein || 0;
       t.prs += Object.keys(d.prs || {}).length;
-      for (const id in d.log) for (const st of d.log[id].sets) if (st.done) t.volume += num(st.w) * num(st.r) * toKg;
+      for (const id in d.log) t.volume += logVol(d.log[id]) * toKg;
     }
     const types = new Set();
     t.weekends = 0;
@@ -897,7 +903,7 @@
       if (st.full) o.perfect++;
       o.cal += st.c.cal;
       o.prs += Object.keys(d.prs || {}).length;
-      for (const id in d.log) for (const x of d.log[id].sets) if (x.done) o.vol += num(x.w) * num(x.r) * toKg;
+      for (const id in d.log) o.vol += logVol(d.log[id]) * toKg;
     }
     return o;
   }
@@ -1079,14 +1085,14 @@
   // ---------- per-exercise progress (Progress tab) ----------
   const e1rm = (w, r) => (w > 0 && r > 0 ? (r === 1 ? w : w * (1 + r / 30)) : 0); // Epley
   const fmtN = (x) => (Math.round(x * 10) / 10).toLocaleString();
-  function sessStats(x) {
+  function sessStats(x, m) {
     const sets = x.sets.map((s) => ({ w: num(s.w), r: num(s.r) }));
-    return { d: x.d, sets, n: sets.length, t: topSet(sets) || { w: 0, r: 0 }, vol: sets.reduce((a, s) => a + s.w * s.r, 0),
+    return { d: x.d, sets, n: sets.length, t: topSet(sets) || { w: 0, r: 0 }, vol: sets.reduce((a, s) => a + s.w * s.r, 0) * (typeof m === 'number' ? m : 1),
       reps: sets.reduce((a, s) => a + s.r, 0), best: Math.max(0, ...sets.map((s) => s.r)), e1: Math.max(0, ...sets.map((s) => e1rm(s.w, s.r))) };
   }
   function progressHtml(e, color) {
     const u = S.settings.unit, k = ui.date;
-    const all = (S.hist[exKey(e.name)] || []).filter((x) => x.sets && x.sets.length).map(sessStats);
+    const all = (S.hist[exKey(e.name)] || []).filter((x) => x.sets && x.sets.length).map((x) => sessStats(x, loadMult(e.name)));
     if (!all.length) return `<div class="prog-empty">📈 Tick your first set and your progress starts here: best set, estimated max, volume and every session.</div>`;
     const bw = all.every((x) => x.sets.every((s) => !(s.w > 0)));
     const M = bw ? [['reps', 'Total reps', 'reps'], ['best', 'Best set', 'reps']] : [['e1', 'Est. max', u], ['top', 'Top weight', u], ['vol', 'Volume', u]];
@@ -1183,8 +1189,8 @@
     const u = S.settings.unit, fd = (kk) => { const d = dateOf(kk); return `${d.getDate()} ${MONTHS[d.getMonth()]}`; };
     const rows = [];
     for (const [key, h] of Object.entries(S.hist || {})) {
-      const all = (h || []).filter((x) => x.sets && x.sets.length).map(sessStats); if (!all.length) continue;
       const lib = ExLib.find(key), name = lib ? lib.name : (Object.values(S.workouts).flatMap((w) => w.exercises).find((x) => exKey(x.name) === key) || { name: key.replace(/\b\w/g, (ch) => ch.toUpperCase()) }).name;
+      const all = (h || []).filter((x) => x.sets && x.sets.length).map((x) => sessStats(x, loadMult(name))); if (!all.length) continue;
       const bw = all.every((x) => x.sets.every((st) => !(st.w > 0)));
       const best = (f) => all.reduce((b, x) => (f(x) > f(b) ? x : b));
       const be = best((x) => x.e1), bv = best((x) => x.vol), br = best((x) => x.best);
@@ -1209,7 +1215,7 @@
     for (const e of w.exercises) {
       const l = d.log[e.id]; if (!l) continue;
       const done = l.sets.filter((x) => x.done).map((x) => ({ w: num(x.w), r: num(x.r) })); if (!done.length) continue;
-      sets += done.length; done.forEach((x) => { reps += x.r; vol += x.w * x.r; });
+      sets += done.length; done.forEach((x) => { reps += x.r; vol += x.w * x.r * loadMult(e.name); });
       ex.push({ name: e.name, top: topSet(done), n: done.length, pr: !!(d.prs && d.prs[e.id]) });
     }
     // last time this workout was finished
@@ -1217,7 +1223,7 @@
     for (const k2 of Object.keys(S.days).filter((x) => x < k).sort().reverse()) {
       if (plannedWo(k2) !== id || !liftProgress(k2).finished) continue;
       const d2 = S.days[k2]; let v2 = 0;
-      for (const l of Object.values(d2.log)) for (const x of l.sets) if (x.done) v2 += num(x.w) * num(x.r);
+      for (const l of Object.values(d2.log)) v2 += logVol(l);
       prev = { k: k2, vol: v2 }; break;
     }
     const mins = d.liftStart ? Math.max(1, Math.round(((d.liftEnd || Date.now()) - d.liftStart) / 60000) + 2) : null;
@@ -1349,7 +1355,7 @@
       return `<tr class="${s.done ? 'done' : ''}">
         <td class="n">${si + 1}${s.done && s.f ? `<span class="feel-dot">${FEEL[s.f][0]}</span>` : ''}</td>
         <td class="prev">${ps ? `${ps.w}×${ps.r}` : '—'}</td>
-        <td><input class="input" inputmode="decimal" data-set="w" data-ex="${e.id}" data-i="${si}" value="${esc(s.w)}" placeholder="${u}"></td>
+        <td><input class="input" inputmode="decimal" data-set="w" data-ex="${e.id}" data-i="${si}" value="${esc(s.w)}" placeholder="${isPairDB(e.name) ? 'each' : u}"></td>
         <td><input class="input" inputmode="numeric" data-set="r" data-ex="${e.id}" data-i="${si}" value="${esc(s.r)}" placeholder="${e.repMin}-${e.repMax}"></td>
         <td><button class="check ${s.done ? 'on' : ''}" data-act="tick-set" data-ex="${e.id}" data-i="${si}">${CHECK_SVG}</button></td>
       </tr>`;
@@ -1371,7 +1377,7 @@
         <button class="btn primary block coach-btn" data-act="coach" data-ex="${e.id}">▶ Coach me through this</button>` : ''}
         ${e.notes ? `<div class="tip">${esc(e.notes)}</div>` : ''}
         ${feelAsk(e, log)}
-        <table class="sets"><thead><tr><th>Set</th><th>Last</th><th>${u}</th><th>Reps</th><th>Done</th></tr></thead><tbody>${rows}</tbody></table>
+        <table class="sets"><thead><tr><th>Set</th><th>Last</th><th>${isPairDB(e.name) ? `${u} each` : u}</th><th>Reps</th><th>Done</th></tr></thead><tbody>${rows}</tbody></table>
         ${hint}
         ${d.prs && d.prs[e.id] ? `<div class="pr-hint" style="color:var(--yellow)">🏆 PR today: ${d.prs[e.id].w} ${u} × ${d.prs[e.id].r}</div>` : ''}
         <div class="ex-actions">
@@ -2197,7 +2203,7 @@ Judge only what is visible; never invent details. In "reason", speak to the user
       if (!d) continue;
       o.glasses += d.protein || 0;
       for (const c of d.cardio || []) o.km += num(c.km);
-      for (const id in d.log) for (const x of d.log[id].sets) if (x.done) o.vol += num(x.w) * num(x.r) * toKg;
+      for (const id in d.log) o.vol += logVol(d.log[id]) * toKg;
       if (d.warm && d.stretch) o.routines++;
     }
     o.prs = allPRs().filter((p) => p[0].startsWith(ym));
@@ -3087,7 +3093,8 @@ Judge only what is visible; never invent details. In "reason", speak to the user
       <div class="top"><div><div class="sub">Settings</div><h1>More</h1></div></div>
       <div class="card">
         <div class="field" style="margin-bottom:10px"><label>Your name (shown on share cards)</label><input class="input" data-profile="name" value="${esc(S.profile.name)}" placeholder="Name"></div>
-        <div class="field" style="margin-bottom:10px"><label>Units</label><div class="muted small">Metric: kg and g, km, m and cm. Imperial numbers on screenshots are converted for you.</div></div>
+        <div class="field" style="margin-bottom:10px"><label>Units</label><div class="muted small">Metric: kg and g, km, m and cm. Imperial numbers on screenshots are converted for you.</div>
+          <div class="muted small" style="margin-top:6px">🏋️ Dumbbells: log the weight of <b>one</b> dumbbell. Volume counts both (×2) for moves with a dumbbell in each hand; one-dumbbell moves (goblet squat, pullover, overhead extension) count as logged.${S.dbHalved ? ` Your older dumbbell logs were halved to match. <button class="btn sm" data-act="db-undo" style="margin-top:6px">They were already per dumbbell: undo</button>` : ''}</div></div>
         <div class="field"><label>Appearance</label><div class="chips" style="margin-top:0">
           ${[['dark', '🌙 Night'], ['light', '☀️ Day'], ['auto', '🌓 Auto']].map(([m, l]) => `<button class="chip ${(S.settings.mode || 'dark') === m ? 'on' : ''}" data-act="mode" data-v="${m}">${l}</button>`).join('')}</div>
           <div class="muted tiny" style="margin-top:6px">Auto follows your phone's light or dark setting.</div></div>
@@ -3602,6 +3609,13 @@ Judge only what is visible; never invent details. In "reason", speak to the user
       case 'ai-save': S.settings.aiKey = $('#ai-key').value.trim(); save(); render(); toast('🤖', S.settings.aiKey ? 'Key saved on this phone' : 'Key removed'); break;
       case 'ai-clear': S.settings.aiKey = ''; save(); render(); toast('🤖', 'Key removed'); break;
       case 'ai-test': aiKeyTest(); break;
+      case 'db-undo': {
+        if (!S.dbHalved || !confirm('Double your older dumbbell weights back? Do this only if you already logged one dumbbell before.')) break;
+        const dbl = (w) => { const n = num(w); return n > 0 ? String(n * 2) : w; };
+        for (const [k, id] of S.dbHalved.days) { const d = S.days[k], l = d && d.log[id]; if (!l) continue; l.sets.forEach((x) => { if (num(x.w) > 0) x.w = dbl(x.w); }); if (d.prs && d.prs[id]) d.prs[id].w = +dbl(d.prs[id].w); }
+        for (const key of S.dbHalved.hist) for (const h of S.hist[key] || []) for (const x of h.sets || []) if (x.w > 0) x.w = x.w * 2;
+        delete S.dbHalved; save(); render(); toast('↩️', 'Older dumbbell weights put back'); break;
+      }
       case 'recap-ok': S.recapSeen = wkOf(todayKey()); save(); render(); break;
       case 'backup-later': S.backupSnooze = todayKey(); save(); render(); break;
       case 'reset-plan': {
@@ -3700,6 +3714,14 @@ Judge only what is visible; never invent details. In "reason", speak to the user
     }
     S.settings.unit = 'kg'; S.settings.unitsV = 1; save();
   }
+  // dumbbells: weights are per dumbbell from now on. Older two-dumbbell logs held both together, so they are halved once.
+  // S.dbHalved keeps what was changed so More → Units can undo it.
+  if (!S.settings.dbV) {
+    const ch = { days: [], hist: [] }, half = (w) => { const n = num(w); return n > 0 ? String(n / 2) : w; };
+    for (const k in S.days) { const d = S.days[k]; for (const id in d.log || {}) { const l = d.log[id]; if (!isPairDB(l.n)) continue; l.sets.forEach((x) => { if (num(x.w) > 0) x.w = half(x.w); }); ch.days.push([k, id]); if (d.prs && d.prs[id]) d.prs[id].w = +half(d.prs[id].w); } }
+    for (const key in S.hist || {}) { if (!isPairDB(key)) continue; for (const h of S.hist[key]) for (const x of h.sets || []) if (x.w > 0) x.w = x.w / 2; ch.hist.push(key); }
+    S.settings.dbV = 1; S.settings.dbFrom = todayKey(); if (ch.days.length || ch.hist.length) S.dbHalved = ch; save();
+  }
   // a week is 6 training days from the day this version first ran; older days keep Mon–Sun weeks
   if (!S.settings.weekFrom) { S.settings.weekFrom = todayKey(); save(); }
   scheduleNight();
@@ -3716,7 +3738,7 @@ Judge only what is visible; never invent details. In "reason", speak to the user
   }
   // what coach.js and creator.js use
   window.LSAPI = {
-    get S() { return S; }, get ver() { return ver; }, dateKeyPlus: addDays, wk: { of: wkOf, days: wkDays, back: wkBack, count: wkCount, train: wkTrain, from: wkFrom, end: wkEnd }, allStreaks, progressHtml, allPRs, firstKey, excusedSet, dateOf, MONTHS, MONTH_FULL, cardioTotals, proteinProgress, isMi: () => isMi(), paceKm, fitOn, removeProof, blobToB64, Photos, todayKey, dayStatus, fmtDist, celebrate, snapshot, kcalFor, cType, CARDIO_TYPES, num, setFeel, summaryModal, ui, save, day, plannedWo, exDone, afterSetChange, refreshEx, renderSheet, render, rerenderAll, setTab,
+    get S() { return S; }, get ver() { return ver; }, dateKeyPlus: addDays, isPairDB, loadMult, logVol, wk: { of: wkOf, days: wkDays, back: wkBack, count: wkCount, train: wkTrain, from: wkFrom, end: wkEnd }, allStreaks, progressHtml, allPRs, firstKey, excusedSet, dateOf, MONTHS, MONTH_FULL, cardioTotals, proteinProgress, isMi: () => isMi(), paceKm, fitOn, removeProof, blobToB64, Photos, todayKey, dayStatus, fmtDist, celebrate, snapshot, kcalFor, cType, CARDIO_TYPES, num, setFeel, summaryModal, ui, save, day, plannedWo, exDone, afterSetChange, refreshEx, renderSheet, render, rerenderAll, setTab,
     showModal, closeModal, toast, beep, say, keepAwake, esc, uid, exKey, mountAnims, openRoutine, warmNeeded, isWarm, cardioWarm,
     liftProgress, animFor, tempoObj, TEMPOS, stopTimer, addWorkout, chooseDayModal, tplCards, renderTplRes, tplById, tplExercises, COLORS, DAYS, CHECK_SVG,
     unlockAudio() { unlockSpeech(); try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); } catch (e) {} },
