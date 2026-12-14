@@ -3736,7 +3736,15 @@ Judge only what is visible; never invent details. In "reason", speak to the user
     if (now !== lastToday) { if (ui.date === lastToday) ui.date = now; lastToday = now; render(); }
   });
 
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    // a new version takes over in the background: reload once so it shows straight away (everything is already saved)
+    const hadCtrl = !!navigator.serviceWorker.controller;
+    let reloading = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadCtrl && !reloading) { reloading = true; location.reload(); } });
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((r) => r.update()).catch(() => {});
+    // coming back to the app after a while also checks for a new version
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') navigator.serviceWorker.getRegistration().then((r) => r && r.update()).catch(() => {}); });
+  }
   // someone opened a progress link: show the read-only page and touch nothing else
   if (location.hash.startsWith('#p=')) {
     readProgress(location.hash.slice(3)).then(renderViewer).catch(() => {
