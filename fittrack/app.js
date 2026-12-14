@@ -23,6 +23,8 @@
   const DB_ONE = /pullover|goblet|overhead dumbbell extension/i;
   const isPairDB = (name) => /dumbbell|\bdb\b|arnold press|farmer/i.test(name || '') && !DB_ONE.test(name || '');
   const loadMult = (name) => (isPairDB(name) ? 2 : 1);
+  // Bodyweight moves (crunches, leg raises, planks, push-ups...) have no weight: reps only. Cable/machine/weighted versions keep it.
+  const isBW = (name) => /crunch|leg raise|knee raise|sit-?up|plank|dead ?bug|bird ?dog|mountain climber|v-up|hollow|ab wheel|bodyweight|air squat|inverted row|push-?up/i.test(name || '') && !/cable|machine|weighted|smith|dumbbell|barbell|kettlebell|plate/i.test(name || '');
   const logVol = (l) => (l && l.sets ? l.sets.reduce((a, x) => a + (x.done ? num(x.w) * num(x.r) : 0), 0) * loadMult(l.n) : 0);
   const num = (v) => { const n = parseFloat(String(v).replace(',', '.')); return isFinite(n) ? n : 0; };
   const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -969,7 +971,7 @@
       const prev = lastSession(e.name, k);
       d.log[e.id] = { n: e.name, sets: Array.from({ length: pun ? punSets(e) : e.sets }, (_, i) => {
         const ps = prev ? prev.sets[Math.min(i, prev.sets.length - 1)] : null;
-        return { w: ps ? ps.w : '', r: ps ? ps.r : '', done: false };
+        return { w: ps && !isBW(e.name) ? ps.w : '', r: ps ? ps.r : '', done: false };
       }) };
     });
     save();
@@ -987,7 +989,8 @@
   function recordHist(e, k) {
     const d = S.days[k], l = d.log[e.id];
     l.n = e.name;
-    const sets = l.sets.filter((s) => s.done).map((s) => (s.f ? { w: num(s.w), r: num(s.r), f: s.f } : { w: num(s.w), r: num(s.r) }));
+    const bw = isBW(e.name);
+    const sets = l.sets.filter((s) => s.done).map((s) => { const w = bw ? 0 : num(s.w); return s.f ? { w, r: num(s.r), f: s.f } : { w, r: num(s.r) }; });
     const key = exKey(e.name);
     const h = (S.hist[key] = S.hist[key] || []).filter((x) => x.d !== k);
     if (sets.length) h.push({ d: k, sets });
@@ -1350,12 +1353,13 @@
         <div class="grid2" style="margin:10px 0 0"><button class="btn sm primary" data-act="rec-apply" data-ex="${e.id}">Apply to my sets</button><button class="btn sm" data-act="rec-skip" data-ex="${e.id}">Not today</button></div>
       </div>`;
     } else if (rs === 'applied') hint = `<div class="pr-hint">✓ Recommendation applied</div>`;
+    const bwEx = isBW(e.name);
     const rows = log.sets.map((s, si) => {
       const ps = prev && prev.sets[si];
       return `<tr class="${s.done ? 'done' : ''}">
         <td class="n">${si + 1}${s.done && s.f ? `<span class="feel-dot">${FEEL[s.f][0]}</span>` : ''}</td>
-        <td class="prev">${ps ? `${ps.w}×${ps.r}` : '—'}</td>
-        <td><input class="input" inputmode="decimal" data-set="w" data-ex="${e.id}" data-i="${si}" value="${esc(s.w)}" placeholder="${isPairDB(e.name) ? 'each' : u}"></td>
+        <td class="prev">${ps ? (bwEx || !(ps.w > 0) ? `${ps.r} reps` : `${ps.w}×${ps.r}`) : '—'}</td>
+        ${bwEx ? '' : `<td><input class="input" inputmode="decimal" data-set="w" data-ex="${e.id}" data-i="${si}" value="${esc(s.w)}" placeholder="${isPairDB(e.name) ? 'each' : u}"></td>`}
         <td><input class="input" inputmode="numeric" data-set="r" data-ex="${e.id}" data-i="${si}" value="${esc(s.r)}" placeholder="${e.repMin}-${e.repMax}"></td>
         <td><button class="check ${s.done ? 'on' : ''}" data-act="tick-set" data-ex="${e.id}" data-i="${si}">${CHECK_SVG}</button></td>
       </tr>`;
@@ -1377,7 +1381,7 @@
         <button class="btn primary block coach-btn" data-act="coach" data-ex="${e.id}">▶ Coach me through this</button>` : ''}
         ${e.notes ? `<div class="tip">${esc(e.notes)}</div>` : ''}
         ${feelAsk(e, log)}
-        <table class="sets"><thead><tr><th>Set</th><th>Last</th><th>${isPairDB(e.name) ? `${u} each` : u}</th><th>Reps</th><th>Done</th></tr></thead><tbody>${rows}</tbody></table>
+        <table class="sets"><thead><tr><th>Set</th><th>Last</th>${bwEx ? '' : `<th>${isPairDB(e.name) ? `${u} each` : u}</th>`}<th>${bwEx ? 'Reps · bodyweight' : 'Reps'}</th><th>Done</th></tr></thead><tbody>${rows}</tbody></table>
         ${hint}
         ${d.prs && d.prs[e.id] ? `<div class="pr-hint" style="color:var(--yellow)">🏆 PR today: ${d.prs[e.id].w} ${u} × ${d.prs[e.id].r}</div>` : ''}
         <div class="ex-actions">
@@ -3722,6 +3726,12 @@ Judge only what is visible; never invent details. In "reason", speak to the user
     for (const key in S.hist || {}) { if (!isPairDB(key)) continue; for (const h of S.hist[key]) for (const x of h.sets || []) if (x.w > 0) x.w = x.w / 2; ch.hist.push(key); }
     S.settings.dbV = 1; S.settings.dbFrom = todayKey(); if (ch.days.length || ch.hist.length) S.dbHalved = ch; save();
   }
+  // bodyweight moves are reps only: clear any weight logged on them once
+  if (!S.settings.bwV) {
+    for (const k in S.days) { const d = S.days[k]; for (const id in d.log || {}) { const l = d.log[id]; if (isBW(l.n)) l.sets.forEach((x) => { x.w = ''; }); if (isBW(l.n) && d.prs && d.prs[id]) d.prs[id].w = 0; } }
+    for (const key in S.hist || {}) if (isBW(key)) for (const h of S.hist[key]) for (const x of h.sets || []) x.w = 0;
+    S.settings.bwV = 1; save();
+  }
   // a week is 6 training days from the day this version first ran; older days keep Mon–Sun weeks
   if (!S.settings.weekFrom) { S.settings.weekFrom = todayKey(); save(); }
   scheduleNight();
@@ -3738,7 +3748,7 @@ Judge only what is visible; never invent details. In "reason", speak to the user
   }
   // what coach.js and creator.js use
   window.LSAPI = {
-    get S() { return S; }, get ver() { return ver; }, dateKeyPlus: addDays, isPairDB, loadMult, logVol, wk: { of: wkOf, days: wkDays, back: wkBack, count: wkCount, train: wkTrain, from: wkFrom, end: wkEnd }, allStreaks, progressHtml, allPRs, firstKey, excusedSet, dateOf, MONTHS, MONTH_FULL, cardioTotals, proteinProgress, isMi: () => isMi(), paceKm, fitOn, removeProof, blobToB64, Photos, todayKey, dayStatus, fmtDist, celebrate, snapshot, kcalFor, cType, CARDIO_TYPES, num, setFeel, summaryModal, ui, save, day, plannedWo, exDone, afterSetChange, refreshEx, renderSheet, render, rerenderAll, setTab,
+    get S() { return S; }, get ver() { return ver; }, dateKeyPlus: addDays, isPairDB, isBW, loadMult, logVol, wk: { of: wkOf, days: wkDays, back: wkBack, count: wkCount, train: wkTrain, from: wkFrom, end: wkEnd }, allStreaks, progressHtml, allPRs, firstKey, excusedSet, dateOf, MONTHS, MONTH_FULL, cardioTotals, proteinProgress, isMi: () => isMi(), paceKm, fitOn, removeProof, blobToB64, Photos, todayKey, dayStatus, fmtDist, celebrate, snapshot, kcalFor, cType, CARDIO_TYPES, num, setFeel, summaryModal, ui, save, day, plannedWo, exDone, afterSetChange, refreshEx, renderSheet, render, rerenderAll, setTab,
     showModal, closeModal, toast, beep, say, keepAwake, esc, uid, exKey, mountAnims, openRoutine, warmNeeded, isWarm, cardioWarm,
     liftProgress, animFor, tempoObj, TEMPOS, stopTimer, addWorkout, chooseDayModal, tplCards, renderTplRes, tplById, tplExercises, COLORS, DAYS, CHECK_SVG,
     unlockAudio() { unlockSpeech(); try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); } catch (e) {} },

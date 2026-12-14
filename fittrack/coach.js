@@ -109,7 +109,7 @@
     const s = log.sets[C.si];
     figure(); header();
     C.inst.paused = false;
-    C.w = s.w === '' || s.w == null ? '' : Number(s.w);
+    C.w = s.w === '' || s.w == null || A.isBW(e.name) ? '' : Number(s.w);
     C.target = Number(s.r) || e.repMax;
     big(isHold() ? fmt(C.target) : String(C.target), isHold() ? 'hold' : 'target reps');
     prog(0);
@@ -122,8 +122,9 @@
   }
   function panelReady() {
     const u = L().S.settings.unit, mode = L().S.settings.motion && !isHold() ? 'Counting from phone motion' : isHold() ? 'Timing your hold' : `Counting to a ${tempoName()} tempo`;
+    const bw = L().isBW(ctx().e.name);
     $('#co-panel').innerHTML = `<div class="co-adj">
-        <div><label>Weight (${u})</label><div class="stepper"><button data-act="co-w" data-v="-1">−</button><b id="co-w">${C.w === '' ? '—' : C.w}</b><button data-act="co-w" data-v="1">+</button></div></div>
+        ${bw ? '<div><label>Weight</label><div class="muted small" style="padding:10px 0">Bodyweight</div></div>' : `<div><label>Weight (${u})</label><div class="stepper"><button data-act="co-w" data-v="-1">−</button><b id="co-w">${C.w === '' ? '—' : C.w}</b><button data-act="co-w" data-v="1">+</button></div></div>`}
         <div><label>${isHold() ? 'Seconds' : 'Reps'}</label><div class="stepper"><button data-act="co-r" data-v="-1">−</button><b id="co-r">${C.target}</b><button data-act="co-r" data-v="1">+</button></div></div>
       </div>
       <button class="btn primary block co-start" data-act="co-start">▶ Start set ${C.si + 1}</button>
