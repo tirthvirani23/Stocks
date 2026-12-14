@@ -202,7 +202,29 @@
   function rotCycle() { const c = []; for (const dw of WEEK) { const id = S.schedule[dw]; if (id && S.workouts[id] && !c.includes(id)) c.push(id); } return c; }
   function restSet(p) { const r = new Set(WEEK.filter((dw) => !(S.schedule[dw] && S.workouts[S.schedule[dw]]))); r.add(p.d2); return r; }
   function weeklyWo(k) { const id = S.schedule[dateOf(k).getDay()]; return id && S.workouts[id] ? id : null; }
+  // ---------- flexible rest days (settings.flex = {from, start}) ----------
+  // From flex.from on there are no planned rest days: every day is the next workout in the rotation.
+  // Tap Rest on a day and that workout moves to the next day, so everything after shifts by 1.
+  // A past day with nothing lifted also leaves its workout for the next day. Rest days per week are capped (flexRest).
+  const flexOn = (k) => !!(S.settings.flex && k >= S.settings.flex.from);
+  const flexMax = () => S.settings.flexRest || 2;
+  let flC = null;
+  function flexWo(k) {
+    const F = S.settings.flex, t = todayKey(), cyc = rotCycle();
+    if (!cyc.length) return null;
+    if (!flC || flC.v !== ver || flC.t !== t) flC = { v: ver, t, map: {}, end: addDays(F.from, -1), n: 0 };
+    while (flC.end < k) {
+      const x = addDays(flC.end, 1), d = S.days[x], next = cyc[(F.start + flC.n) % cyc.length];
+      let wo = next;
+      if (d && d.wo !== undefined) wo = d.wo === 'rest' ? null : (S.workouts[d.wo] ? d.wo : next);
+      flC.map[x] = next;
+      if (wo && (x >= t || hasLifted(x))) flC.n++;
+      flC.end = x;
+    }
+    return flC.map[k];
+  }
   function schedWo(k) {
+    if (flexOn(k)) return flexWo(k);
     const p = restPlanFor(k);
     if (!p) return weeklyWo(k);
     const cyc = rotCycle(), rest = restSet(p), dw = dateOf(k).getDay();
@@ -853,6 +875,7 @@
         </div>
       </div>
       <div class="h2"><span>${wdays[0] >= wkFrom() ? `This week <span class="muted small">· workout ${wnum || 1} of ${wt.train}</span>` : 'This week'}</span>${isToday ? '' : '<button class="btn sm" data-act="pick-date" data-k="' + todayKey() + '">Back to today</button>'}</div>
+      <div class="muted tiny" style="margin:-4px 4px 8px">ℹ️ 1 week = 6 workouts. Rest days don't count, so a week can be longer than 7 days.</div>
       <div class="week" style="grid-template-columns:repeat(${wdays.length <= 9 ? wdays.length : Math.ceil(wdays.length / 2)},1fr)">${week}</div>
       ${punishCard(k)}
       ${isToday ? nightCard(st) : ''}
@@ -939,7 +962,7 @@
     const cur = plannedWo(k) || 'rest';
     const opts = S.order.filter((id) => S.workouts[id]).map((id) => [id, S.workouts[id].name.replace(/^Workout\s*/i, '') || id]).concat([['rest', 'Rest']]);
     return `<div class="chips">${opts.map(([id, nm]) =>
-      `<button class="chip ${cur === id ? 'on' : ''}" data-act="set-wo" data-v="${id}">${esc(nm)}</button>`).join('')}</div>${S.days[k] && S.days[k].swap ? `<div class="muted tiny" style="margin-top:8px">🔄 Rest day swapped with ${DAYS[dateOf(S.days[k].swap).getDay()]}${S.days[k].swap >= todayKey() ? '. Pick the workout again to undo' : ''}</div>` : `<div class="muted tiny" style="margin-top:8px">Skipping the gym? Tap Rest to move this week's rest day here.</div>`}`;
+      `<button class="chip ${cur === id ? 'on' : ''}" data-act="set-wo" data-v="${id}">${esc(nm)}</button>`).join('')}</div>${S.days[k] && S.days[k].swap ? `<div class="muted tiny" style="margin-top:8px">🔄 Rest day swapped with ${DAYS[dateOf(S.days[k].swap).getDay()]}${S.days[k].swap >= todayKey() ? '. Pick the workout again to undo' : ''}</div>` : (flexOn(k) ? `<div class="muted tiny" style="margin-top:8px">Need a rest? Tap Rest: this workout moves to tomorrow and your plan shifts by a day. Up to ${flexMax()} rest days a week (1 week = 6 workouts).</div>` : `<div class="muted tiny" style="margin-top:8px">Skipping the gym? Tap Rest to move this week's rest day here.</div>`)}`;
   }
   function glassSvg(fill) {
     const top = 14, bot = 74, y = bot - (bot - top) * fill;
@@ -2305,6 +2328,20 @@ Judge only what is visible; never invent details. In "reason", speak to the user
   const hasLifted = (x) => { const d = S.days[x]; return !!(d && Object.values(d.log || {}).some((l) => (l.sets || []).some((st) => st.done))); };
   function clearSwap(x) { const d = S.days[x]; if (d) { delete d.wo; delete d.swap; } }
   function setDayWo(k, v) {
+    if (flexOn(k)) {
+      const d = day(k, true);
+      if (v !== 'rest') { if (v === schedWo(k)) delete d.wo; else d.wo = v; return true; }
+      if (hasLifted(k)) { toast('💤', "You've already lifted today. Untick your sets first to make it a rest day"); return false; }
+      const used = wkDays(k).filter((x) => x !== k && S.days[x] && S.days[x].wo === 'rest').length;
+      if (used >= flexMax()) {
+        toast('💤', `You've had ${used} rest day${used === 1 ? '' : 's'} this week (1 week = 6 workouts). A missed day is still covered by your free rest day or an excuse`);
+        return false;
+      }
+      const moving = schedWo(k);
+      d.wo = 'rest';
+      if (moving) toast('💤', `Rest day. ${S.workouts[moving].name} moves to tomorrow and the rest of your plan shifts by a day`);
+      return true;
+    }
     const d = day(k, true), sched = schedWo(k) || 'rest', partner = d.swap, today = todayKey();
     if (partner) {
       // the day that took the moved workout can switch to another workout freely
@@ -2663,7 +2700,7 @@ Judge only what is visible; never invent details. In "reason", speak to the user
         <div class="streak"><div class="lbl">📊 Totals</div>
           <div class="small" style="margin-top:8px;line-height:1.6">${t.workouts} workouts<br>${Math.round(t.cal).toLocaleString()} kcal<br>${Math.round(t.volume).toLocaleString()} kg lifted</div></div>
       </div>
-      <div class="muted tiny" style="margin:8px 4px;line-height:1.5">💤 = missed day covered by your ${g} free rest day${g === 1 ? '' : 's'} per week. A week is 6 workouts plus the rest days after them (before ${fmtD(wkFrom())}: Mon–Sun). 🛡️ = covered by a banked rest day. A perfect week (every day of it done) banks 1 extra, up to ${BANK_MAX}. ⚔️ = punishment day (after a day that would break the streak: ${S.settings.punishCardioMin} min cardio, ×${S.settings.punishSetMult} sets). 🩹 = missed day saved by a punishment day. 🧊 = covered by a streak freeze from the shop. 🧾 = excused with proof (emergency, trip or illness): paused, not broken.</div>
+      <div class="muted tiny" style="margin:8px 4px;line-height:1.5">💤 = missed day covered by your ${g} free rest day${g === 1 ? '' : 's'} per week. 1 week = 6 workouts; rest days don't count (before ${fmtD(wkFrom())}: Mon–Sun). ${flexOn(todayKey()) ? `😴 = a rest day you took (up to ${flexMax()} a week): rest days aren't planned, and your workouts move back a day.` : ''} 🛡️ = covered by a banked rest day. A perfect week (every day of it done) banks 1 extra, up to ${BANK_MAX}. ⚔️ = punishment day (after a day that would break the streak: ${S.settings.punishCardioMin} min cardio, ×${S.settings.punishSetMult} sets). 🩹 = missed day saved by a punishment day. 🧊 = covered by a streak freeze from the shop. 🧾 = excused with proof (emergency, trip or illness): paused, not broken.</div>
       ${cardioProgress()}
       ${excuseSection()}
       ${(() => { const p = allPRs().slice(-5).reverse(); return p.length ? `<div class="h2">Recent PRs <button class="link-btn" data-act="records">All records ›</button></div><div class="card">${p.map(([k, n, w, r2]) => `<div class="cardio-list"><div class="entry"><span>🏆 ${esc(n)}</span><span><b>${w} ${S.settings.unit} × ${r2}</b> <span class="muted tiny">${dateOf(k).getDate()} ${MONTHS[dateOf(k).getMonth()]}</span></span></div></div>`).join('')}</div>` : ''; })()}
@@ -2858,6 +2895,24 @@ Judge only what is visible; never invent details. In "reason", speak to the user
 
   // ---------- PLAN ----------
   const COLORS = ['#2f7cf6', '#1fae4b', '#8b4cf6', '#ff6b3d', '#e83e8c', '#00b8d4', '#ffb300', '#ff4d6a'];
+  function flexFold() {
+    return `<details class="card fold"><summary>💤 Rest days · <span class="muted">when you need them, up to ${flexMax()} a week</span></summary>
+      <div style="margin-top:12px">
+        <div class="chips" style="margin:0">${[1, 2, 3].map((n) => `<button class="chip ${flexMax() === n ? 'on' : ''}" data-act="flex-n" data-v="${n}">Up to ${n} a week</button>`).join('')}</div>
+        <div class="muted small" style="margin-top:10px;line-height:1.5">No rest day is planned. On a day you need one, tap <b>Rest</b> on Today: that workout moves to the next day and everything after shifts by 1, so no workout gets skipped. <b>1 week = 6 workouts</b>; rest days don't count, so a week with rest days is longer than 7 days. Rotation: ${rotCycle().map((id) => esc(S.workouts[id].name.replace(/^Workout\s*/i, '') || id)).join(' → ') || 'your workouts'}. Next 7 days if you don't rest:</div>
+        <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px">${[0, 1, 2, 3, 4, 5, 6].map((i) => { const k2 = addDays(todayKey(), i), id = plannedWo(k2); return `<span class="chip" style="cursor:default${id ? `;background:${S.workouts[id].color};color:#fff;border-color:transparent` : ''}">${DAYS[dateOf(k2).getDay()].slice(0, 3)} ${id ? esc(S.workouts[id].name.replace(/^Workout\s*/i, '') || id) : '💤'}</span>`; }).join('')}</div>
+      </div></details>`;
+  }
+  function oldRestFold() {
+    return `      <details class="card fold"><summary>💤 Rest days per week · <span class="muted">${restDaysNow()}</span></summary>
+      <div style="margin-top:12px">
+        <div class="chips" style="margin:0">${[1, 2].map((n) => `<button class="chip ${restDaysNow() === n ? 'on' : ''}" data-act="rest-n" data-v="${n}">${n} rest day${n === 1 ? '' : 's'}</button>`).join('')}</div>
+        ${restDaysNow() === 2 ? `<div class="field" style="margin:12px 0 0"><label>Second rest day</label><select class="input" data-act-change="rest-d2">${WEEK.filter((dw) => !restSet({ d2: -1 }).has(dw)).map((dw) => `<option value="${dw}" ${restPlanFor(todayKey()).d2 === dw ? 'selected' : ''}>${DAYS[dw]}</option>`).join('')}</select></div>
+        <div class="muted small" style="margin-top:10px;line-height:1.5">Training days rotate through ${rotCycle().map((id) => esc(S.workouts[id].name.replace(/^Workout\s*/i, '') || id)).join(' → ') || 'your workouts'}, so no workout gets skipped. Next 7 days:</div>
+        <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px">${[0, 1, 2, 3, 4, 5, 6].map((i) => { const k2 = addDays(todayKey(), i), id = plannedWo(k2); return `<span class="chip" style="cursor:default${id ? `;background:${S.workouts[id].color};color:#fff;border-color:transparent` : ''}">${DAYS[dateOf(k2).getDay()].slice(0, 3)} ${id ? esc(S.workouts[id].name.replace(/^Workout\s*/i, '') || id) : '💤'}</span>`; }).join('')}</div>`
+        : `<div class="muted small" style="margin-top:10px;line-height:1.5">1 rest day suits most people on this plan. Pick 2 if you're new to lifting, sleep badly, are cutting hard, or feel run down. Changing this only affects today onwards.</div>`}
+      </div></details>`;
+  }
   function renderPlan() {
     if (!S.workouts[ui.planWo]) ui.planWo = S.order[0];
     const w = S.workouts[ui.planWo];
@@ -2887,16 +2942,10 @@ Judge only what is visible; never invent details. In "reason", speak to the user
       </div>
       ${window.AICheck ? AICheck.planHtml(w) : ''}
       <button class="btn block danger" data-act="del-wo">Delete ${esc(w.name)}</button>` : ''}
-      <div class="h2">${restDaysNow() === 2 ? 'Workouts and main rest day' : 'Weekly schedule'}</div>
+      <div class="h2">${flexOn(todayKey()) ? 'Workout order' : restDaysNow() === 2 ? 'Workouts and main rest day' : 'Weekly schedule'}</div>
+      ${flexOn(todayKey()) ? `<div class="muted small" style="margin:-4px 4px 8px;line-height:1.45">Your workouts follow this order, Monday first, one a day. Rest days aren't planned: take one when you need it (Rest on Today) and the plan moves back a day.</div>` : ''}
       <div class="card">${sched}</div>
-      <details class="card fold"><summary>💤 Rest days per week · <span class="muted">${restDaysNow()}</span></summary>
-      <div style="margin-top:12px">
-        <div class="chips" style="margin:0">${[1, 2].map((n) => `<button class="chip ${restDaysNow() === n ? 'on' : ''}" data-act="rest-n" data-v="${n}">${n} rest day${n === 1 ? '' : 's'}</button>`).join('')}</div>
-        ${restDaysNow() === 2 ? `<div class="field" style="margin:12px 0 0"><label>Second rest day</label><select class="input" data-act-change="rest-d2">${WEEK.filter((dw) => !restSet({ d2: -1 }).has(dw)).map((dw) => `<option value="${dw}" ${restPlanFor(todayKey()).d2 === dw ? 'selected' : ''}>${DAYS[dw]}</option>`).join('')}</select></div>
-        <div class="muted small" style="margin-top:10px;line-height:1.5">Training days rotate through ${rotCycle().map((id) => esc(S.workouts[id].name.replace(/^Workout\s*/i, '') || id)).join(' → ') || 'your workouts'}, so no workout gets skipped. Next 7 days:</div>
-        <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px">${[0, 1, 2, 3, 4, 5, 6].map((i) => { const k2 = addDays(todayKey(), i), id = plannedWo(k2); return `<span class="chip" style="cursor:default${id ? `;background:${S.workouts[id].color};color:#fff;border-color:transparent` : ''}">${DAYS[dateOf(k2).getDay()].slice(0, 3)} ${id ? esc(S.workouts[id].name.replace(/^Workout\s*/i, '') || id) : '💤'}</span>`; }).join('')}</div>`
-        : `<div class="muted small" style="margin-top:10px;line-height:1.5">1 rest day suits most people on this plan. Pick 2 if you're new to lifting, sleep badly, are cutting hard, or feel run down. Changing this only affects today onwards.</div>`}
-      </div></details>
+      ${flexOn(todayKey()) ? flexFold() : oldRestFold()}
       <details class="card fold"><summary>🎯 Daily goals & rules</summary>
       <div style="margin-top:12px">
         <div class="grid2">
@@ -3586,6 +3635,7 @@ Judge only what is visible; never invent details. In "reason", speak to the user
       case 'rw-save': if (rewardSave()) { closeModal(); render(); toast('🎁', 'Reward added. Go earn it!'); celebrate(before); render(); } break;
       case 'rw-claim': { const r = rewardList().find((x) => x.id === t.dataset.id); if (r) { r.claimed = todayKey(); save(); } closeModal(); render(); toast('🎉', 'Enjoy it. You earned it!'); break; }
       case 'rw-del': if (confirm('Delete this reward?')) { S.rewards = rewardList().filter((x) => x.id !== t.dataset.id); save(); render(); } break;
+      case 'flex-n': S.settings.flexRest = +t.dataset.v; save(); render(); toast('💤', `Up to ${t.dataset.v} rest day${t.dataset.v === '1' ? '' : 's'} a week`); break;
       case 'rest-n': {
         const n = +t.dataset.v; if (n === restDaysNow()) break;
         setRestDays(n); render();
@@ -3731,6 +3781,15 @@ Judge only what is visible; never invent details. In "reason", speak to the user
     for (const k in S.days) { const d = S.days[k]; for (const id in d.log || {}) { const l = d.log[id]; if (isBW(l.n)) l.sets.forEach((x) => { x.w = ''; }); if (isBW(l.n) && d.prs && d.prs[id]) d.prs[id].w = 0; } }
     for (const key in S.hist || {}) if (isBW(key)) for (const h of S.hist[key]) for (const x of h.sets || []) x.w = 0;
     S.settings.bwV = 1; save();
+  }
+  // flexible rest days: from today no rest day is planned; the rotation keeps today's workout
+  if (!S.settings.flex) {
+    const t = todayKey(), cyc = rotCycle(), cur = schedWo(t);
+    let start = cur ? cyc.indexOf(cur) : -1;
+    if (start < 0) { for (let i = 1; i < 8 && start < 0; i++) { const w = schedWo(addDays(t, i)); if (w) start = cyc.indexOf(w); } }
+    for (const k in S.days) { const d = S.days[k]; if (k >= t && d.swap && !hasLifted(k)) { delete d.wo; delete d.swap; } } // old planned swaps from today on
+    S.settings.flexRest = S.settings.flexRest || restDaysNow();
+    S.settings.flex = { from: t, start: Math.max(0, start) }; save();
   }
   // a week is 6 training days from the day this version first ran; older days keep Mon–Sun weeks
   if (!S.settings.weekFrom) { S.settings.weekFrom = todayKey(); save(); }
