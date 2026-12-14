@@ -11,6 +11,7 @@
 
 Look at:
 - Units: metric only (kg and g for weight, km, m and cm for distance). Never use lb, oz, miles, feet or inches.
+- Dumbbell weights are for ONE dumbbell (e.g. 20 kg means a 20 kg dumbbell in each hand). Suggest dumbbell weights the same way.
 - Exercise order: big compound lifts and the hardest moves first while fresh; heavy free weights before machines and isolation; core and calves usually last; avoid pre-tiring a muscle right before its main lift (for example triceps isolation before a press); alternate muscle groups where it helps. Only propose a new order if it is a real improvement.
 - Balance: push vs pull, front vs back, quads vs hamstrings/glutes, missing muscles for the stated focus, too much overlap.
 - Volume and reps: total hard sets for the session (roughly 12-25 for most people), sets per muscle, rep ranges that fit the exercise (lower for heavy compounds, higher for isolation and core), and whether it fits about 45-75 minutes.

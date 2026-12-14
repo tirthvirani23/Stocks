@@ -23,6 +23,8 @@ Every **perfect week** (every day of the week complete) banks one extra rest day
 
 **Moving a rest day:** skipping the gym? Tap *Rest* on that day and this week's next rest day becomes a gym day with the skipped workout. Rest can't add extra rest days, and tapping the workout again undoes the swap.
 
+**Dumbbells:** log the weight of **one** dumbbell (from 14 Dec 2026). For moves with a dumbbell in each hand, volume counts both (×2): workout summary, weekly recap, totals, Progress and the PDF report. One-dumbbell moves (goblet squat, pullover, overhead extension) count as logged. The set table says *kg each*. Older dumbbell logs were halved once so charts and records line up; if you already logged one dumbbell before, *More → Units → undo* puts them back.
+
 **What a week is:** a week is **6 workouts**, not Monday to Sunday. Rest days don't count; each one belongs to the week of the workout before it. With Sunday off that's still Mon–Sun; with 2 rest days a week lasts 8 or 9 days. Everything weekly uses it: the free rest day, perfect weeks, the full-body goal, heart points, sets per week, the recap, the *This week* strip (it shows *workout 3 of 6*), moving a rest day, cardio per week, badges and the PDF report. It started on 14 Dec 2026 (or the day you install); older days keep their Mon–Sun weeks.
 
 **Rest days per week:** in *Plan*, pick 1 (the weekly schedule, Sunday off) or 2. With 2 you choose the second rest day, and training days rotate A → B → C so no workout is skipped. It only changes today onwards.
