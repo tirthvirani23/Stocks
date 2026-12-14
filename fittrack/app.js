@@ -731,7 +731,7 @@
 
     // cardio card
     const c = st.c;
-    const entries = (d.cardio || []).map((e) => { const km = num(e.km); return `<div class="entry"><span>${cType(e.type)[1]} ${esc(e.type)} · ${num(e.min)} min${km ? ` · ${fmtDist(km)} · <span class="muted">${fmtPace(num(e.min), km)}</span>` : ''}${e.preset ? `<div class="muted tiny">${esc(e.preset)}</div>` : ''}</span><span class="row" style="gap:10px;flex:none"><b>${e.est ? '≈' : ''}${num(e.cal)} kcal</b><button class="x" data-act="del-cardio" data-id="${e.id}">✕</button></span></div>`; }).join('');
+    const entries = (d.cardio || []).map((e) => { const km = num(e.km); return `<div class="entry"><span>${cType(e.type)[1]} ${esc(e.type)} · ${num(e.min)} min${km ? ` · ${fmtDist(km)} · <span class="muted">${fmtPace(num(e.min), km)}</span>` : ''}${e.preset ? `<div class="muted tiny">${esc(e.preset)}</div>` : ''}${e.prev ? `<div class="muted tiny">⌚ Corrected from Fitbit · you logged ${num(e.prev.min)} min · ${num(e.prev.cal)} kcal${num(e.prev.km) ? ` · ${fmtDist(num(e.prev.km))}` : ''} <button class="link-btn" data-act="cardio-undo" data-id="${e.id}">↩ Undo</button></div>` : e.fitbit ? '<div class="muted tiny">⌚ From your Fitbit screenshots</div>' : ''}</span><span class="row" style="gap:10px;flex:none"><b>${e.est ? '≈' : ''}${num(e.cal)} kcal</b><button class="x" data-act="del-cardio" data-id="${e.id}">✕</button></span></div>`; }).join('');
     const cardioCard = `<div class="card">
       <div class="task-head">
         <div class="task-icon" style="background:#ff6b3d33">🏃</div>
@@ -3298,6 +3298,7 @@ Judge only what is visible; never invent details. In "reason", speak to the user
         delete S.run; save(); closeModal(); keepAwake(false); render(); runTick(); celebrate(before); cardioPhotoNudge(r.k); break;
       }
       case 'cstat': ui.cStat = t.dataset.v; render(); break;
+      case 'cardio-undo': { const e = (day(k).cardio || []).find((c) => c.id === t.dataset.id); if (e && e.prev) { Object.assign(e, e.prev); delete e.prev; e.fitbit = false; e.keep = true; save(); render(); toast('↩', 'Back to the numbers you logged'); } break; }
       case 'del-cardio': { const d = day(k); d.cardio = d.cardio.filter((c) => c.id !== t.dataset.id); if (d.warm === 'cardio' && !anySetDone(d)) delete d.warm; save(); render(); break; }
       case 'protein-add': {
         const d = day(k, true); d.protein = (d.protein || 0) + 1; save(); render();
