@@ -3,7 +3,7 @@
 A workout, cardio and protein tracker for your iPhone or Android home screen. **Friends guide:** [LiftStreak-Guide.pdf](LiftStreak-Guide.pdf) It works offline, and all data stays on your phone.
 
 ## What a day needs
-- **Lifting:** tick off **every** exercise, then take a gym photo to finish. Both are needed. Sunday is the rest day.
+- **Lifting:** tick off **every** exercise, then take a gym photo to finish. Both are needed. Rest days aren't planned: take one when you need it (see below).
 - **Cardio:** log walking or jogging until you reach **200 kcal**, **and** add **two screenshots** of that day's workout from the Fitbit app: **1. the summary** (top of the workout page) and **2. the heart-rate zones** (scroll down). No other photo counts. If you turn off *Fitbit proof* under *More*, any cardio photo counts again (treadmill screen, watch summary or you on your walk).
 - **Protein + heart rate:** log **1 glass** **and** add a photo of you drinking it, **and** at night add a screenshot of the day's **heart-rate graph** from the Fitbit app. The green ring and the day only close once it's in. A *Before bed* card from 9 pm and an 11 pm ping (plus an optional daily 11 pm calendar alarm under *More*) remind you.
 
@@ -21,15 +21,14 @@ Every **perfect week** (every day of the week complete) banks one extra rest day
 
 **Monthly report card:** a grade (A+ to E), stats against last month, PRs and badges for any month, with a shareable image. *Streaks → Monthly report card*, or the card on Today in the first week of a new month.
 
-**Moving a rest day:** skipping the gym? Tap *Rest* on that day and this week's next rest day becomes a gym day with the skipped workout. Rest can't add extra rest days, and tapping the workout again undoes the swap.
+**Rest days when you need them:** no rest day is planned. Every day is the next workout in your rotation (the order in *Plan → Workout order*). On a day you need a rest, tap *Rest* on Today: that workout moves to the next day and everything after shifts by 1, so no workout is skipped. A day you miss without tapping Rest also leaves its workout for the next day (and counts as a missed day). Up to 2 rest days a week by default; change it to 1, 2 or 3 in *Plan → 💤 Rest days*. This started on 14 Dec 2026 (or the day you install); older days keep their old schedule.
 
 **Dumbbells:** log the weight of **one** dumbbell (from 14 Dec 2026). For moves with a dumbbell in each hand, volume counts both (×2): workout summary, weekly recap, totals, Progress and the PDF report. One-dumbbell moves (goblet squat, pullover, overhead extension) count as logged. The set table says *kg each*. Older dumbbell logs were halved once so charts and records line up; if you already logged one dumbbell before, *More → Units → undo* puts them back.
 
 **Bodyweight moves:** crunches, leg raises, knee raises, sit-ups, planks, dead bugs, bird dogs, mountain climbers, V-ups, hollow holds, ab wheel, push-ups, inverted rows and bodyweight squats are **reps only**: no weight box in the set table or the coach, and records and progress go by reps. Cable, machine or weighted versions (cable crunch, machine crunch) keep the weight. Any weight logged on them before was cleared.
 
-**What a week is:** a week is **6 workouts**, not Monday to Sunday. Rest days don't count; each one belongs to the week of the workout before it. With Sunday off that's still Mon–Sun; with 2 rest days a week lasts 8 or 9 days. Everything weekly uses it: the free rest day, perfect weeks, the full-body goal, heart points, sets per week, the recap, the *This week* strip (it shows *workout 3 of 6*), moving a rest day, cardio per week, badges and the PDF report. It started on 14 Dec 2026 (or the day you install); older days keep their Mon–Sun weeks.
+**What a week is:** ⚠️ **1 week = 6 workouts**, not Monday to Sunday. Rest days don't count, so a week with rest days is longer than 7 days (6 workouts + 2 rest days = 8 days). Everything weekly uses it: the free rest day, rest days allowed, perfect weeks, the full-body goal, heart points, sets per week, the recap, the *This week* strip (it shows *workout 3 of 6* and this note), cardio per week, badges and the PDF report. It started on 14 Dec 2026 (or the day you install); older days keep their Mon–Sun weeks.
 
-**Rest days per week:** in *Plan*, pick 1 (the weekly schedule, Sunday off) or 2. With 2 you choose the second rest day, and training days rotate A → B → C so no workout is skipped. It only changes today onwards.
 
 **Genuine reasons (🧾):** for a serious emergency, an out-of-town trip or an illness, tap *Can't train? Add a genuine reason* on Today, pick the dates and add 1–3 proof photos (hospital papers, ticket, doctor's note…). Excused days pause the streak instead of breaking it. Up to 5 a month (trips don't count), 7 days back or 30 days ahead. Optional: add your own Anthropic API key under *More → 🤖 AI* and Claude checks the photos before approving. The key stays on the phone and is never put in backups.
 
@@ -60,7 +59,7 @@ Photos must be taken on the day they prove. The app reads each photo's date and 
 - An exercise library of 175+ well-known lifts with 135+ 3D animations on real equipment (racks, benches, cables, machines, sled, battle ropes, plyo box, rower, bike, bands): search or browse by muscle when adding an exercise, and its sets, reps, type and animation are filled in for you.
 - Ready-made workouts: search "legs", "abs", "chest", "push", "full body" and so on to get 2–3 complete workouts. Add one as a new workout (then pick its day) or add all its exercises to an existing workout.
 - Cardio timer with 12 cardio types, calorie estimates from your bodyweight, distance and pace, interval sessions with beeps (walk/jog, HIIT, 12-3-30 and an 8-level walk-to-run plan), and a cardio progress chart with personal bests on the Streaks tab.
-- Workouts A, B and C from the programme: A Mon, B Tue, C Wed, then A Thu, B Fri, C Sat. Sunday is rest. Edit exercises, sets, reps, order and schedule any time in **Plan**.
+- Workouts A, B and C from the programme: one a day in turn (A → B → C → A…), with rest days whenever you need them. Edit exercises, sets, reps and the workout order any time in **Plan**.
 - A 3D demo for each exercise that you can drag to turn and see from any angle, with the muscles it works highlighted and named on the figure (main muscles in red, helpers in orange), posture instructions (set up, move, avoid) written for every exercise, editable weight and reps for each set, the numbers from last time, a hint to add weight, and a rest timer.
 - A strength chart for every exercise and 🏆 personal-record alerts.
 - Recommended weight and reps for each exercise, using double progression: add reps until every set hits the top of the range for 2 sessions, then add weight (+2.5 kg compound, +2 kg isolation) and start again at the bottom of the range. Tap *Apply* to fill in your sets.
